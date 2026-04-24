@@ -4,69 +4,96 @@
 
 ---
 
-## Current State: Phase 1A complete — World + Weather + Renderer
+## Current State: Phase 1B complete — Agents, Survival, Buildings, Crops
 
-The simulation ticks, the renderer reads, and the UI subscribes. No agents, no brains, no tech tree — those arrive in 1B–1D on top of the interfaces defined here.
+The world now has people. A default community of 12 archetype-seeded agents runs on each new game, each driven by a RuleBasedBrain behind the `BrainInterface` seam. Agents have five needs, a memory ring buffer, per-tick weather predictions scored by PredictionTracker, and emit every action through the EventBus. Buildings are a layer over immutable terrain; crops grow, fail, and harvest. Click an agent to inspect its state. 91 unit tests pass.
 
 ## Module Map
 
 ```
 src/
-├── main.ts                               — Entry point. Builds SimulationEngine, hands it to
-│                                           Phaser registry, mounts DOM UI. COMPLETE
+├── main.ts                               — Builds SimulationEngine + SelectionStore, hands them
+│                                           to Phaser's registry, mounts DOM UI. COMPLETE
 ├── config/
-│   ├── GameConfig.ts                     — Master configuration interface (world, time, seasons,
-│   │                                       weather, population, brains, research, player, render). COMPLETE
-│   ├── defaults.ts                       — DEFAULT_GAME_CONFIG for Phase 1A (no agents). COMPLETE
+│   ├── GameConfig.ts                     — Master configuration; WORLD_SIZE_PRESETS. COMPLETE
+│   ├── defaults.ts                       — Medium world, 12 starting agents, rule-based brain. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── simulation/                           — INVARIANT: no Phaser / renderer imports here.
-│   ├── SimulationEngine.ts               — Tick loop, speed control, getFullState/loadFullState. COMPLETE
-│   ├── World.ts                          — 64x64 terrain grid, procedurally generated. COMPLETE
+│   ├── SimulationEngine.ts               — Tick loop, speed, agent per-tick sequence (observe →
+│   │                                       predict → decide → apply → passive tick), snapshots. COMPLETE
+│   ├── World.ts                          — Configurable grid (small/medium/large), fBm terrain. COMPLETE
 │   ├── Terrain.ts                        — TerrainType + isPassable/isFarmable/isShelter. COMPLETE
-│   ├── WeatherProvider.ts                — Interface for any weather source. COMPLETE
-│   ├── WeatherTypes.ts                   — WeatherSnapshot, RegionalWeather, ExtremeEventKind,
-│   │                                       TileWeather, WeatherPrediction. COMPLETE
-│   ├── ProceduralWeatherProvider.ts      — AR(1) regional state + fBm local anomaly + wind-driven
-│   │                                       advection + emergent extreme events. COMPLETE
-│   ├── Season.ts                         — Calendar helpers (seasonAtTick, yearFraction,
-│   │                                       gameDayAtTick). COMPLETE
-│   ├── EventBus.ts                       — Typed pub/sub, discriminated union of SimEvent. COMPLETE
-│   ├── Agent.ts                          — NOT STARTED (Phase 1B)
-│   ├── Crops.ts                          — NOT STARTED (Phase 1B)
+│   ├── WeatherProvider.ts                — Swap-in interface for weather sources. COMPLETE
+│   ├── WeatherTypes.ts                   — Shared shapes + ExtremeEventKind + WeatherPrediction. COMPLETE
+│   ├── ProceduralWeatherProvider.ts      — AR(1) regional + advecting fBm anomaly + emergent
+│   │                                       storm / heatwave / frost / drought. COMPLETE
+│   ├── Season.ts                         — Calendar helpers. COMPLETE
+│   ├── EventBus.ts                       — Discriminated-union pub/sub covering 1A + 1B events. COMPLETE
+│   ├── Memory.ts                         — Bounded ring buffer; replaced in-place in v2A. COMPLETE (1B)
+│   ├── Agent.ts                          — Five needs, traits, memory, brain ref, action emission,
+│   │                                       death checks, shelter-aware weather drain. COMPLETE (1B)
+│   ├── Community.ts                      — Slim settlement grouping (v3 ensemble + v4 multiplayer
+│   │                                       hook). COMPLETE (1B)
+│   ├── Buildings.ts                      — BuildingLayer over terrain: house/farm/storage/well
+│   │                                       with per-kind placement rules. COMPLETE (1B)
+│   ├── Crops.ts                          — CropField with bell-curve growth, frost/drought/storm
+│   │                                       failures, yield-on-harvest. COMPLETE (1B)
+│   ├── PredictionTracker.ts              — Scores brain predictions against regional reality,
+│   │                                       emits agent_prediction_scored. COMPLETE (1B)
 │   ├── TechTree.ts                       — NOT STARTED (Phase 1D)
-│   ├── Community.ts                      — NOT STARTED (Phase 1D multi-settlement)
 │   └── index.ts                          — Barrel.
-├── brains/                               — NOT STARTED (Phase 1C). Empty barrel reserved.
-│   └── index.ts
+├── brains/
+│   ├── BrainInterface.ts                 — Stable contract: observe/predict/decideAction/learn/
+│   │                                       getInspectionData/serialize. COMPLETE (1B)
+│   ├── RuleBasedBrain.ts                 — Priority-ordered heuristic, persistence forecaster,
+│   │                                       seeded RNG. COMPLETE (1B)
+│   ├── QLearningBrain.ts                 — NOT STARTED (Phase 1C)
+│   ├── PPOBrain.ts                       — NOT STARTED (Phase 1C)
+│   ├── NeuralNetBrain.ts                 — NOT STARTED (Phase 1C)
+│   ├── EvolutionaryBrain.ts              — NOT STARTED (Phase 1C)
+│   ├── BrainFactory.ts                   — NOT STARTED (Phase 1C; enables agent round-trip)
+│   └── index.ts                          — Barrel.
 ├── scenes/
-│   ├── BootScene.ts                      — Forwards to GameScene (no assets yet). COMPLETE
-│   ├── MenuScene.ts                      — Placeholder that forwards to GameScene. COMPLETE
-│   ├── GameScene.ts                      — Draws terrain once, weather overlay each frame,
-│   │                                       advances engine via deltaMs. COMPLETE
-│   ├── palette.ts                        — Placeholder colour palette (replaced by sprites in 1B). COMPLETE
+│   ├── BootScene.ts                      — Forwards to GameScene. COMPLETE
+│   ├── MenuScene.ts                      — Placeholder forward. COMPLETE
+│   ├── GameScene.ts                      — Baked terrain texture, batched weather overlay,
+│   │                                       buildings, agents, click-select, pan + zoom. COMPLETE
+│   ├── palette.ts                        — Placeholder colour palette, incl. building + selection
+│   │                                       colours. COMPLETE
 │   └── index.ts                          — Barrel.
-├── ui/                                   — DOM overlay. No Phaser UI.
-│   ├── SpeedControls.ts                  — Buttons for pause/1x/5x/20x/max. COMPLETE
-│   ├── WeatherPanel.ts                   — Live regional readout + SVG sparkline +
-│   │                                       active extreme-event list. COMPLETE
+├── ui/                                   — DOM overlay; no Phaser UI.
+│   ├── SpeedControls.ts                  — Pause / 1x / 5x / 20x / Max. COMPLETE
+│   ├── WeatherPanel.ts                   — Live regional readout + sparkline + extremes. COMPLETE
+│   ├── AgentInspector.ts                 — Needs bars, traits, brain type, last action, prediction
+│   │                                       skill, recent memory. COMPLETE (1B)
+│   ├── selection.ts                      — Tiny SelectionStore (subscribe + select). COMPLETE (1B)
 │   ├── styles.ts                         — Shared panel CSS injected once. COMPLETE
 │   └── index.ts                          — Barrel.
-├── data/                                 — NOT STARTED. Archetypes and ERA5 weather packs land later.
-│   └── index.ts                          — Empty barrel.
+├── data/
+│   ├── archetypes.ts                     — 5 archetypes + trait ranges + rollTraits/neutralTraits. COMPLETE (1B)
+│   └── index.ts                          — Barrel.
 └── utils/
     ├── prng.ts                           — Mulberry32 + combineSeeds + hashInt. COMPLETE
     ├── math.ts                           — clamp/lerp/smoothstep/remap/mean/stddev/percentile. COMPLETE
     ├── noise.ts                          — 2D value noise + fBm. COMPLETE
-    ├── grid.ts                           — Grid<T> and FloatGrid with ReadonlyGrid view. COMPLETE
+    ├── grid.ts                           — Grid<T> + FloatGrid with ReadonlyGrid view. COMPLETE
     └── index.ts                          — Barrel.
 
-tests/                                    — Vitest unit tests (44 passing as of 1A).
+tests/                                    — Vitest (91 passing as of 1B).
 ├── EventBus.test.ts
 ├── Season.test.ts
 ├── prng.test.ts
 ├── World.test.ts
 ├── ProceduralWeatherProvider.test.ts
-└── SimulationEngine.test.ts
+├── SimulationEngine.test.ts
+├── archetypes.test.ts
+├── Agent.test.ts
+├── Community.test.ts
+├── Buildings.test.ts
+├── Crops.test.ts
+├── RuleBasedBrain.test.ts
+├── PredictionTracker.test.ts
+└── EngineAgentIntegration.test.ts
 ```
 
 ## Key Interfaces
@@ -90,15 +117,38 @@ interface WeatherProvider {
 }
 ```
 
+### `BrainInterface` (src/brains/BrainInterface.ts)
+
+Every agent brain implements this. Stable from 1B. 1C adds the four learning brains without modifying the interface:
+
+```
+interface BrainInterface {
+  readonly type: BrainType;
+  observe(observation: Observation): void;
+  predict(forTick: number): WeatherPrediction;
+  decideAction(available: readonly Action[]): Action;
+  learn(reward: number, next: Observation): void;
+  getInspectionData(): BrainInspectionData;
+  serialize(): BrainSerialisedState;
+}
+```
+
+### `Observation` and `Action`
+
+`Observation` carries self-state, Tier-0 local weather, shelter flag, terrain, season, tick, and a reserved `extensions` bag. Later tiers grow this without changing the interface. `Action` is a discriminated union over the full spec 2.2 action space; 1B implements a subset, and `availableActions` in the engine restricts what a brain can choose on each tile.
+
 ### `EventBus` (src/simulation/EventBus.ts)
 
-Typed discriminated-union pub/sub. Every significant sim event emits through here. Current event types:
+Typed discriminated-union pub/sub. Current event types:
 
-- `tick` — fires every simulation tick
-- `season_change` — fires on season flip
-- `weather_update` — regional aggregate per tick
-- `extreme_weather` — start/end transitions for storm/heatwave/frost/drought
-- `speed_change` — `SimulationEngine.setSpeed`
+Phase 1A:
+- `tick`, `season_change`, `weather_update`, `extreme_weather`, `speed_change`
+
+Phase 1B:
+- `agent_spawned`, `agent_action`, `agent_need_crossed`, `agent_died`
+- `agent_prediction_scored`
+- `crop_planted`, `crop_harvested`, `crop_lost`
+- `building_placed`, `building_demolished`
 
 ### `ReadonlyGrid<T>` (src/utils/grid.ts)
 
@@ -117,26 +167,39 @@ Single source of truth for all toggleable options. Serialised with saves. Extend
 ```
 SimulationEngine.advance(deltaMs)
   └── N × tickOnce() where N depends on speed
-        ├── 1. seasonAtTick(), yearFraction() — from Season.ts
+        ├── 1. seasonAtTick(), yearFraction()
         ├── 2. weather.step(tick, season, yearFraction)
-        │       ├── advance regional AR(1) state
-        │       ├── integrate wind advection
-        │       ├── populate per-tile grids
-        │       └── update extreme event counters
-        ├── 3. events.emit('tick')
-        ├── 4. events.emit('season_change') if season flipped
-        ├── 5. events.emit('weather_update') with regional aggregate
-        └── 6. events.emit('extreme_weather') for each drained transition
+        ├── 3. emit tick → season_change? → weather_update → extreme_weather transitions
+        ├── 4. crops.tick (growth, frost/drought/storm failures)
+        ├── 5. for each living agent — STAGED activation (Mesa-style):
+        │       (a) build observation (reads weather + terrain + shelter)
+        │       (b) brain.observe
+        │       (c) brain.predict(t+1) — predictions.record
+        │       (d) append 'prediction' to agent memory
+        │     all observations complete before any action mutates state.
+        │     then per agent:
+        │       (e) brain.decideAction — chooses from availableActions(agent)
+        │       (f) agent.applyAction — mutates self + emits agent_action
+        │       (g) applySideEffects — plant/harvest into CropField, seek_shelter
+        │                              steps toward nearest house
+        │       (h) agent.tick — passive drain + weather damage + death check
+        │       (i) brain.learn(reward, next) — no-op for rule-based
+        └── 6. predictions.resolve(t, regional) — scores predictions whose
+               forTick == t and emits agent_prediction_scored
 
 Phaser GameScene.update(time, deltaMs)
   ├── engine.advance(deltaMs)
-  ├── drawWeatherOverlay() — reads temperatureView, cloudCoverView, precipView
+  ├── drawWeatherOverlay() — reads weather grid views (viewport-culled, batched)
   ├── drawWindOverlay()    — reads windUView, windVView
+  ├── drawBuildings()      — reads engine.buildings
+  ├── drawAgents()         — reads engine.livingAgents + SelectionStore
   └── updateHud()          — reads engine.weather.regional()
 
 DOM UI
-  ├── SpeedControls  — listens for speed_change
-  └── WeatherPanel   — listens for tick, weather_update, extreme_weather
+  ├── SpeedControls   — listens for speed_change
+  ├── WeatherPanel    — listens for tick, weather_update, extreme_weather
+  └── AgentInspector  — reads SelectionStore + engine.agents + engine.predictions;
+                        refreshes on tick / agent_died
 ```
 
 ## State Management
@@ -154,12 +217,22 @@ Simulation state is owned by `SimulationEngine`. Nothing mutates it outside the 
 main.ts                     → config, simulation, scenes, ui, phaser
 config/*                    → (no internal deps)
 utils/*                     → (no internal deps — pure helpers)
-simulation/*                → config (types), utils
-  SimulationEngine          → World, ProceduralWeatherProvider, Season, EventBus, WeatherProvider
+data/*                      → utils (for RNG), (no simulation deps)
+brains/*                    → simulation (types), data (traits), utils
+  BrainInterface            → simulation types only
+  RuleBasedBrain            → BrainInterface, utils (Rng)
+simulation/*                → config, utils, brains (only for the Brain types used at construction)
+  SimulationEngine          → World, Weather, Agent, Community, Buildings, Crops,
+                              PredictionTracker, brains, data
   ProceduralWeatherProvider → WeatherProvider, WeatherTypes, Season, utils
+  Agent                     → brains (types), data (traits), utils, EventBus, Memory
+  Community                 → Agent
+  Buildings                 → Terrain, EventBus
+  Crops                     → WeatherProvider, Season, EventBus
+  PredictionTracker         → EventBus, WeatherTypes
   World                     → Terrain, utils
   EventBus                  → Season, WeatherTypes
-scenes/*                    → simulation, config, phaser
+scenes/*                    → simulation, config, data, ui (SelectionStore), phaser
 ui/*                        → simulation, config (NO phaser)
 brains/* (empty)            → reserved — will depend on simulation types only
 ```

@@ -6,10 +6,10 @@
 
 ## Current Status
 
-**Phase:** 1B — Agents + Survival. **In progress.**
+**Phase:** 1B — Agents + Survival. **Complete.**
 **Date:** 2026-04-24
-**Last session:** 2026-04-24 — Phase 1A complete; grid-size refactor done; starting 1B.
-**Build state:** green (47 unit tests).
+**Last session:** 2026-04-24 — Phase 1A + grid refactor + Phase 1B end-to-end.
+**Build state:** green; 91 unit tests across 14 files.
 
 ## What Has Been Completed
 
@@ -67,11 +67,22 @@
 
 ## What Is In Progress
 
-Phase 1B — see implementation plan below.
+_Nothing — Phase 1B is complete and tagged._
 
 ## What Is Blocked
 
 _Nothing._
+
+## What To Pick Up Next (Phase 1C preview)
+
+Per spec Section "Phase 1C":
+1. BrainFactory — dispatches on `BrainSerialisedState.kind` so save/load can restore any brain. Unblocks agent round-trip in loadFullState.
+2. QLearningBrain — tabular with discretised observation bins. First non-trivial learner; starts out worse than RuleBasedBrain and should catch up over ticks.
+3. PPOBrain — TensorFlow.js actor-critic (2×64 MLP). Training every N ticks.
+4. NeuralNetBrain — TF.js supervised forecaster, predicts next-tick weather; actions chosen by a simple policy using the prediction.
+5. EvolutionaryBrain — population of weight vectors, tournament selection.
+6. Brain-specific inspector detail panels: Q-value slice, policy probability bars, NN prediction vs actual, fitness histogram.
+7. Brain comparison panel (Detailed Mode only) — skill curves per brain type over the run.
 
 ---
 
@@ -149,11 +160,14 @@ Placeholders: small filled circles per agent (archetype colour + health ring). O
 
 ## Bugs, Gotchas & Unexpected Findings
 
-- **Season rollover timing:** a full year at `ticksPerDay * daysPerSeason * 4` ticks does *not* include the winter→spring transition — that fires on the *next* tick. Tests should advance N+1 when validating all four transitions. Caught by a test that initially failed.
-- **TypeScript class gotcha:** a method and field with the same name (`regional` as both field and method) is a compile error, not a shadow. Caught during weather implementation; renamed field to `regionalState`.
-- **Operator precedence bug:** `clamp01(a + b + c < 0 ? x : 0)` is the ternary inside the clamp, not what I meant. Broke out into a named variable. No symptom would have surfaced without code review because it still produced a valid-looking number.
-- **Dev-only vulnerabilities:** `npm audit` flags 5 moderate severities in esbuild's dev-server CORS handling (bundled via vite/vitest). Fix requires vitest 4.x breaking upgrade. Not blocking Phase 1A. Revisit before public deploy.
-- **Weather tests are slow (~30s total):** 1–3 years of simulation at 32×32 tiles per test. Keeping them as-is because they validate statistical properties that need real history to measure.
+- **Season rollover timing:** a full year at `ticksPerDay * daysPerSeason * 4` ticks does *not* include the winter→spring transition — that fires on the *next* tick. Tests should advance N+1 when validating all four transitions.
+- **TypeScript class gotcha:** a method and field with the same name (`regional` as both field and method) is a compile error, not a shadow.
+- **Operator precedence bug:** `clamp01(a + b + c < 0 ? x : 0)` is the ternary inside the clamp, not what I meant. Broke out into a named variable.
+- **Passive health recovery masks direct death injection.** Setting `agent.needs.health = 0` then calling `tick()` in mild weather does *not* kill the agent — the passive tick adds +0.01 recovery before the death check runs. Use `needs.food = 0` instead (clamp01 keeps it there under the baseline drain). Fixed in Community.test.ts.
+- **Rule-based baseline does not goal-seek.** The 1B brain only opportunistically gathers when a gather action is on the current tile, so agents can starve even in mild weather if they do not wander onto a food tile in time. Mitigated by lowering drain rates and raising starting inventory; proper fix is learned brains in 1C.
+- **Default config now spawns agents.** `loadFullState` rejects snapshots containing agents until 1C's BrainFactory lands. Tests that exercise loadFullState should use a zero-pop config.
+- **Dev-only vulnerabilities:** `npm audit` flags 5 moderate severities in esbuild's dev-server CORS handling. Fix requires vitest 4.x breaking upgrade. Not blocking. Revisit before public deploy.
+- **Weather tests are slow (~30s total):** 1–3 years of simulation at 32×32 tiles per test. Needed for statistical properties.
 
 ## Session Log
 
@@ -161,3 +175,5 @@ Placeholders: small filled circles per agent (archetype colour + health ring). O
 |------|-------|---------|-------------------|
 | — | Pre-dev | Spec and docs created | SPEC.md, CLAUDE.md, MEMORY.md, ARCHITECTURE.md, DECISIONS.md |
 | 2026-04-24 | 1A | Docs into `docs/`, scaffold, config, EventBus, Season, utils, World, weather, engine, renderer, UI, tests, docs sweep | ~30 files; 44 tests green; build clean |
+| 2026-04-24 | refactor | Configurable grid size (small/medium/large presets) + viewport culling + RenderTexture terrain + camera pan/zoom | GameConfig, defaults, World, GameScene; 47 tests green |
+| 2026-04-24 | 1B | Archetypes, BrainInterface, PredictionTracker, Agent + Memory, Community, Buildings, Crops, RuleBasedBrain, engine integration, agents + buildings rendering, click-select, AgentInspector, tuning, tests, docs | ~25 new files; 91 tests green; v0.1-phase1b tag |

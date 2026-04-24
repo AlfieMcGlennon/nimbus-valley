@@ -95,6 +95,69 @@
 **Affects:** A few visual regressions accepted: the warm/cool tints are now binary-threshold rather than smoothly modulated by distance from a baseline, and cloud shadows are threshold-based too. Can be smoothed later with a shader or a per-tile texture. Camera pan/zoom is essential UX at 128×128+.
 **Spec ref:** Section 2.10 (speed controls context; "max speed skips rendering" is still honored via the engine's early-out).
 
+### 2026-04-24 — Staged agent activation (Mesa style)
+**Decision:** Per tick, all agents observe, record predictions, and compute their Observation before any one of them applies an action. Then in a second pass each agent decides, applies, side-effects, and ticks passively.
+**Alternatives:** Random activation (one agent fully processes, then next — state mutates between observations); simultaneous (observe + decide + apply all at once, requires move-resolution logic).
+**Reasoning:** Staged activation keeps observations mutually consistent. Agent A does not observe a world that already reflects B's action earlier in the same tick. This matches Mesa's StagedActivation pattern and keeps the brain comparison studies in 1C fair — ordering differences do not create artefacts in skill measurements.
+**Affects:** SimulationEngine.tickOnce shape; brain learning may eventually want per-agent reward that accounts for collective outcomes.
+**Spec ref:** Section 5.4 (Mesa scheduler reference)
+
+### 2026-04-24 — Brain interface stable from 1B, learning brains in 1C
+**Decision:** Ship `BrainInterface` in 1B with the full method set (observe/predict/decideAction/learn/getInspectionData/serialize), and only one implementation (RuleBasedBrain). 1C adds QLearning/PPO/NN/Evolutionary behind the same interface.
+**Alternatives:** Define the interface lazily when the second brain arrives; design the interface to only support what RuleBasedBrain needs and widen it later.
+**Reasoning:** Interface churn between 1B and 1C would force a second pass over Agent, SimulationEngine, and the inspector UI. Pinning the shape early — including the predict-every-tick contract from "Architecture Implications for v1" item 6 — means 1C becomes pure implementation work. The RuleBasedBrain exists partly as a contract check: if it could not be written against this interface, the interface was wrong.
+**Affects:** `learn` is a no-op on rule-based. `BrainInspectionData.detail` is free-form per type.
+**Spec ref:** Section 3.2.2, "Architecture Implications for v1"
+
+### 2026-04-24 — Agents as learners, not GOAP planners
+**Decision:** Phase 1B's rule brain is a priority list (first match wins), not a goal planner. 1C's learning brains will still not plan — they select actions from `availableActions`.
+**Alternatives:** Port Mountaincore's GOAP (goal/precondition/effect planner) for 1B, put learned brains on top in 1C.
+**Reasoning:** The project's learning promise is that good behaviour emerges from learning over outcomes, not from hand-engineered plans. A planner muddies that story: every plan the designer hand-crafts is one the learner is not forced to discover. Mountaincore's GOAP is referenced as a mental model (goals → actions → effects), not copied as code.
+**Affects:** Agent action space is flat; availableActions gates per-tile legality. Future tech tree unlocks expand the action set rather than adding plans.
+**Spec ref:** Sections 2.2, 5.1, 5.3 (OpenAI reward-shape philosophy)
+
+### 2026-04-24 — Memory as a bounded ring buffer in 1B
+**Decision:** `MemoryStore` is a capped array of `MemoryEntry`. v2A replaces the implementation with the Stanford-inspired importance-scored retrieval store, keeping the same public API (`append`, `recent`, snapshot/restore).
+**Alternatives:** Ship importance scoring and similarity retrieval in 1B; skip memory entirely until 2A.
+**Reasoning:** "Architecture Implications for v1" item 1 requires the property to exist even if trivial. A ring buffer is the cheapest shape that makes Agent carry a memory slot from day one — replacing it is a one-file change. Skipping it would force Agent mutations in 2A.
+**Affects:** Agent has a `memory` property used by the inspector; v2A will add reflection/importance.
+**Spec ref:** Section 2A, "Architecture Implications for v1" item 1
+
+### 2026-04-24 — Buildings as a separate layer over immutable terrain
+**Decision:** `BuildingLayer` tracks placed structures indexed by tile. Terrain grid stays immutable. Placement rules live in the layer (farm → fertile_soil only; well → must be adjacent to water).
+**Alternatives:** Mutate terrain when a building is placed; model buildings as per-tile metadata on the World grid.
+**Reasoning:** Immutable terrain simplifies save/load (terrain state is implicit in the seed), determinism (no path-dependent mutations), and the renderer (terrain texture can be baked once per scene). Buildings change frequently; splitting them into their own layer keeps the hot write path narrow.
+**Affects:** `shelterAt(x, y)` is the lookup agents use. Rendering draws buildings on top of the baked terrain texture each frame.
+**Spec ref:** Section 2.4
+
+### 2026-04-24 — Every agent predicts every tick; PredictionTracker scores on the next tick
+**Decision:** Each agent calls `brain.predict(t+1)` every tick. The engine forwards predictions to `PredictionTracker.record`. On the next tick the tracker resolves any predictions with `forTick == t` against the regional truth and emits `agent_prediction_scored`.
+**Alternatives:** Predict on demand (e.g. only when the player opens the inspector); skip prediction in 1B and add in v3 when verification metrics are needed.
+**Reasoning:** "Architecture Implications for v1" item 6 is explicit: this data feeds v3's verification system. Building the plumbing now means the ensemble-and-reliability dashboards in 1D/v3 just subscribe to the existing event stream.
+**Affects:** Small per-tick cost (one predict call per agent). PredictionTracker's skill history is a bounded ring of 60 samples per agent — enough for the inspector; v3 keeps full history.
+**Spec ref:** "Architecture Implications for v1" item 6; Section 3B
+
+### 2026-04-24 — Default population set to 12; rule-based brain default
+**Decision:** `DEFAULT_GAME_CONFIG.population.startingPopulation = 12` (spec "Small" preset lower bound); default brain type = rule_based.
+**Alternatives:** 0 (keep the world empty by default, force menu selection to opt in); 5 (smaller community, faster loops for tests).
+**Reasoning:** 12 agents is enough to see archetype diversity (one of each archetype appears twice cycling through), enough to absorb some deaths without hitting zero, and small enough that per-tick work at 128×128 stays smooth. Rule-based remains the default until the player explicitly picks a learning brain — keeps the baseline visible from tick 0.
+**Affects:** The `loadFullState` path rejects agent round-trip until the BrainFactory lands in 1C; the 1B engine test uses a zero-pop config to isolate non-agent round-trip.
+**Spec ref:** Section 2.2
+
+### 2026-04-24 — Click-to-select via SelectionStore observable, not EventBus
+**Decision:** A tiny `SelectionStore` (subscribe + select) is constructed in main.ts and handed to both GameScene (writes) and AgentInspector (reads). It is NOT an EventBus event.
+**Alternatives:** Add an `agent_selected` event to the simulation EventBus. Put selection in Phaser's registry without an observer. Use a global signal.
+**Reasoning:** Selection is a UI-only concern — saving a game should not restore "which agent was selected", and the simulation must not branch on it. Keeping it outside the simulation EventBus keeps that bus a clean feed of simulation events (spec 3.2.4). A dedicated store observable is the smallest fix.
+**Affects:** main.ts wiring; no simulation-layer coupling to the UI.
+**Spec ref:** Sections 2.6, 2.7
+
+### 2026-04-24 — Agent drain rates tuned so the rule-based baseline survives mild seasons
+**Decision:** Base need drain lowered from 0.006/tick to 0.0035/tick; starting inventory raised from 1 to 3 per consumable resource.
+**Alternatives:** Make the rule brain smarter (goal-seek toward water/food when low); add a BrainFactory hook so agents can start with different stockpiles per brain type.
+**Reasoning:** The rule-based brain only *opportunistically* gathers when a gather action is on the current tile — it does not plan paths to resources. Without tuning, the agents starve or dehydrate before the foraging cycle catches up. Lower drain and a larger starting buffer let the baseline survive long enough to be a meaningful benchmark for 1C's learning brains. Learning brains are free to pick different stockpiles later.
+**Affects:** Agent.ts constants. The 1B integration test verifies that harsh winter kills at least as many agents as mild spring, which is the real spec criterion.
+**Spec ref:** Section 2.4
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.
