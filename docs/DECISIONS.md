@@ -284,6 +284,13 @@
 **Affects:** `IndoorHubScene`, `GameScene.setOutdoorVisible`, `scene.launch('IndoorHub')` on GameScene.create. Toolbar grows a `labelActive`/`setActive` pairing so hotkeys can sync the button state.
 **Spec ref:** Sections 2.4 (buildings), 2.7 (display modes).
 
+### 2026-04-24 — Tier 0 observations are qualitative bins, not numerical weather
+**Decision:** Split the Observation's perceived weather into two channels: `tier0Sense` (always available, qualitative — feelsLike bin / isWet / isDay / seasonQuarter) and `localWeather` (numerical, tier-gated — fields zeroed in the engine until their instrument tier unlocks). Rule-based `predict()` at Tier 0 uses a deliberately-offset feelsLike bin centre (-3/8/17/30°C) so real continuous temperatures produce 2-5°C errors. Q-learning's `stateKeyOf` falls back to feelsLike bins when numerical temperature is unavailable. Encoder grows 3 slots for the qualitative senses (OBS_DIM 22→25).
+**Alternatives:** (A) Leave raw numerical weather always exposed and rely on the brains to "choose" not to use it — but learning brains can't reliably ignore a strong signal. (B) Per-field `null` instead of zero sentinel — would ripple nullability through every brain. (C) Random noise added to Tier-0 temperature — breaks determinism and doesn't capture the "no instrument means qualitative bins" principle.
+**Reasoning:** Playtest showed T-MAE of ~1°C by Day 15 with zero instruments — the tech tree had no prediction-skill gradient. The spec explicitly says Tier 0 is "temperature feel (binned)" not "temperature in °C". Zeroing the numerical fields in the engine enforces the rule at the source; brains that would cheat by reading `localWeather.temperatureC` at Tier 0 simply see zero. The offset bin centres ensure the "correct bin + continuous within-bin real value" still produces a measurable error.
+**Affects:** `Observation.tier0Sense` new field (required — test fixtures updated). `SimulationEngine.buildObservation` zeros tier-gated fields. `RuleBasedBrain.predict` + `decideAction` (mildWinter) + `QLearningBrain.stateKeyOf` consult tier0Sense at Tier 0. `encoding.ts` OBS_DIM 22→25.
+**Spec ref:** Section 2.2 (Tier 0 brain inputs).
+
 ### 2026-04-24 — Speed controls widened to 1x/2x/3x/5x/10x/20x/50x; "Max" retained internally
 **Decision:** UI speed buttons become 1×/2×/3×/5×/10×/20×/50×. The `SimulationSpeed` type still includes `'max'` so tests and headless runs can drive the engine uncapped, but the HUD no longer surfaces it. `TICKS_PER_SECOND` widens to cover the new values at clean integer multiples (2, 4, 6, 10, 20, 40, 100 ticks/sec).
 **Alternatives:** Keep the small 1x/5x/20x/Max set (playtest says it felt arbitrary); or go fully continuous via a slider (loses the snappy preset feel).

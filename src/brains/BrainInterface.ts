@@ -34,6 +34,29 @@ export type Action =
 
 export type ActionKind = Action['kind'];
 
+/**
+ * Qualitative "bare-eyes" senses always available to every agent, regardless
+ * of tech tier. This is the Tier-0 sensory channel — no instruments required.
+ * The spec's Tier-0 list: temperature feel, wet/dry, light/dark, season
+ * estimate. See `localWeather` for the tier-gated numerical counterpart.
+ */
+export interface Tier0Sense {
+  /**
+   * Coarse temperature sensation:
+   *   -1 cold (≤ 5°C)
+   *    0 cool (5–15°C)
+   *    0.5 warm (15–24°C)
+   *    1 hot (> 24°C)
+   */
+  feelsLike: -1 | 0 | 0.5 | 1;
+  /** 1 if rain/sleet/snow is currently falling on this tile, 0 otherwise. */
+  isWet: 0 | 1;
+  /** 1 during the light half of the day cycle, 0 during the dark half. */
+  isDay: 0 | 1;
+  /** 0=spring, 1=summer, 2=autumn, 3=winter — the coarse season estimate. */
+  seasonQuarter: 0 | 1 | 2 | 3;
+}
+
 /** What an agent perceives each tick. Grows as tech tiers unlock (future). */
 export interface Observation {
   /** Own body state. */
@@ -50,7 +73,20 @@ export interface Observation {
     y: number;
     carrying: Readonly<{ food: number; wood: number; stone: number; water: number }>;
   };
-  /** Tier-0 senses — immediate weather felt on the tile. */
+  /** Qualitative senses — always populated regardless of tech tier. */
+  tier0Sense: Tier0Sense;
+  /**
+   * Numerical tile weather — tier-gated. Fields are zero-valued sentinel
+   * until the corresponding tier unlocks the instrument that measures them:
+   *   Tier 1 (thermometer):       temperatureC
+   *   Tier 2 (rain gauge + anem): precipitation, windSpeed
+   *   Tier 3 (barometer):          pressureAnomalyHpa
+   *   Tier 4 (hygrometer):         humidity
+   *   Tier 5 (z500/circulation):   z500Anomaly
+   * Fields agents can always perceive qualitatively (windDirection, cloudCover)
+   * stay populated at Tier 0 — they are what the eye can see of the sky.
+   * Brains MUST consult `unlockedTiers` before trusting the numerical fields.
+   */
   localWeather: WeatherSnapshot;
   /** Whether the agent is currently inside a shelter. */
   inShelter: boolean;

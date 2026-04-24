@@ -563,17 +563,40 @@ export class SimulationEngine {
     const nearby = this.computeNearbyResources(agent.x, agent.y, agent);
     const community = this.communities.get(agent.communityId);
     const tier = community?.research.currentTier ?? 0;
-    const z500 = tier >= 5 ? this.weather.regional().z500Anomaly : 0;
-    const obs = agent.toObservation(t, season, terrain, {
-      temperatureC: tile.temperatureC,
-      precipitation: tile.precipitation,
-      pressureAnomalyHpa: tile.pressureAnomalyHpa,
-      windSpeed: Math.hypot(tile.windU, tile.windV),
+
+    // --- Qualitative Tier-0 senses — always available. ---
+    const feelsLike: -1 | 0 | 0.5 | 1 =
+      tile.temperatureC <= 5   ? -1 :
+      tile.temperatureC < 15   ?  0 :
+      tile.temperatureC < 24   ?  0.5 :
+                                  1;
+    const isDay = (t % this.config.time.ticksPerDay) < this.config.time.ticksPerDay / 2 ? 1 : 0;
+    const tier0Sense = {
+      feelsLike,
+      isWet: (tile.precipitation > 0.08 ? 1 : 0) as 0 | 1,
+      isDay: isDay as 0 | 1,
+      seasonQuarter: (season === 'spring' ? 0 : season === 'summer' ? 1 : season === 'autumn' ? 2 : 3) as 0 | 1 | 2 | 3,
+    };
+
+    // --- Tier-gated numerical fields. ---
+    // Fields the eye can always see stay populated: cloud cover (visible
+    // sky), wind direction (flags / smoke). Everything else is zeroed until
+    // the corresponding instrument tier unlocks. Brains that ignore the tier
+    // gate and read temperatureC directly at Tier 0 will see 0.
+    const windSpeed = Math.hypot(tile.windU, tile.windV);
+    const localWeather = {
+      temperatureC: tier >= 1 ? tile.temperatureC : 0,
+      precipitation: tier >= 2 ? tile.precipitation : 0,
+      windSpeed:     tier >= 2 ? windSpeed         : 0,
+      pressureAnomalyHpa: tier >= 3 ? tile.pressureAnomalyHpa : 0,
+      humidity:      tier >= 4 ? tile.humidity     : 0,
+      z500Anomaly:   tier >= 5 ? this.weather.regional().z500Anomaly : 0,
+      // Always available senses.
       windDirection: Math.atan2(tile.windV, tile.windU),
-      humidity: tile.humidity,
-      cloudCover: tile.cloudCover,
-      z500Anomaly: z500,
-    }, inShelter, nearby);
+      cloudCover:    tile.cloudCover,
+    };
+
+    const obs = agent.toObservation(t, season, terrain, localWeather, inShelter, nearby, tier0Sense);
     // Dynamic tiers: replace the default [0] with the community's actual
     // unlocked tiers. Learning brains read this to decide which senses
     // they're allowed to rely on.

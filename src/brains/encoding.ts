@@ -2,23 +2,30 @@
 //
 // Every PPO / NN / Evolutionary brain uses this so observation length is
 // consistent. QLearning uses a separate discretiser but starts from the same
-// numeric values. The encoder's length (OBS_DIM) is stable for 1C; 1D
-// expands it as tech tiers unlock new senses.
+// numeric values.
 //
-// Layout (1C — 22 floats):
+// Layout (25 floats):
 //   [0..4]    five needs (food, water, warmth, energy, health)              5
 //   [5..9]    five traits (resilience, curiosity, cooperation, stamina, LR) 5
 //   [10..14]  carrying (food, wood, stone, water) + inShelter flag          5
-//   [15..19]  local weather (temp normalised, precip, wind, humidity, cloud)5
+//   [15..19]  tier-gated local weather (temp, precip, wind, humidity, cloud) 5
 //   [20]      season one-hot summed (spring=0.25, summer=0.5, autumn=0.75, winter=1)  1
 //   [21]      day-of-year fraction                                          1
+//   [22..24]  Tier-0 qualitative senses (feelsLike, isWet, isDay)           3
+//
+// Important: `localWeather.*` fields at slots 15..19 are *already* zeroed by
+// the engine when the corresponding tier is not unlocked (see
+// `SimulationEngine.buildObservation`). So a Tier-0 agent's numerical
+// temperature/precipitation etc. read as 0, forcing learning brains to rely
+// on the qualitative Tier-0 senses at slots 22..24 until instruments are
+// built. This is the behavioural consequence of the tech tree.
 //
 // Values are roughly in [0, 1] or [-1, 1] so the MLP's tanh / relu
 // activations stay in a useful range without manual scaling.
 
 import type { Observation } from './BrainInterface';
 
-export const OBS_DIM = 22;
+export const OBS_DIM = 25;
 
 const SEASON_ENCODE: Record<string, number> = {
   spring: 0.25,
@@ -70,5 +77,10 @@ export function encodeObservation(obs: Observation, out?: Float32Array): Float32
   // without needing access to TimeConfig — we use tick mod 100_000 / 100_000
   // as a cyclic signal that brains can pick up.
   a[21] = (obs.tick % 1000) / 1000;
+  // Tier-0 qualitative senses — always populated regardless of instruments.
+  // feelsLike is already in [-1, 1] so map directly.
+  a[22] = obs.tier0Sense.feelsLike;
+  a[23] = obs.tier0Sense.isWet;
+  a[24] = obs.tier0Sense.isDay;
   return a;
 }

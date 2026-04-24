@@ -82,21 +82,24 @@ export class RuleBasedBrain implements BrainInterface {
     const tiers = obs.unlockedTiers;
     const hasTier = (t: number): boolean => tiers.includes(t);
 
-    let tempPredict = obs.localWeather.temperatureC;
-    let precipPredict = obs.localWeather.precipitation;
-    let confidence = 0.2; // Tier 0 — bare-eyes "feels like today"
+    // Tier 0 — bare-eyes. The agent has only qualitative senses, so the
+    // "prediction" is a crude bin guess: today felt cold/cool/warm/hot, so
+    // tomorrow probably feels the same. Map feelsLike bins to coarse °C
+    // stand-ins; expect errors of several degrees because the real
+    // temperature varies continuously within each bin.
+    let tempPredict = feelsLikeCentre(obs.tier0Sense.feelsLike);
+    let precipPredict = obs.tier0Sense.isWet ? 0.3 : 0.0;
+    let confidence = 0.12; // very unsure — no instruments
 
-    // Tier 1 — thermometer. Regress slightly toward seasonal mean (a reading
-    // suggests today might be a spike). Small confidence bump.
+    // Tier 1 — thermometer. Now the agent has a real number to work with.
+    // Persistence-plus-seasonal-regression forecast.
     if (hasTier(1)) {
       const seasonalMean = seasonalMeanTempC(obs.season);
-      tempPredict = tempPredict * 0.85 + seasonalMean * 0.15;
+      tempPredict = obs.localWeather.temperatureC * 0.85 + seasonalMean * 0.15;
       confidence = 0.3;
     }
 
-    // Tier 2 — rain gauge + anemometer. Rainy days tend to persist; dry days
-    // tend to persist too. Shrink precipitation persistence slightly so rain
-    // "lets up" in the forecast.
+    // Tier 2 — rain gauge + anemometer. Real precipitation number available.
     if (hasTier(2)) {
       precipPredict = obs.localWeather.precipitation * 0.8;
       confidence = 0.4;
@@ -188,8 +191,10 @@ export class RuleBasedBrain implements BrainInterface {
     // Rule 2b — in winter, drift home when the day is cold enough to be
     // dangerous. On mild winter days, curious agents (curiosity > 0.7) are
     // allowed to venture out and gather; everyone else still heads home.
+    // Uses tier0Sense so the check works even without a thermometer — a
+    // villager can tell whether today "feels cold" by hand.
     if (obs.season === 'winter' && !obs.inShelter) {
-      const mildWinter = obs.localWeather.temperatureC > 4;
+      const mildWinter = obs.tier0Sense.feelsLike >= 0;
       const curious = curiosity > 0.7;
       if (!(mildWinter && curious)) {
         if (available.some((a) => a.kind === 'seek_shelter')) {
@@ -416,5 +421,21 @@ function seasonalMeanTempC(season: string): number {
     case 'autumn': return 13;
     case 'winter': return 2;
     default: return 10;
+  }
+}
+
+/**
+ * Best guess °C for each Tier-0 feelsLike bin — what a villager would say if
+ * asked "how cold is it?" without a thermometer. These are deliberately
+ * imprecise (offset inside each bin) so continuous real temperatures produce
+ * errors of 2–5°C even when the bin is correct — the whole point of
+ * instrumenting the sky is that this error should shrink when tiers unlock.
+ */
+function feelsLikeCentre(feelsLike: -1 | 0 | 0.5 | 1): number {
+  switch (feelsLike) {
+    case -1:  return -3;  // cold bin — guess a hard frost
+    case 0:   return 8;   // cool bin (5–15°C) — guess below the mean
+    case 0.5: return 17;  // warm bin (15–24°C) — guess below the mean
+    case 1:   return 30;  // hot bin — guess high
   }
 }

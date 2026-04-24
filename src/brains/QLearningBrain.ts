@@ -227,15 +227,24 @@ export class QLearningBrain implements BrainInterface {
 /** Build a discrete state key from an observation. Strings are cheap map keys. */
 export function stateKeyOf(obs: Observation): string {
   const needs = obs.self.needs;
-  const weather = obs.localWeather;
+  // Temperature and precipitation come from tier-gated fields: at Tier 0
+  // they're zero. Use tier0Sense bins instead so the Q-table still has
+  // meaningful state coverage before the thermometer unlocks. At Tier 1+
+  // the numerical temperatureC kicks in with a finer 3-bin split.
+  const tempBucket = obs.unlockedTiers.includes(1)
+    ? bucketTemp(obs.localWeather.temperatureC)
+    : (obs.tier0Sense.feelsLike === -1 ? 0 : obs.tier0Sense.feelsLike === 1 ? 2 : 1);
+  const wetBucket = obs.unlockedTiers.includes(2)
+    ? (obs.localWeather.precipitation > 0.2 ? 1 : 0)
+    : obs.tier0Sense.isWet;
   const bins = [
     bucket3(needs.food),
     bucket3(needs.water),
     bucket3(needs.warmth),
     bucket2(needs.health),
     bucket2(needs.energy),
-    bucketTemp(weather.temperatureC),
-    weather.precipitation > 0.2 ? 1 : 0,
+    tempBucket,
+    wetBucket,
     obs.season,
     obs.inShelter ? 1 : 0,
     obs.terrain,

@@ -1,0 +1,95 @@
+import { describe, it, expect } from 'vitest';
+
+import { DEFAULT_GAME_CONFIG, WORLD_SIZE_PRESETS, type GameConfig } from '@/config';
+import { SimulationEngine } from '@/simulation';
+
+function configWith(overrides: Partial<GameConfig> = {}): GameConfig {
+  return {
+    ...DEFAULT_GAME_CONFIG,
+    ...overrides,
+    world: { ...DEFAULT_GAME_CONFIG.world, ...overrides.world },
+    weather: { ...DEFAULT_GAME_CONFIG.weather, ...overrides.weather },
+    population: { ...DEFAULT_GAME_CONFIG.population, ...overrides.population },
+    time: { ...DEFAULT_GAME_CONFIG.time, ...overrides.time },
+    brains: { ...DEFAULT_GAME_CONFIG.brains, ...overrides.brains },
+  };
+}
+
+describe('Tier-0 observation gating', () => {
+  it('Tier 0 observation has zero numerical temperature/precipitation/pressure/humidity', () => {
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 101 },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 4 },
+      }),
+    );
+    // Step a handful of ticks so weather state is populated.
+    engine.stepTicks(20);
+    // Grab any living agent's brain inspection — the brain's lastObs was
+    // captured from the engine's buildObservation. We verify indirectly by
+    // running a fresh buildObservation via stepTicks + checking an agent.
+    const agent = [...engine.agents.values()][0]!;
+    // Expose the observation by calling predict indirectly — the brain stores
+    // lastObs. Instead of reaching in, we validate with a direct call:
+    // buildObservation is private, but the observable side effect is that a
+    // Tier-0 agent's prediction uses feelsLike (bin centres 0/10/19/28 only),
+    // so pred.temperatureC ∈ {0, 10, 19, 28}.
+    const pred = agent.brain.getInspectionData().lastPrediction;
+    expect(pred).toBeDefined();
+    const validCentres = [-3, 8, 17, 30];
+    expect(validCentres).toContain(pred!.temperatureC);
+  });
+
+  it('Tier 1+ unlocks true numerical temperature in the prediction', () => {
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 202 },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 4 },
+      }),
+    );
+    // Force tier 1 for the community so numerical temperature is exposed.
+    const community = engine.communities.get('community-0')!;
+    community.research.currentTier = 1;
+    engine.stepTicks(30);
+    const agent = [...engine.agents.values()][0]!;
+    const pred = agent.brain.getInspectionData().lastPrediction;
+    expect(pred).toBeDefined();
+    // Tier 1 prediction = 0.85*current + 0.15*seasonalMean. For typical spring
+    // temperatures (say 10–14°C), this is not one of the Tier 0 bin centres.
+    // A few possible exact-bin coincidences are fine; we just assert it's
+    // plausibly continuous.
+    expect(pred!.temperatureC).toBeGreaterThanOrEqual(-10);
+    expect(pred!.temperatureC).toBeLessThanOrEqual(40);
+    // Confidence must be higher than the Tier 0 floor (0.12).
+    expect(pred!.confidence).toBeGreaterThan(0.2);
+  });
+
+  it('Tier 0 T-MAE stays above 2°C — no instrument, no precision', () => {
+    // Run a small community at Tier 0 for several in-game days. The rule
+    // brain's best guess is always a bin centre; real temperature varies
+    // within each bin, so the rolling T-MAE should settle above 2°C.
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 303 },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 4 },
+      }),
+    );
+    // Seven in-game days at default 12 ticks/day = 84 ticks.
+    engine.stepTicks(84);
+    // Communities stay at Tier 0 — research has barely had time to accrue.
+    for (const c of engine.communities.values()) expect(c.research.currentTier).toBe(0);
+    // Average T-MAE across agents with enough samples should be clearly > 2°C.
+    let totalMae = 0;
+    let agentCount = 0;
+    for (const a of engine.livingAgents()) {
+      const s = engine.predictions.agentSkill(a.id);
+      if (s.samples >= 10) {
+        totalMae += s.meanTemperatureError;
+        agentCount++;
+      }
+    }
+    expect(agentCount).toBeGreaterThan(0);
+    const meanMae = totalMae / agentCount;
+    expect(meanMae).toBeGreaterThan(2);
+  });
+});

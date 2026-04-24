@@ -283,6 +283,7 @@ export class Agent {
     localWeather: Observation['localWeather'],
     inShelter: boolean,
     nearby: Observation['nearby'],
+    tier0Sense: Observation['tier0Sense'],
   ): Observation {
     return {
       self: {
@@ -292,6 +293,7 @@ export class Agent {
         y: this.y,
         carrying: { ...this.inventory },
       },
+      tier0Sense,
       localWeather,
       inShelter,
       terrain,

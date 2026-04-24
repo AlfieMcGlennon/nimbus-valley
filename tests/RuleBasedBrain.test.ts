@@ -28,6 +28,7 @@ function mkObs(overrides: Partial<Observation> = {}): Observation {
     season: 'summer',
     tick: 0,
     unlockedTiers: [0],
+    tier0Sense: { feelsLike: 0.5, isWet: 0, isDay: 1, seasonQuarter: 1 },
     nearby: {
       food: null,
       water: null,
@@ -103,9 +104,13 @@ describe('RuleBasedBrain', () => {
     expect(action.kind).toBe('harvest');
   });
 
-  it('produces a persistence weather prediction', () => {
+  it('produces a persistence weather prediction once the thermometer unlocks', () => {
+    // With a thermometer (Tier 1), the brain uses persistence-plus-seasonal-
+    // regression: 0.85 * current + 0.15 * seasonal mean. Summer mean = 22.
+    // 22.5 * 0.85 + 22 * 0.15 ≈ 22.425.
     const brain = new RuleBasedBrain({ rng: mulberry32(5) });
     const obs = mkObs({
+      unlockedTiers: [0, 1, 2],
       localWeather: {
         ...mkObs().localWeather,
         temperatureC: 22.5,
@@ -115,8 +120,31 @@ describe('RuleBasedBrain', () => {
     brain.observe(obs);
     const pred = brain.predict(10);
     expect(pred.forTick).toBe(10);
-    expect(pred.temperatureC).toBeCloseTo(22.5);
-    expect(pred.precipitation).toBeCloseTo(0.3);
+    expect(pred.temperatureC).toBeCloseTo(22.425, 2);
+    // Tier 2 scales precipitation persistence by 0.8.
+    expect(pred.precipitation).toBeCloseTo(0.24, 2);
+  });
+
+  it('at Tier 0 the prediction is a crude feelsLike bin guess', () => {
+    // Without instruments, the agent can only report "it feels warm" — so
+    // the forecast maps back to the bin centre (19°C for warm). Real
+    // temperature of 22.5°C therefore has a 3-4°C error.
+    const brain = new RuleBasedBrain({ rng: mulberry32(5) });
+    const obs = mkObs({
+      unlockedTiers: [0],
+      tier0Sense: { feelsLike: 0.5, isWet: 0, isDay: 1, seasonQuarter: 1 },
+      localWeather: {
+        ...mkObs().localWeather,
+        temperatureC: 0, // tier-gated; engine would zero this at Tier 0
+        precipitation: 0,
+      },
+    });
+    brain.observe(obs);
+    const pred = brain.predict(10);
+    // Warm bin "best guess" is 17°C (deliberately offset so it produces
+    // meaningful error against continuous real temperatures like 22°C).
+    expect(pred.temperatureC).toBe(17);
+    expect(pred.confidence).toBeLessThan(0.2);
   });
 
   it('exposes last action and last prediction via inspection', () => {
