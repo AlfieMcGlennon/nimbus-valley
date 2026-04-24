@@ -41,7 +41,8 @@ src/
 │   ├── Memory.ts                         — Bounded ring buffer; replaced in-place in v2A. COMPLETE
 │   ├── Agent.ts                          — Five needs, traits, memory, brain ref, shelter-aware
 │   │                                       weather drain, winter cold-tolerance bonus from
-│   │                                       wintersSurvived, trait-tuned behaviour inputs. COMPLETE
+│   │                                       wintersSurvived, trait-tuned behaviour inputs,
+│   │                                       optional apprenticeship (mentor + isApprentice()). COMPLETE
 │   ├── Community.ts                      — Settlement grouping. Owns ResearchLog +
 │   │                                       sharedObservations pool (Tier 4). COMPLETE
 │   ├── Buildings.ts                      — BuildingLayer: house/farm/storage/well/research with

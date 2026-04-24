@@ -368,6 +368,18 @@ export class GameScene extends Phaser.Scene {
         g.lineStyle(Math.max(1, 1.5 / zoom), CRITICAL_RING_COLOUR, pulse);
         g.strokeCircle(cx, cy - px * 0.35, px * 0.45);
       }
+      // Apprentice marker — a small brass pip above the head while the
+      // learning agent is in its imitation-warmup window. Disappears the
+      // moment the brain takes over its own action selection.
+      if (agent.isApprentice(this.engine.tick)) {
+        const markX = cx;
+        const markY = cy - px * 1.25;
+        const r = Math.max(1.8, px * 0.22);
+        g.fillStyle(0xd4a256, 0.9);
+        g.fillCircle(markX, markY, r);
+        g.fillStyle(0x0a0d17, 1);
+        g.fillCircle(markX, markY, r * 0.45);
+      }
       if (agent.id === selectedId) {
         g.lineStyle(Math.max(2, 2 / zoom), SELECTION_RING_COLOUR, 0.95);
         g.strokeCircle(cx, cy - px * 0.1, Math.max(px * 0.7, 8 / zoom));

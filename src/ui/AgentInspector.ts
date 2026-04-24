@@ -225,6 +225,15 @@ function renderBrain(root: HTMLElement, agent: Agent): void {
   summary.textContent = `${inspect.brainType} · last action: ${action}`;
   root.appendChild(summary);
 
+  // Apprenticeship badge — mentor is supervising; real brain is still
+  // training on its observations.
+  if (agent.apprenticeUntilTick !== null && agent.mentor !== null) {
+    const apprenticeNote = document.createElement('div');
+    apprenticeNote.className = 'nv-apprentice-badge';
+    apprenticeNote.textContent = `Apprentice — learning from the valley's elders`;
+    root.appendChild(apprenticeNote);
+  }
+
   const detail = inspect.detail;
   if (!detail) return;
 

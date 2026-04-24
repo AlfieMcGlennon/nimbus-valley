@@ -75,6 +75,8 @@ export class IndoorHubScene extends Phaser.Scene {
   private readonly agentSprites: Map<number, Phaser.GameObjects.Image> = new Map();
   /** Empty-seat ghost outlines when no agent occupies a slot. */
   private emptySeatGraphics!: Phaser.GameObjects.Graphics;
+  /** Brass pip above apprentice agents. */
+  private apprenticeGraphics!: Phaser.GameObjects.Graphics;
 
   private readonly lastAction: Map<number, ActivityLog> = new Map();
   private readonly bubbles: SpeechBubble[] = [];
@@ -109,6 +111,7 @@ export class IndoorHubScene extends Phaser.Scene {
     this.emptySeatGraphics = this.add.graphics().setDepth(4);
     this.tierLightGraphics = this.add.graphics().setDepth(5);
     this.fireplaceGlow = this.add.graphics().setDepth(6);
+    this.apprenticeGraphics = this.add.graphics().setDepth(9);
 
     this.mountStationLabels();
     this.mountCaption();
@@ -359,6 +362,28 @@ export class IndoorHubScene extends Phaser.Scene {
 
     // 4. Paint ghost outlines for empty seats so the player can feel who's absent.
     this.paintEmptySeats(buckets);
+
+    // 5. Paint apprentice pips for learning agents still in warmup.
+    this.paintApprenticeMarks();
+  }
+
+  private paintApprenticeMarks(): void {
+    const g = this.apprenticeGraphics;
+    g.clear();
+    const scale = INTERIOR_DISPLAY_SCALE;
+    const t = this.engine.tick;
+    for (const agent of this.engine.livingAgents()) {
+      if (!agent.isApprentice(t)) continue;
+      const sprite = this.agentSprites.get(agent.id);
+      if (!sprite) continue;
+      const r = 2.2 * scale;
+      const mx = sprite.x;
+      const my = sprite.y - 32 * scale;
+      g.fillStyle(0xd4a256, 0.95);
+      g.fillCircle(mx, my, r);
+      g.fillStyle(0x0a0d17, 1);
+      g.fillCircle(mx, my, r * 0.45);
+    }
   }
 
   private placeAgentAt(

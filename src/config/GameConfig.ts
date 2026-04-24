@@ -106,6 +106,29 @@ export interface BrainAssignmentConfig {
    * Sum should equal `population.startingPopulation` but the engine clamps.
    */
   mix?: Readonly<Partial<Record<BrainType, number>>>;
+  /** Cold-start / warmup parameters for learning brains. */
+  training?: BrainTrainingConfig;
+}
+
+/**
+ * Learning brains tend to die before they've learned anything. During the
+ * warmup window each learning agent is given a `RuleBasedBrain` mentor; the
+ * mentor picks the actual actions while the learning brain still observes,
+ * predicts, and trains on the reward signal. After warmup the learning
+ * brain takes over action selection.
+ *
+ * Evolutionary agents use their first generation (generationTicks ticks) as
+ * the warmup instead — per the spec, the first generation uses rule-based
+ * actions with fitness tracked, and the evolved policy takes over from
+ * generation 1 onwards.
+ */
+export interface BrainTrainingConfig {
+  /**
+   * Warmup length in in-game days for q_learning / neural_net / ppo.
+   * Default 30. Set to 0 to disable and have learning brains control from
+   * tick 0 (useful for tests that isolate raw brain behaviour).
+   */
+  warmupDays?: number;
 }
 
 /** RESERVED — Phase 1D controls research direction. */

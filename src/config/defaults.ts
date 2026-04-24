@@ -40,6 +40,9 @@ const defaults: GameConfig = {
   },
   brains: {
     defaultBrainType: 'rule_based',
+    training: {
+      warmupDays: 30,
+    },
   },
   research: {
     mode: 'autonomous',

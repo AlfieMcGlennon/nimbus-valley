@@ -72,6 +72,10 @@ export interface AgentSnapshot {
   lastActionKind: string;
   brain: ReturnType<BrainInterface['serialize']>;
   memory: readonly MemoryEntry[];
+  /** Tick at which apprenticeship ends. `null` means this agent was never
+   *  an apprentice (rule-based agents, or warmup disabled). */
+  apprenticeUntilTick?: number | null;
+  wintersSurvived?: number;
 }
 
 /** Thresholds for critical-need events. */
@@ -123,6 +127,17 @@ export class Agent {
    * winter shelter tick). Inspector reads this.
    */
   activityNote: string | null = null;
+
+  /**
+   * Imitation-learning warmup. When non-null, `mentor` picks the actions
+   * while the real `brain` still observes/predicts/learns. When the engine
+   * tick reaches this value the mentor is dropped and the real brain takes
+   * over. Rule-based agents and warmup-disabled runs leave this null.
+   */
+  apprenticeUntilTick: number | null = null;
+
+  /** Rule-based mentor that supervises the real brain during warmup. */
+  mentor: BrainInterface | null = null;
 
   /** Per-need 'is in critical state' latch so we only emit on transitions. */
   private criticalLatch: Record<AgentNeedName, boolean> = {
@@ -302,7 +317,14 @@ export class Agent {
       lastActionKind: this.lastAction.kind,
       brain: this.brain.serialize(),
       memory: this.memory.toSnapshot(),
+      apprenticeUntilTick: this.apprenticeUntilTick,
+      wintersSurvived: this.wintersSurvived,
     };
+  }
+
+  /** True while the mentor is still in charge of action selection. */
+  isApprentice(tick: number): boolean {
+    return this.apprenticeUntilTick !== null && this.mentor !== null && tick < this.apprenticeUntilTick;
   }
 
   private checkNeedCrossings(tick: number): void {

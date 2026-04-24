@@ -1485,6 +1485,19 @@ html, body {
   letter-spacing: 0.04em;
   color: var(--nv-ink-dim);
 }
+
+.nv-apprentice-badge {
+  margin-top: 4px;
+  padding: 3px 8px;
+  display: inline-block;
+  border-left: 2px solid var(--nv-brass);
+  background: rgba(212, 162, 86, 0.08);
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 11.5px;
+  color: var(--nv-brass-bright);
+  letter-spacing: 0.01em;
+}
 `;
 
 let injected = false;

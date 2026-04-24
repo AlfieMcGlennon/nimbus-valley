@@ -86,9 +86,15 @@ const MAX_TICKS_PER_ADVANCE = 1000;
 const AGENT_SPAWN_SEED_SALT = 0xa6e7_5ba8;
 /** Seed salt for the per-agent brain RNG stream. */
 const AGENT_BRAIN_SEED_SALT = 0x420b_a101;
+/** Seed salt for each agent's apprenticeship mentor RNG. */
+const AGENT_MENTOR_SEED_SALT = 0x5afe_1337;
 
 /** Wood inventory required for an agent to build a house. */
 const HOUSE_WOOD_COST = 2;
+
+/** Ticks before an evolutionary population runs its first generation step.
+ *  Matches the literal used in EvolutionaryPopulation construction below. */
+const EVOLUTIONARY_FIRST_GEN_TICKS = 240;
 
 export interface EngineSnapshot {
   version: 2;
@@ -441,7 +447,17 @@ export class SimulationEngine {
     for (const agent of living) {
       const obs = observations.get(agent.id)!;
       const available = this.availableActions(agent);
-      const action = agent.brain.decideAction(available);
+      // Imitation-learning warmup: if this agent is still an apprentice,
+      // route action selection through the rule-based mentor. The real
+      // brain already observed and predicted above, and will learn from
+      // the mentor-chosen action below — classic imitation-learning setup.
+      let action: Action;
+      if (agent.isApprentice(t) && agent.mentor) {
+        agent.mentor.observe(obs);
+        action = agent.mentor.decideAction(available);
+      } else {
+        action = agent.brain.decideAction(available);
+      }
       agent.applyAction(action, t, this.world.width, this.world.height);
       this.applyActionSideEffects(agent, action, t, season);
       // Passive tick — weather and activity drain. Uses the *tile weather at
@@ -1139,11 +1155,8 @@ export class SimulationEngine {
     name?: string,
     brainType?: import('@/config').BrainType,
   ): Agent {
-    const agentSeed = combineSeeds(
-      this.config.world.seed,
-      AGENT_BRAIN_SEED_SALT,
-      this.nextAgentId,
-    );
+    const agentId = this.nextAgentId;
+    const agentSeed = combineSeeds(this.config.world.seed, AGENT_BRAIN_SEED_SALT, agentId);
     const kind = brainType ?? this.config.brains.defaultBrainType;
     const brain = createBrain(kind, mulberry32(agentSeed));
     const agent = new Agent({
@@ -1157,9 +1170,34 @@ export class SimulationEngine {
       y,
       events: this.events,
     });
+    // Install an imitation-learning mentor for learning brains.
+    this.setupApprenticeship(agent, kind);
     // Keep ARCHETYPES reachable at construction for consumers of the barrel.
     void ARCHETYPES[archetype];
     return agent;
+  }
+
+  /** Attach a rule-based mentor to a learning agent and set its warmup window. */
+  private setupApprenticeship(agent: Agent, kind: import('@/config').BrainType): void {
+    if (kind === 'rule_based') return;
+    const warmupDays = this.config.brains.training?.warmupDays ?? 30;
+    let until: number;
+    if (kind === 'evolutionary') {
+      // Evolutionary warmup ends with the first generation step — spec calls
+      // for rule-based actions through generation 0, evolved policy from
+      // generation 1 onwards.
+      until = EVOLUTIONARY_FIRST_GEN_TICKS;
+    } else {
+      if (warmupDays <= 0) return;
+      until = warmupDays * this.config.time.ticksPerDay;
+    }
+    const mentorSeed = combineSeeds(
+      this.config.world.seed,
+      AGENT_MENTOR_SEED_SALT,
+      agent.id,
+    );
+    agent.mentor = createBrain('rule_based', mulberry32(mentorSeed));
+    agent.apprenticeUntilTick = until;
   }
 
   private findNearestPassable(cx: number, cy: number): { x: number; y: number } | null {
@@ -1249,6 +1287,13 @@ export class SimulationEngine {
       agent.needs = { ...snap.needs };
       agent.inventory = { ...snap.inventory };
       agent.memory.restoreFromSnapshot(snap.memory);
+      if (snap.wintersSurvived !== undefined) agent.wintersSurvived = snap.wintersSurvived;
+      // Reinstate apprenticeship if the snapshot still has time on it.
+      if (snap.apprenticeUntilTick != null && snap.apprenticeUntilTick > this.currentTick) {
+        const mentorSeed = combineSeeds(this.world.seed, AGENT_MENTOR_SEED_SALT, snap.id);
+        agent.mentor = createBrain('rule_based', mulberry32(mentorSeed));
+        agent.apprenticeUntilTick = snap.apprenticeUntilTick;
+      }
       this.agents.set(agent.id, agent);
       const community = this.communities.get(snap.communityId);
       if (community) community.addAgent(agent);
