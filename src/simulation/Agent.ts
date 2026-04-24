@@ -136,6 +136,14 @@ export class Agent {
    */
   apprenticeUntilTick: number | null = null;
 
+  /**
+   * Tick at which the post-warmup drain taper fully ends. Between
+   * `apprenticeUntilTick` and this value, the drain reduction lerps from
+   * 30% to 0% — a gentle transition into full survival difficulty so the
+   * learning brain has a chance to establish a policy before it's tested.
+   */
+  drainTaperUntilTick: number | null = null;
+
   /** Rule-based mentor that supervises the real brain during warmup. */
   mentor: BrainInterface | null = null;
 
@@ -231,10 +239,24 @@ export class Agent {
     const stamina = this.traits.stamina;
     const resilience = this.traits.resilience;
 
+    // Apprentice drain multiplier. During warmup: 0.70× all drains so the
+    // learning brain has a grace period. Between warmup end and taper end:
+    // lerp back to 1.00× linearly. After taper: full drain.
+    let drainMult = 1;
+    if (this.apprenticeUntilTick !== null) {
+      if (tick < this.apprenticeUntilTick) {
+        drainMult = 0.7;
+      } else if (this.drainTaperUntilTick !== null && tick < this.drainTaperUntilTick) {
+        const span = this.drainTaperUntilTick - this.apprenticeUntilTick;
+        const into = (tick - this.apprenticeUntilTick) / Math.max(1, span);
+        drainMult = 0.7 + 0.3 * into; // 0.7 → 1.0 linearly
+      }
+    }
+
     // Base drains — modulated by stamina so high-stamina agents last longer.
     // Tuned so a fresh agent with the default starting inventory can last
     // one or two seasons while the rule-based brain finds its rhythm.
-    const baseDrain = 0.0035 * (1.3 - 0.6 * stamina);
+    const baseDrain = 0.0035 * (1.3 - 0.6 * stamina) * drainMult;
     this.needs.food = clamp01(this.needs.food - baseDrain);
     this.needs.water = clamp01(this.needs.water - baseDrain * 1.1);
     this.needs.energy = clamp01(this.needs.energy - baseDrain * 0.8);
@@ -257,6 +279,11 @@ export class Agent {
       if (windSpeed > 10) warmthDelta -= 0.008 * coldTolerance;
     }
     warmthDelta *= 1 + 0.3 * (1 - resilience);
+    // Apprentice training-wheels: scale negative warmth deltas by drainMult
+    // so cold weather bites less during warmup. Positive deltas (shelter /
+    // mild-day recovery) are unaffected so apprentices can still recover
+    // fully.
+    if (drainMult < 1 && warmthDelta < 0) warmthDelta *= drainMult;
     this.needs.warmth = clamp01(this.needs.warmth + warmthDelta);
 
     // Health feedback. Multiple low needs compound.

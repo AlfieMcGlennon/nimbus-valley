@@ -100,6 +100,14 @@ const HOUSE_WOOD_COST = 2;
  *  Matches the literal used in EvolutionaryPopulation construction below. */
 const EVOLUTIONARY_FIRST_GEN_TICKS = 240;
 
+/** Evolutionary warmup = two full generations (was one). Playtest: first
+ *  generation rarely produces a competent genome, so agents died before
+ *  selection had anything to work with. */
+const EVOLUTIONARY_WARMUP_TICKS = EVOLUTIONARY_FIRST_GEN_TICKS * 2;
+
+/** Post-warmup drain taper — 30 in-game days (at 12 ticks/day). */
+const DRAIN_TAPER_DAYS = 30;
+
 export interface EngineSnapshot {
   version: 2;
   tick: number;
@@ -1208,13 +1216,12 @@ export class SimulationEngine {
   /** Attach a rule-based mentor to a learning agent and set its warmup window. */
   private setupApprenticeship(agent: Agent, kind: import('@/config').BrainType): void {
     if (kind === 'rule_based') return;
-    const warmupDays = this.config.brains.training?.warmupDays ?? 30;
+    const warmupDays = this.config.brains.training?.warmupDays ?? 60;
     let until: number;
     if (kind === 'evolutionary') {
-      // Evolutionary warmup ends with the first generation step — spec calls
-      // for rule-based actions through generation 0, evolved policy from
-      // generation 1 onwards.
-      until = EVOLUTIONARY_FIRST_GEN_TICKS;
+      // Evolutionary warmup runs for two full generations so the first
+      // generation's fitness has something to select against.
+      until = EVOLUTIONARY_WARMUP_TICKS;
     } else {
       if (warmupDays <= 0) return;
       until = warmupDays * this.config.time.ticksPerDay;
@@ -1226,6 +1233,9 @@ export class SimulationEngine {
     );
     agent.mentor = createBrain('rule_based', mulberry32(mentorSeed));
     agent.apprenticeUntilTick = until;
+    // Drain taper extends 30 in-game days past the end of the warmup so the
+    // training wheels come off gradually.
+    agent.drainTaperUntilTick = until + DRAIN_TAPER_DAYS * this.config.time.ticksPerDay;
   }
 
   private findNearestPassable(cx: number, cy: number): { x: number; y: number } | null {
@@ -1321,6 +1331,8 @@ export class SimulationEngine {
         const mentorSeed = combineSeeds(this.world.seed, AGENT_MENTOR_SEED_SALT, snap.id);
         agent.mentor = createBrain('rule_based', mulberry32(mentorSeed));
         agent.apprenticeUntilTick = snap.apprenticeUntilTick;
+        agent.drainTaperUntilTick =
+          snap.apprenticeUntilTick + DRAIN_TAPER_DAYS * this.config.time.ticksPerDay;
       }
       this.agents.set(agent.id, agent);
       const community = this.communities.get(snap.communityId);

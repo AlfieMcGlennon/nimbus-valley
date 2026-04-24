@@ -41,7 +41,10 @@ const defaults: GameConfig = {
   brains: {
     defaultBrainType: 'rule_based',
     training: {
-      warmupDays: 30,
+      // 60 days of rule-based mentoring + 30 more days of tapered drain
+      // reduction. Playtest showed 30 days was too short — learning agents
+      // still died in their first winter before any policy could emerge.
+      warmupDays: 60,
     },
   },
   research: {

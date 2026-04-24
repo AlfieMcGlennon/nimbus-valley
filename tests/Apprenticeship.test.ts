@@ -26,6 +26,8 @@ describe('Imitation-learning warmup (apprenticeship)', () => {
     );
     for (const agent of engine.agents.values()) {
       expect(agent.mentor).not.toBeNull();
+      // warmupDays was explicitly set to 30 in this test config, so boundary
+      // is 30 * ticksPerDay.
       expect(agent.apprenticeUntilTick).toBe(30 * DEFAULT_GAME_CONFIG.time.ticksPerDay);
       expect(agent.isApprentice(0)).toBe(true);
     }
@@ -73,18 +75,18 @@ describe('Imitation-learning warmup (apprenticeship)', () => {
     }
   });
 
-  it('evolutionary agents use the first-generation warmup (not warmupDays)', () => {
+  it('evolutionary agents use two generations of first-generation warmup (not warmupDays)', () => {
     const engine = new SimulationEngine(
       configWith({
         world: { ...WORLD_SIZE_PRESETS.small, seed: 17 },
         population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 2 },
-        // warmupDays 30 should be ignored for evolutionary; generationTicks=240
-        // is the apprenticeship window instead.
+        // warmupDays 30 is ignored for evolutionary; two-generation window
+        // (480 ticks) applies instead.
         brains: { defaultBrainType: 'evolutionary', training: { warmupDays: 30 } },
       }),
     );
     const agent = [...engine.agents.values()][0]!;
-    expect(agent.apprenticeUntilTick).toBe(240);
+    expect(agent.apprenticeUntilTick).toBe(480);
     expect(agent.mentor).not.toBeNull();
   });
 
@@ -104,6 +106,40 @@ describe('Imitation-learning warmup (apprenticeship)', () => {
     // Allow 1 fluke death but require the community to hold together.
     expect(alive).toBeGreaterThanOrEqual(6);
   }, 20_000);
+
+  it('drain taper extends 30 days past apprenticeship end', () => {
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 51 },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 2 },
+        brains: { defaultBrainType: 'q_learning', training: { warmupDays: 30 } },
+      }),
+    );
+    const agent = [...engine.agents.values()][0]!;
+    const warmupEnd = 30 * DEFAULT_GAME_CONFIG.time.ticksPerDay;
+    const taperEnd = warmupEnd + 30 * DEFAULT_GAME_CONFIG.time.ticksPerDay;
+    expect(agent.drainTaperUntilTick).toBe(taperEnd);
+  });
+
+  it('at least half of q_learning agents survive their first winter with extended warmup', () => {
+    // Start in late autumn with 60-day default warmup so the first winter
+    // lands on training-wheels agents. Target: ≥50% survival through the
+    // winter season.
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 917 },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 8 },
+        seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 2 }, // autumn
+        brains: { defaultBrainType: 'q_learning' }, // uses default warmupDays=60
+      }),
+    );
+    // Step through to end of winter: 30 days autumn + 30 days winter = 60 days
+    // but we start partway into autumn, so 90 days is a safe window.
+    engine.stepTicks(90 * DEFAULT_GAME_CONFIG.time.ticksPerDay);
+    const started = 8;
+    const surviving = engine.livingAgents().length;
+    expect(surviving / started).toBeGreaterThanOrEqual(0.5);
+  }, 30_000);
 
   it('apprenticeship survives round-trip through getFullState / loadFullState', () => {
     const config = configWith({
