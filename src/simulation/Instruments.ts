@@ -202,6 +202,73 @@ export class InstrumentLayer {
     }
     return null;
   }
+
+  /**
+   * Place "satellite" instruments — copies of already-unlocked kinds — at
+   * varied tiles around the community's research building. Creates a growing
+   * network of observation coverage as the tree advances. The placement is
+   * deterministic given (seed, tick, communityId) so runs stay reproducible.
+   *
+   * `count` is how many copies to drop; `unlockedKinds` is the pool they're
+   * sampled from. The engine only calls this for T4+ unlocks.
+   */
+  placeSatellites(
+    seed: number,
+    tick: number,
+    communityId: string,
+    unlockedKinds: readonly InstrumentKind[],
+    count: number,
+  ): void {
+    if (unlockedKinds.length === 0 || count <= 0) return;
+    const research = this.buildings
+      .byKind('research')
+      .find((b) => b.communityId === communityId);
+    if (!research) return;
+    const claimed = new Set<string>();
+    for (const existing of this.all()) claimed.add(tileKey(existing.x, existing.y));
+    // Deterministic sampling via a tiny xorshift keyed on (seed, tick, id).
+    const ihash = (...xs: number[]): number => {
+      let h = 0x9e3779b1;
+      for (const x of xs) {
+        h ^= Math.imul(x | 0, 0x85ebca6b);
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+        h = (h ^ (h >>> 16)) >>> 0;
+      }
+      return h;
+    };
+    const idHash = (() => {
+      let h = 0;
+      for (let i = 0; i < communityId.length; i++) h = (h * 131 + communityId.charCodeAt(i)) | 0;
+      return h;
+    })();
+    for (let i = 0; i < count; i++) {
+      const kind = unlockedKinds[ihash(seed, tick, idHash, i) % unlockedKinds.length]!;
+      // Pick a random passable tile within a moderate radius of the
+      // research building. Tries a handful of candidates and falls back to
+      // the closest free tile if none land.
+      const MIN_R = 6;
+      const MAX_R = 18;
+      let placed: { x: number; y: number } | null = null;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const h = ihash(seed, tick, idHash, i, attempt);
+        const angle = ((h % 1000) / 1000) * Math.PI * 2;
+        const radius = MIN_R + ((h >>> 8) % (MAX_R - MIN_R));
+        const x = Math.round(research.x + Math.cos(angle) * radius);
+        const y = Math.round(research.y + Math.sin(angle) * radius);
+        if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
+        const t = this.terrain.get(x, y);
+        if (t === 'water' || t === 'rock') continue;
+        if (this.buildings.at(x, y)) continue;
+        if (claimed.has(tileKey(x, y))) continue;
+        placed = { x, y };
+        break;
+      }
+      if (!placed) placed = this.findFreeTileNear(research.x, research.y, claimed);
+      if (!placed) continue;
+      claimed.add(tileKey(placed.x, placed.y));
+      this.placeOne(kind, communityId, 0, placed.x, placed.y, tick);
+    }
+  }
 }
 
 function tileKey(x: number, y: number): string {

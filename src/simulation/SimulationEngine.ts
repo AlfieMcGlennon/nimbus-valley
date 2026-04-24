@@ -49,7 +49,12 @@ import {
   PredictionTracker,
   type PredictionTrackerSnapshot,
 } from './PredictionTracker';
-import { InstrumentLayer, type InstrumentsSnapshot } from './Instruments';
+import {
+  InstrumentLayer,
+  INSTRUMENTS_BY_NODE,
+  type InstrumentsSnapshot,
+} from './Instruments';
+import type { InstrumentKind } from './EventBus';
 import { NODE_TO_TIER, type TechNode } from './TechTree';
 import {
   EvolutionaryPopulation,
@@ -199,11 +204,26 @@ export class SimulationEngine {
     // Place the physical instruments for each tech unlock. Prefer the
     // node-aware placement when the event carries a node identifier (post
     // sweep3/4 branching tree); fall back to the tier-based map otherwise.
+    // Also scatter "satellite" instruments across the territory from T4+ so
+    // the village's observational coverage visibly grows.
     this.events.on('tech_unlocked', (ev) => {
       if (ev.node) {
         this.instruments.placeForNode(ev.node, ev.tier, ev.communityId, ev.tick);
       } else {
         this.instruments.placeForTier(ev.tier, ev.communityId, ev.tick);
+      }
+      // Satellite spread — only from Tier 4 onwards so the early game stays
+      // visually tidy. Each later unlock drops 2 copies of randomly-chosen
+      // already-unlocked kinds around the territory.
+      if (ev.tier >= 4) {
+        const unlockedKinds = this.unlockedInstrumentKinds(ev.communityId);
+        this.instruments.placeSatellites(
+          this.config.world.seed,
+          ev.tick,
+          ev.communityId,
+          unlockedKinds,
+          2,
+        );
       }
     });
 
@@ -964,6 +984,22 @@ export class SimulationEngine {
 
   // --------------------------------------------------------------------
   // Spawn
+
+  /**
+   * Union of instrument kinds unlocked by a given community. Used by the
+   * satellite-placement subscriber — it picks from this pool when spreading
+   * extra copies around the map at T4+.
+   */
+  private unlockedInstrumentKinds(communityId: string): readonly InstrumentKind[] {
+    const community = this.communities.get(communityId);
+    if (!community) return [];
+    const kinds = new Set<InstrumentKind>();
+    for (const node of community.research.unlocked) {
+      const list = INSTRUMENTS_BY_NODE[node] ?? [];
+      for (const k of list) kinds.add(k);
+    }
+    return [...kinds];
+  }
 
   private spawnInitialCommunity(): void {
     // Multi-settlement mode — iterate config.settlements.
