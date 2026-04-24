@@ -1,0 +1,26 @@
+{
+  "name": "nimbus-valley",
+  "version": "0.1.0-dev",
+  "private": true,
+  "type": "module",
+  "description": "A browser-based village simulation where autonomous agents learn to survive, adapt to, and predict weather.",
+  "license": "MIT",
+  "author": "Alfie",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "phaser": "^3.87.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  }
+}

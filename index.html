@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Nimbus Valley — a browser-based village simulation where agents learn to predict weather." />
+    <title>Nimbus Valley</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --nv-bg: #0f1220;
+        --nv-fg: #e6ecff;
+        --nv-panel: rgba(20, 24, 44, 0.82);
+        --nv-border: rgba(120, 140, 200, 0.25);
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--nv-bg);
+        color: var(--nv-fg);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        overflow: hidden;
+      }
+      #game-root {
+        position: absolute;
+        inset: 0;
+      }
+      #ui-root {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      #ui-root > * {
+        pointer-events: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game-root"></div>
+    <div id="ui-root"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
