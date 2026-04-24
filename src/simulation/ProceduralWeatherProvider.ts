@@ -57,44 +57,55 @@ import type {
 const WEATHER_SEED_SALT = 0x71ee_ba11;
 const LOCAL_NOISE_SALT = 0x9017_10c0;
 
-/** AR(1) persistence — higher = more autocorrelation day to day. */
+/**
+ * AR(1) persistence — higher = more autocorrelation day to day. Playtest
+ * feedback: the old values (0.85–0.90) produced weather that drifted too
+ * smoothly. Lowered so day-to-day swings feel less sluggish while the
+ * lag-1 correlation test still clears 0.5.
+ */
 const AR_PERSISTENCE = {
-  z500: 0.90,
-  temperature: 0.85,
-  humidity: 0.80,
-  pressure: 0.88,
+  z500: 0.84,
+  temperature: 0.72,
+  humidity: 0.68,
+  pressure: 0.80,
 } as const;
 
-/** Innovation stddev in normalised units for each AR(1) process. */
+/**
+ * Innovation stddev in normalised units. Larger → more dramatic daily
+ * variation. Playtest asked for bigger pressure swings so the barometer
+ * gives agents a meaningful signal.
+ */
 const AR_INNOVATION_SIGMA = {
-  z500: 0.15,
-  temperature: 0.12,
-  humidity: 0.10,
-  pressure: 0.14,
+  z500: 0.20,
+  temperature: 0.18,
+  humidity: 0.14,
+  pressure: 0.35,
 } as const;
 
-/** Map season to (mean temperature °C, temperature amplitude, wetness bias). */
+/** Map season to (mean temperature °C, temperature amplitude, wetness bias).
+ *  Summer warmer, winter colder after the playtest-feedback wider swing pass. */
 const SEASON_CLIMATE: Record<
   Season,
   { meanTempC: number; wetnessBias: number; windBaseMs: number }
 > = {
-  spring: { meanTempC: 11, wetnessBias: 0.15, windBaseMs: 3.5 },
-  summer: { meanTempC: 20, wetnessBias: -0.05, windBaseMs: 2.5 },
+  spring: { meanTempC: 11, wetnessBias: 0.12, windBaseMs: 3.5 },
+  summer: { meanTempC: 23, wetnessBias: -0.12, windBaseMs: 2.5 },
   autumn: { meanTempC: 10, wetnessBias: 0.10, windBaseMs: 4.0 },
-  winter: { meanTempC: 2, wetnessBias: 0.00, windBaseMs: 4.5 },
+  winter: { meanTempC: 0,  wetnessBias: -0.02, windBaseMs: 4.8 },
 };
 
 /** Daily climatological amplitude — winter vs summer temperature spread. */
-const SEASONAL_TEMP_AMPLITUDE_C = 10;
+const SEASONAL_TEMP_AMPLITUDE_C = 13;
 
-/** Thresholds (normalised units) above which extreme events trigger. */
+/** Thresholds above which extreme events trigger. Loosened slightly so the
+ *  valley sees 2–3 events per in-game year per spec feedback. */
 const EXTREME_THRESHOLDS = {
-  stormWindMs: 10,
-  stormPrecip: 0.65,
-  heatwaveTempC: 27,
-  heatwaveMinConsecutiveDays: 3,
-  frostTempC: -1,
-  droughtPrecip: 0.08,
+  stormWindMs: 8.5,
+  stormPrecip: 0.55,
+  heatwaveTempC: 26,
+  heatwaveMinConsecutiveDays: 2,
+  frostTempC: 0.5,
+  droughtPrecip: 0.10,
   droughtMinConsecutiveDays: 10,
 } as const;
 
@@ -376,12 +387,15 @@ export class ProceduralWeatherProvider implements WeatherProvider {
 
     // Pressure: inversely related to z500 on the synoptic scale in the
     // northern mid-latitudes — low pressure systems have low geopotential.
-    const pressureTarget = -this.regionalState.z500Anomaly * 8; // hPa per unit z500
+    // The hPa multiplier was bumped from 8→12 and the sigma multiplier
+    // from 6→10 to give the barometer a signal with stddev > 5 hPa —
+    // playtest said smaller swings weren't predictively useful.
+    const pressureTarget = -this.regionalState.z500Anomaly * 12;
     this.regionalState.pressureAnomalyHpa = ar1Update(
       this.regionalState.pressureAnomalyHpa,
       pressureTarget,
       AR_PERSISTENCE.pressure,
-      AR_INNOVATION_SIGMA.pressure * 6,
+      AR_INNOVATION_SIGMA.pressure * 10,
       this.rng,
     );
 
@@ -423,9 +437,22 @@ export class ProceduralWeatherProvider implements WeatherProvider {
       this.regionalState.z500Anomaly < 0
         ? Math.abs(this.regionalState.z500Anomaly) * 0.3
         : 0;
+    // Shift the drive down by a substantial bias so low-humidity / high-
+    // pressure days clamp to 0 — this is the "dry regime" filter after
+    // playtest feedback asked for real dry spells.
+    const DRY_BIAS = 0.32;
     const regionalRainDrive = clamp01(
-      regionalHumidity * 0.8 - regionalPressure / 30 + z500RainBoost,
+      regionalHumidity * 0.8 - regionalPressure / 28 + z500RainBoost - DRY_BIAS,
     );
+    // Linear ramp-in so the transition from "no rain" to "rain possible"
+    // isn't a sharp cliff.
+    const DRY_REGIME_CEIL = 0.15;
+    const rainLikelihood =
+      regionalRainDrive <= 0
+        ? 0
+        : regionalRainDrive < DRY_REGIME_CEIL
+        ? regionalRainDrive / DRY_REGIME_CEIL
+        : 1;
 
     const windU = Math.cos(this.regionalState.windDirectionRad) * this.regionalState.windBaseMs;
     const windV = Math.sin(this.regionalState.windDirectionRad) * this.regionalState.windBaseMs;
@@ -457,7 +484,15 @@ export class ProceduralWeatherProvider implements WeatherProvider {
         );
 
         const temperature = regionalTemp + localTemp;
-        const precip = clamp01(regionalRainDrive * 1.3 + (localRain - 0.55) * 0.9);
+        // Apply the regime filter so entire dry days produce 0 precip on
+        // every tile. Gate the per-tile draw by rainLikelihood so partial
+        // regimes still look patchy (some tiles rain, others dry).
+        const rawPrecip = clamp01(regionalRainDrive * 1.3 + (localRain - 0.55) * 0.9);
+        // Bi-modal concentration: push light values toward 0, preserve heavy
+        // downpours, so intensity varies meaningfully instead of sitting
+        // near a constant.
+        const shapedPrecip = Math.pow(rawPrecip, 1.25);
+        const precip = clamp01(shapedPrecip * rainLikelihood);
         const humidity = clamp01(regionalHumidity * 0.6 + localHumid * 0.5);
 
         const pressure = regionalPressure + (localRain - 0.5) * 2;
