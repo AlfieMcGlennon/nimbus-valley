@@ -103,7 +103,17 @@ export function mountStartScreen(
     'A village of agents wakes in a world of shifting weather. They gather, shelter, plant — and, if you give them eyes for the sky, they will learn to forecast the storms that threaten them.';
   panel.appendChild(lede);
 
-  // -------- Map size --------
+  // Two-column grid: essentials on the left, brain mix + seed on the right.
+  const grid = document.createElement('div');
+  grid.className = 'nv-start-form-grid';
+  panel.appendChild(grid);
+
+  const leftCol = document.createElement('div');
+  const rightCol = document.createElement('div');
+  grid.appendChild(leftCol);
+  grid.appendChild(rightCol);
+
+  // -------- LEFT: Map --------
   const sizeSection = section('Map');
   const sizeRow = choiceRow<WorldSizePreset>(
     SIZE_OPTIONS.map((o) => ({ value: o.value, label: `${o.label} · ${o.note}` })),
@@ -111,9 +121,9 @@ export function mountStartScreen(
     (v) => { state.preset = v; },
   );
   sizeSection.appendChild(sizeRow);
-  panel.appendChild(sizeSection);
+  leftCol.appendChild(sizeSection);
 
-  // -------- Population --------
+  // -------- LEFT: Population --------
   const popSection = section('Population');
   const popRow = choiceRow<number>(
     POP_OPTIONS.map((n) => ({ value: n, label: `${n} souls` })),
@@ -125,9 +135,9 @@ export function mountStartScreen(
     },
   );
   popSection.appendChild(popRow);
-  panel.appendChild(popSection);
+  leftCol.appendChild(popSection);
 
-  // -------- Brain mix --------
+  // -------- RIGHT: Brain mix --------
   const mixSection = section('Brain mix');
   const mixTotal = document.createElement('div');
   mixTotal.className = 'nv-mix-sub';
@@ -164,10 +174,10 @@ export function mountStartScreen(
       mixGrid.appendChild(count);
     }
   };
-  panel.appendChild(mixSection);
+  rightCol.appendChild(mixSection);
   renderMix();
 
-  // -------- Season length + starting season --------
+  // -------- LEFT: Season length + starting season --------
   const seasonSection = section('Seasons');
   const seasonLenRow = choiceRow<number>(
     SEASON_LENGTH.map((n) => ({ value: n, label: `${n}-day seasons` })),
@@ -182,9 +192,9 @@ export function mountStartScreen(
   );
   startRow.style.marginTop = '6px';
   seasonSection.appendChild(startRow);
-  panel.appendChild(seasonSection);
+  leftCol.appendChild(seasonSection);
 
-  // -------- Seed --------
+  // -------- RIGHT: Seed --------
   const seedSection = section('Seed');
   const seedRow = document.createElement('div');
   seedRow.className = 'nv-start-seed';
@@ -214,7 +224,7 @@ export function mountStartScreen(
   seedRow.appendChild(seedInput);
   seedRow.appendChild(randBtn);
   seedSection.appendChild(seedRow);
-  panel.appendChild(seedSection);
+  rightCol.appendChild(seedSection);
 
   // -------- Footer --------
   const footer = document.createElement('div');

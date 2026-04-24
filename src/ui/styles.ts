@@ -716,15 +716,17 @@ html, body {
   inset: 0;
   z-index: 1500;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
+  padding: 40px 20px;
   background: radial-gradient(
       ellipse at 50% 30%,
       #1a2135 0%,
       #0a0d17 60%,
       #05060d 100%
     );
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 /* Slow-drifting cloud layers for atmosphere. */
 .nv-start-scrim::before,
@@ -753,13 +755,28 @@ html, body {
 .nv-start-panel {
   position: relative;
   z-index: 2;
-  width: 560px;
-  max-width: calc(100vw - 32px);
+  width: 760px;
+  max-width: calc(100vw - 40px);
   background: rgba(10, 13, 23, 0.82);
   border: 1px solid var(--nv-hair-warm);
-  padding: 40px 44px;
+  padding: 36px 44px 28px;
   backdrop-filter: blur(10px);
   box-shadow: 0 40px 80px rgba(0, 0, 0, 0.6);
+  margin: auto 0;
+}
+
+/* Two-column config grid so everything fits without scrolling on normal
+   viewports; sections flow single-column if the viewport is narrow. */
+.nv-start-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 36px;
+  row-gap: 0;
+  margin-top: 4px;
+}
+@media (max-width: 680px) {
+  .nv-start-form-grid { grid-template-columns: 1fr; }
+  .nv-start-panel { padding: 28px 24px 20px; }
 }
 
 /* Decorative compass marks at panel corners. */
@@ -786,34 +803,39 @@ html, body {
   letter-spacing: 0.3em;
   text-transform: uppercase;
   color: var(--nv-brass);
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 .nv-start-title {
   font-family: var(--nv-font-display);
   font-style: italic;
   font-weight: 500;
-  font-size: 56px;
+  font-size: 44px;
   line-height: 0.95;
   color: var(--nv-ink);
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   letter-spacing: -0.005em;
 }
 .nv-start-lede {
   font-family: var(--nv-font-display);
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--nv-ink-soft);
-  margin-bottom: 28px;
+  margin-bottom: 18px;
   font-style: italic;
-  max-width: 440px;
+  max-width: 540px;
 }
 
 .nv-start-section {
-  margin-top: 20px;
+  margin-top: 14px;
   border-top: 1px solid var(--nv-hair);
-  padding-top: 16px;
+  padding-top: 12px;
 }
-.nv-start-section:first-of-type { border-top: none; padding-top: 0; }
+.nv-start-form-grid .nv-start-section:first-child,
+.nv-start-form-grid .nv-start-section:nth-child(2) {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
 .nv-start-section-title {
   font-family: var(--nv-font-body);
   font-size: 10px;
@@ -925,7 +947,9 @@ html, body {
 }
 
 .nv-start-footer {
-  margin-top: 28px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--nv-hair);
   display: flex;
   gap: 10px;
   align-items: center;
