@@ -1,3 +1,5 @@
-// Barrel for src/simulation/. Populated as simulation modules land.
+// Barrel for src/simulation/.
 // INVARIANT: no imports from Phaser or any renderer in this module tree.
-export {};
+
+export * from './Season';
+export * from './EventBus';

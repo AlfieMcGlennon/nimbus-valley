@@ -1,0 +1,158 @@
+// EventBus — typed pub/sub for all significant simulation events.
+//
+// Spec 3.2.4 mandates an event bus so that UI, event log, and exporter can
+// subscribe independently without coupling to the simulation engine.
+// v2B's timeline, v4A's Python replay, and v3's verification all consume this
+// same stream, so every new event type widens the discriminated union below.
+//
+// Design notes:
+// - Typed by a discriminated union keyed by `type`, so `bus.on('tick', ...)`
+//   gives the handler the correctly narrowed payload with no casts.
+// - `on` returns an unsubscribe function to keep handler lifecycle local.
+// - Handler errors are caught and reported to `onHandlerError` so that one
+//   broken listener cannot halt the simulation tick.
+
+import type { Season } from './Season';
+
+/** Core event shape. Every event carries the tick it was emitted on. */
+interface BaseEvent {
+  tick: number;
+}
+
+export interface TickEvent extends BaseEvent {
+  type: 'tick';
+  gameDay: number;
+  year: number;
+  season: Season;
+}
+
+export interface SeasonChangeEvent extends BaseEvent {
+  type: 'season_change';
+  from: Season;
+  to: Season;
+  year: number;
+}
+
+export interface WeatherUpdateEvent extends BaseEvent {
+  type: 'weather_update';
+  regionalMeanTemperature: number;
+  regionalMeanPrecipitation: number;
+  regionalMeanPressure: number;
+  regionalMeanWindSpeed: number;
+  regionalMeanHumidity: number;
+  regionalMeanCloudCover: number;
+  z500Anomaly: number;
+}
+
+export type ExtremeEventKind = 'storm' | 'heatwave' | 'frost' | 'drought';
+
+export interface ExtremeWeatherEvent extends BaseEvent {
+  type: 'extreme_weather';
+  kind: ExtremeEventKind;
+  phase: 'start' | 'end';
+  intensity: number;
+}
+
+export interface SpeedChangeEvent extends BaseEvent {
+  type: 'speed_change';
+  from: string;
+  to: string;
+}
+
+/** Discriminated union of every emittable event. Extend as phases land. */
+export type SimEvent =
+  | TickEvent
+  | SeasonChangeEvent
+  | WeatherUpdateEvent
+  | ExtremeWeatherEvent
+  | SpeedChangeEvent;
+
+export type SimEventType = SimEvent['type'];
+
+/** Map from event tag to the payload handlers receive. */
+type EventByType = {
+  [K in SimEventType]: Extract<SimEvent, { type: K }>;
+};
+
+export type EventHandler<K extends SimEventType> = (event: EventByType[K]) => void;
+
+/** Shorthand used when subscribing to every event (telemetry, logging, export). */
+export type AnyEventHandler = (event: SimEvent) => void;
+
+export type Unsubscribe = () => void;
+
+export class EventBus {
+  private readonly handlers: Map<SimEventType, Set<EventHandler<SimEventType>>> = new Map();
+  private readonly anyHandlers: Set<AnyEventHandler> = new Set();
+  private emitting = 0;
+
+  /** Optional hook for handler errors. Default: log to console. */
+  onHandlerError: (error: unknown, event: SimEvent) => void = (error, event) => {
+    // eslint-disable-next-line no-console
+    console.error('[EventBus] handler threw on event', event, error);
+  };
+
+  on<K extends SimEventType>(type: K, handler: EventHandler<K>): Unsubscribe {
+    let set = this.handlers.get(type);
+    if (!set) {
+      set = new Set();
+      this.handlers.set(type, set);
+    }
+    // The cast is safe: handlers are stored keyed by their event type tag,
+    // and `emit` only dispatches events whose tag matches the key.
+    set.add(handler as EventHandler<SimEventType>);
+    return () => {
+      this.handlers.get(type)?.delete(handler as EventHandler<SimEventType>);
+    };
+  }
+
+  onAny(handler: AnyEventHandler): Unsubscribe {
+    this.anyHandlers.add(handler);
+    return () => {
+      this.anyHandlers.delete(handler);
+    };
+  }
+
+  emit(event: SimEvent): void {
+    this.emitting++;
+    try {
+      const specific = this.handlers.get(event.type);
+      if (specific) {
+        // Iterate a snapshot so handlers can unsubscribe during dispatch safely.
+        for (const handler of [...specific]) {
+          try {
+            (handler as EventHandler<typeof event.type>)(event as EventByType[typeof event.type]);
+          } catch (error) {
+            this.onHandlerError(error, event);
+          }
+        }
+      }
+      if (this.anyHandlers.size > 0) {
+        for (const handler of [...this.anyHandlers]) {
+          try {
+            handler(event);
+          } catch (error) {
+            this.onHandlerError(error, event);
+          }
+        }
+      }
+    } finally {
+      this.emitting--;
+    }
+  }
+
+  clear(): void {
+    if (this.emitting > 0) {
+      throw new Error('EventBus.clear() called during emit()');
+    }
+    this.handlers.clear();
+    this.anyHandlers.clear();
+  }
+
+  /** Count of registered handlers across all event types — used by tests. */
+  get handlerCount(): number {
+    let total = this.anyHandlers.size;
+    for (const set of this.handlers.values()) total += set.size;
+    return total;
+  }
+}
