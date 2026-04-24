@@ -1,94 +1,165 @@
-// IndoorHubScene — a single universal interior representing collective
-// indoor life. Any agent currently sheltering inside a house (anywhere in
-// the valley) appears here, seated at an activity station determined by
-// their most recent action and current needs.
+// IndoorHubScene — the valley's communal interior, shown top-down.
 //
-// This is a *view* — the scene reads simulation state each frame and never
-// mutates it. The outdoor GameScene keeps ticking the engine; this scene
-// is toggled visible by the toolbar or Tab key. When hidden it still runs
-// `update()` but the early-return in render keeps cost to near-zero.
+// A parallel Phaser scene that represents collective indoor life across every
+// house. Any agent currently sheltering (anywhere in the village) appears
+// here, walking smoothly between activity stations that match their recent
+// intent or dominant need. The view reads simulation state only — it never
+// mutates the engine.
 //
-// Layout: a wide 480×240-pixel interior baked once per season via
-// `interiorCanvas`, then dynamic overlays painted each frame:
-//   - seasonal window tint (already in the bake, but we pulse a daylight
-//     curve on top)
-//   - fireplace glow intensity based on community mean warmth
-//   - tier board fill based on community tech tier
-//   - agents seated at stations with walk-cycle swap
-//   - speech bubbles with weather glyphs on `observation_shared` events
-//
-// Station assignment is sticky per-agent by hashing id→slot so villagers
-// don't frame-jitter between stations.
+// Rewrite (sweep2): the scene is now a top-down floor plan — walls, wooden
+// planks, interactive furniture sprites — so it reads visually consistent
+// with the outdoor map. Agents use the standard villager sprites. Stations
+// are clickable: clicking the research desk opens the tech tree, the notice
+// board shows recent observations, the food store shows stockpile levels,
+// and the fireplace shows warmth status. Tier unlocks trigger a pausable
+// celebration overlay.
 
 import Phaser from 'phaser';
 
 import type { ArchetypeId } from '@/data';
-import type { Agent, SimulationEngine, Season } from '@/simulation';
+import type { Agent, SimulationEngine } from '@/simulation';
+import { TIER_META } from '@/simulation';
 import type { SelectionStore } from '@/ui';
 
-import {
-  INTERIOR_HEIGHT,
-  INTERIOR_STATIONS,
-  INTERIOR_WIDTH,
-  interiorCanvas,
-  villagerSpriteLarge,
-  weatherGlyph,
-  type InteriorStationKey,
-} from './pixelArt';
+import { villagerSprite, weatherGlyph } from './pixelArt';
 
-type StationKey = InteriorStationKey;
+// -------------------------------------------------------------------------
+// Layout — top-down floor plan, 400×260 pixels displayed at 2× scale.
+// -------------------------------------------------------------------------
 
-interface ActivityLog {
-  action: string;
-  tick: number;
+const HUB_WIDTH = 400;
+const HUB_HEIGHT = 260;
+const DISPLAY_SCALE = 2;
+
+/**
+ * Every station has:
+ *   - a label (brass Cormorant italic text in the scene)
+ *   - a bounding rectangle used for click detection
+ *   - a centre point where the furniture is drawn
+ *   - a set of floor-slots where agents stand/work
+ */
+interface StationSpec {
+  key: StationKey;
+  label: string;
+  centre: { x: number; y: number };
+  hitbox: { x: number; y: number; w: number; h: number };
+  slots: { x: number; y: number }[];
 }
 
-interface SpeechBubble {
-  agentId: number;
-  glyph: Phaser.GameObjects.Image;
-  bubble: Phaser.GameObjects.Graphics;
-  spawnedAt: number;
+type StationKey = 'research' | 'notice' | 'workbench' | 'hearth' | 'food' | 'bench';
+
+const STATIONS: readonly StationSpec[] = [
+  {
+    key: 'research',
+    label: 'Study',
+    centre: { x: 74, y: 60 },
+    hitbox: { x: 38, y: 34, w: 72, h: 52 },
+    slots: [
+      { x: 58, y: 92 },
+      { x: 80, y: 92 },
+      { x: 100, y: 92 },
+    ],
+  },
+  {
+    key: 'notice',
+    label: 'Chronicle',
+    centre: { x: 200, y: 34 },
+    hitbox: { x: 168, y: 22, w: 64, h: 30 },
+    slots: [
+      { x: 188, y: 62 },
+      { x: 212, y: 62 },
+    ],
+  },
+  {
+    key: 'workbench',
+    label: 'Workshop',
+    centre: { x: 326, y: 60 },
+    hitbox: { x: 290, y: 34, w: 72, h: 52 },
+    slots: [
+      { x: 300, y: 92 },
+      { x: 322, y: 92 },
+      { x: 344, y: 92 },
+    ],
+  },
+  {
+    key: 'hearth',
+    label: 'Hearth',
+    centre: { x: 200, y: 138 },
+    hitbox: { x: 168, y: 108, w: 64, h: 60 },
+    slots: [
+      { x: 172, y: 176 },
+      { x: 200, y: 180 },
+      { x: 228, y: 176 },
+    ],
+  },
+  {
+    key: 'food',
+    label: 'Stores',
+    centre: { x: 74, y: 200 },
+    hitbox: { x: 38, y: 176, w: 72, h: 52 },
+    slots: [
+      { x: 58, y: 232 },
+      { x: 82, y: 232 },
+      { x: 102, y: 232 },
+    ],
+  },
+  {
+    key: 'bench',
+    label: 'Bench',
+    centre: { x: 326, y: 200 },
+    hitbox: { x: 290, y: 176, w: 72, h: 52 },
+    slots: [
+      { x: 300, y: 232 },
+      { x: 326, y: 232 },
+      { x: 352, y: 232 },
+    ],
+  },
+];
+
+// -------------------------------------------------------------------------
+
+interface AgentWalker {
+  sprite: Phaser.GameObjects.Image;
+  /** Current floor position in hub pixels (pre-scale). */
+  x: number;
+  y: number;
+  /** Target slot coords. */
+  tx: number;
+  ty: number;
+  facing: -1 | 1;
+  frameCount: number;
 }
-
-/** Screen scale — the interior canvas is baked at 1×; we display at 2× (or
- *  more if the viewport is very large) so pixel art reads well. */
-const INTERIOR_DISPLAY_SCALE = 2;
-
-/** Ticks a speech bubble remains visible. */
-const SPEECH_BUBBLE_TICKS = 40;
 
 export class IndoorHubScene extends Phaser.Scene {
   private engine!: SimulationEngine;
   private selection!: SelectionStore;
 
   private backgroundImage: Phaser.GameObjects.Image | null = null;
-  private currentBakedSeason: Season | null = null;
-
-  /** Dark vignette + window light band painted each frame. */
+  private interactiveLayer!: Phaser.GameObjects.Container;
+  private agentLayer!: Phaser.GameObjects.Container;
   private overlayGraphics!: Phaser.GameObjects.Graphics;
-  /** Tier board tick lights — sit on top of baked board background. */
-  private tierLightGraphics!: Phaser.GameObjects.Graphics;
-  /** Fireplace glow disc painted each frame with a pulsing alpha. */
-  private fireplaceGlow!: Phaser.GameObjects.Graphics;
+  private hoverGraphics!: Phaser.GameObjects.Graphics;
+  private hearthGlow!: Phaser.GameObjects.Graphics;
 
-  /** Agent sprites in hub coordinates. Keyed by agent.id. */
-  private readonly agentSprites: Map<number, Phaser.GameObjects.Image> = new Map();
-  /** Empty-seat ghost outlines when no agent occupies a slot. */
-  private emptySeatGraphics!: Phaser.GameObjects.Graphics;
-  /** Brass pip above apprentice agents. */
-  private apprenticeGraphics!: Phaser.GameObjects.Graphics;
+  /** Per-agent walker state (position + target). */
+  private readonly walkers: Map<number, AgentWalker> = new Map();
+  /** Active target station per agent id. */
+  private readonly stationOf: Map<number, StationKey> = new Map();
+  /** Most recent action for heuristics. */
+  private readonly lastAction: Map<number, { action: string; tick: number }> = new Map();
+  /** Hovered station key for the tooltip frame. */
+  private hoveredStation: StationKey | null = null;
 
-  private readonly lastAction: Map<number, ActivityLog> = new Map();
-  private readonly bubbles: SpeechBubble[] = [];
+  /** DOM overlay host for info panels + tier-unlock celebration. Attached to
+   *  the shell's map host from main.ts via scene.registry. */
+  private domOverlayRoot: HTMLElement | null = null;
+  private activePanelCleanup: (() => void) | null = null;
+  /** True when the tier-unlock celebration has paused the engine. */
+  private pauseLatched = false;
+  private pauseResumeSpeed: Parameters<SimulationEngine['setSpeed']>[0] = '1x';
 
-  private frameCount = 0;
   private visible = false;
-
-  /** Station labels (Cormorant italic via Phaser text). */
-  private readonly labels: Map<string, Phaser.GameObjects.Text> = new Map();
-
-  /** Caption line at top reading e.g. "Inside · six sheltering · four abroad". */
-  private captionText!: Phaser.GameObjects.Text;
+  private frameCount = 0;
 
   constructor() {
     super('IndoorHub');
@@ -97,475 +168,610 @@ export class IndoorHubScene extends Phaser.Scene {
   create(): void {
     const engine = this.game.registry.get('engine') as SimulationEngine | undefined;
     const selection = this.game.registry.get('selection') as SelectionStore | undefined;
-    if (!engine || !selection) {
-      throw new Error('IndoorHubScene requires engine + selection in the registry');
-    }
+    if (!engine || !selection) throw new Error('IndoorHubScene: engine/selection missing');
     this.engine = engine;
     this.selection = selection;
 
-    // Camera centred on the interior canvas.
-    this.cameras.main.setBackgroundColor('#06070d');
+    this.cameras.main.setBackgroundColor('#0a0d17');
 
     this.bakeBackground();
+    this.hearthGlow = this.add.graphics().setDepth(2);
     this.overlayGraphics = this.add.graphics().setDepth(3);
-    this.emptySeatGraphics = this.add.graphics().setDepth(4);
-    this.tierLightGraphics = this.add.graphics().setDepth(5);
-    this.fireplaceGlow = this.add.graphics().setDepth(6);
-    this.apprenticeGraphics = this.add.graphics().setDepth(9);
+    this.interactiveLayer = this.add.container().setDepth(4);
+    this.hoverGraphics = this.add.graphics().setDepth(5);
+    this.agentLayer = this.add.container().setDepth(6);
 
-    this.mountStationLabels();
-    this.mountCaption();
+    // Station hit zones + labels.
+    for (const s of STATIONS) {
+      const zone = this.add.zone(
+        s.hitbox.x + s.hitbox.w / 2,
+        s.hitbox.y + s.hitbox.h / 2,
+        s.hitbox.w,
+        s.hitbox.h,
+      );
+      zone.setInteractive();
+      zone.on('pointerover', () => (this.hoveredStation = s.key));
+      zone.on('pointerout', () => {
+        if (this.hoveredStation === s.key) this.hoveredStation = null;
+      });
+      zone.on('pointerdown', () => this.openStationPanel(s.key));
+      this.interactiveLayer.add(zone);
+      const label = this.add.text(s.centre.x, s.hitbox.y - 10, s.label, {
+        fontFamily: '"Cormorant Garamond", Georgia, serif',
+        fontStyle: 'italic',
+        fontSize: '14px',
+        color: '#d4a256',
+      });
+      label.setOrigin(0.5, 1);
+      label.setAlpha(0.8);
+      this.interactiveLayer.add(label);
+    }
 
-    // Hub starts hidden — outdoor scene is the default view.
     this.setViewVisible(false);
 
-    // Track agent action history — we use this to place agents at the
-    // right station. `activityNote` covers winter studying but most actions
-    // need the event stream.
+    // Keep per-agent recent-action map fresh so we can pick stations well.
     this.engine.events.on('agent_action', (ev) => {
       this.lastAction.set(ev.agentId, { action: ev.action, tick: ev.tick });
     });
+    this.engine.events.on('tech_unlocked', (ev) => this.openTierCelebration(ev.tier));
 
-    // Observation sharing — pop a speech bubble with a weather glyph.
-    this.engine.events.on('observation_shared', (ev) => {
-      this.spawnSpeechBubble(ev.fromAgentId, ev.temperatureC, ev.precipitation);
-    });
-
-    // Rebake interior on season change so windows retint.
-    this.engine.events.on('season_change', (ev) => {
-      if (ev.to !== this.currentBakedSeason) this.bakeBackground();
-    });
-
-    // Click-select: route to the shared SelectionStore so the inspector works
-    // identically regardless of which view is active.
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!this.visible) return;
+      // Clicking an agent sprite selects them.
       const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
       let best: { id: number; d2: number } | null = null;
-      for (const [id, sprite] of this.agentSprites) {
-        const dx = sprite.x - world.x;
-        const dy = sprite.y - world.y;
+      for (const [id, w] of this.walkers) {
+        const dx = w.sprite.x - world.x;
+        const dy = w.sprite.y - world.y;
         const d2 = dx * dx + dy * dy;
-        if (d2 < 28 * 28 && (!best || d2 < best.d2)) best = { id, d2 };
+        if (d2 < 24 * 24 && (!best || d2 < best.d2)) best = { id, d2 };
       }
-      this.selection.select(best ? best.id : null);
+      if (best) this.selection.select(best.id);
     });
 
     this.scale.on('resize', () => this.positionCamera());
     this.positionCamera();
   }
 
-  /**
-   * Toggle hub visibility. Called from main.ts via a shared state object.
-   * When hidden the scene's render is short-circuited via visibility flags
-   * rather than stopping/restarting, which keeps engine subscriptions live.
-   */
   setViewVisible(visible: boolean): void {
     this.visible = visible;
     this.cameras.main.setVisible(visible);
+    // If the player leaves the hub with a station panel open, close it.
+    if (!visible) this.closeActivePanel();
   }
 
   update(_time: number, _deltaMs: number): void {
-    // Engine ticks live in GameScene. The hub only renders — and only
-    // when visible, to keep hidden-frame cost nil.
     if (!this.visible) return;
     this.frameCount++;
-    this.repaintOverlay();
-    this.placeAgents();
-    this.refreshBubbles();
-    this.refreshCaption();
+    this.paintHearthGlow();
+    this.paintOverlay();
+    this.assignStations();
+    this.updateWalkers();
+    this.paintHover();
   }
 
   // --------------------------------------------------------------------
-  // Bakes
+  // Background bake — one top-down floor plan, static.
 
   private bakeBackground(): void {
-    const season = this.engine.season;
-    this.currentBakedSeason = season;
-    const key = `interior-${season}`;
+    const key = `hub-bg-v2`;
     if (!this.textures.exists(key)) {
-      const canvas = interiorCanvas(season);
+      const canvas = createHubCanvas();
       this.textures.addCanvas(key, canvas);
     }
     if (this.backgroundImage) this.backgroundImage.destroy();
-    this.backgroundImage = this.add
-      .image(0, 0, key)
-      .setOrigin(0, 0)
-      .setScale(INTERIOR_DISPLAY_SCALE)
-      .setDepth(0);
+    this.backgroundImage = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(0);
   }
 
   // --------------------------------------------------------------------
-  // Labels + caption
+  // Live overlays — hearth glow + vignette.
 
-  private mountStationLabels(): void {
-    const scale = INTERIOR_DISPLAY_SCALE;
-    for (const [key, spec] of Object.entries(INTERIOR_STATIONS)) {
-      const text = this.add.text(spec.labelX * scale, spec.labelY * scale, spec.label, {
-        fontFamily: '"Cormorant Garamond", Georgia, serif',
-        fontSize: '22px',
-        fontStyle: 'italic',
-        color: '#d4a256',
-      });
-      text.setOrigin(0.5, 0.5);
-      text.setDepth(7);
-      text.setAlpha(0.85);
-      this.labels.set(key, text);
+  private paintHearthGlow(): void {
+    const g = this.hearthGlow;
+    g.clear();
+    const warmth = this.communityMeanWarmth();
+    const season = this.engine.season;
+    const base = season === 'winter' ? 0.55 : 0.35;
+    const pulse = 0.1 * Math.sin(this.frameCount * 0.10);
+    const alpha = Math.max(0.15, Math.min(0.85, base + warmth * 0.5 + pulse));
+    const cx = 200;
+    const cy = 138;
+    g.fillStyle(0xf08a4a, alpha * 0.35);
+    g.fillCircle(cx, cy, 64);
+    g.fillStyle(0xf0c266, alpha * 0.55);
+    g.fillCircle(cx, cy, 36);
+    g.fillStyle(0xffd96d, alpha);
+    g.fillCircle(cx, cy, 16);
+    // Faint glow pool on the floor in front of the hearth.
+    g.fillStyle(0xe68a4a, alpha * 0.3);
+    g.fillEllipse(cx, cy + 38, 110, 12);
+  }
+
+  private paintOverlay(): void {
+    const g = this.overlayGraphics;
+    g.clear();
+    // Soft corner vignette
+    g.fillStyle(0x06070d, 0.3);
+    g.fillRect(0, 0, 32, HUB_HEIGHT);
+    g.fillRect(HUB_WIDTH - 32, 0, 32, HUB_HEIGHT);
+    g.fillStyle(0x06070d, 0.18);
+    g.fillRect(0, 0, HUB_WIDTH, 18);
+    g.fillRect(0, HUB_HEIGHT - 18, HUB_WIDTH, 18);
+  }
+
+  private paintHover(): void {
+    const g = this.hoverGraphics;
+    g.clear();
+    if (!this.hoveredStation) return;
+    const s = STATIONS.find((x) => x.key === this.hoveredStation);
+    if (!s) return;
+    g.lineStyle(1, 0xf0c266, 0.9);
+    g.strokeRect(s.hitbox.x, s.hitbox.y, s.hitbox.w, s.hitbox.h);
+    g.fillStyle(0xf0c266, 0.08);
+    g.fillRect(s.hitbox.x, s.hitbox.y, s.hitbox.w, s.hitbox.h);
+  }
+
+  // --------------------------------------------------------------------
+  // Station assignment + agent walking.
+
+  /** Decide which station each sheltering agent currently belongs at. */
+  private assignStations(): void {
+    const living = this.engine.livingAgents();
+    const sheltering: Agent[] = [];
+    for (const a of living) {
+      if (this.engine.buildings.shelterAt(a.x, a.y)) sheltering.push(a);
+    }
+    // Reset counters.
+    const stationFill = new Map<StationKey, number>();
+    for (const s of STATIONS) stationFill.set(s.key, 0);
+
+    const seen = new Set<number>();
+    for (const agent of sheltering) {
+      seen.add(agent.id);
+      const key = this.pickStation(agent);
+      this.stationOf.set(agent.id, key);
+      // Choose a slot within the station — round-robin by arrival order.
+      const station = STATIONS.find((s) => s.key === key)!;
+      const fillSoFar = stationFill.get(key) ?? 0;
+      const slot = station.slots[fillSoFar % station.slots.length]!;
+      stationFill.set(key, fillSoFar + 1);
+      let w = this.walkers.get(agent.id);
+      if (!w) {
+        const sprite = this.makeAgentSprite(agent);
+        w = {
+          sprite,
+          x: slot.x, y: slot.y,
+          tx: slot.x, ty: slot.y,
+          facing: 1,
+          frameCount: 0,
+        };
+        this.walkers.set(agent.id, w);
+        this.agentLayer.add(sprite);
+      }
+      // Nudge the target slightly for overflow agents so they don't overlap.
+      const overflow = Math.floor(fillSoFar / station.slots.length);
+      w.tx = slot.x + overflow * 8;
+      w.ty = slot.y + overflow * 6;
+    }
+    // Remove walkers for agents no longer sheltering.
+    for (const [id, w] of this.walkers) {
+      if (!seen.has(id)) {
+        w.sprite.destroy();
+        this.walkers.delete(id);
+        this.stationOf.delete(id);
+      }
     }
   }
 
-  private mountCaption(): void {
-    this.captionText = this.add.text(INTERIOR_WIDTH * INTERIOR_DISPLAY_SCALE / 2, 8, '', {
-      fontFamily: '"Cormorant Garamond", Georgia, serif',
-      fontSize: '18px',
-      fontStyle: 'italic',
-      color: '#e8ddc7',
-    });
-    this.captionText.setOrigin(0.5, 0);
-    this.captionText.setDepth(9);
-    this.captionText.setAlpha(0.78);
+  private pickStation(agent: Agent): StationKey {
+    const recent = this.lastAction.get(agent.id);
+    const fresh = recent && this.engine.tick - recent.tick < 10;
+    if (fresh) {
+      switch (recent.action) {
+        case 'research': return 'research';
+        case 'eat':
+        case 'drink':
+          return 'food';
+        case 'rest': return 'hearth';
+        case 'share_observation': return 'notice';
+      }
+    }
+    if (agent.activityNote === 'studying by the fire') return 'research';
+    const n = agent.needs;
+    if (n.food < 0.5 || n.water < 0.5) return 'food';
+    if (n.warmth < 0.6) return 'hearth';
+    if (n.energy < 0.45) return 'bench';
+    // Default: spread between workbench and hearth.
+    return (agent.id & 1) === 0 ? 'workbench' : 'hearth';
+  }
+
+  /** Smooth-interpolate each walker toward its target slot. */
+  private updateWalkers(): void {
+    const selectedId = this.selection.selectedAgentId;
+    for (const [id, w] of this.walkers) {
+      const dx = w.tx - w.x;
+      const dy = w.ty - w.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.5) {
+        // Move ~1 pixel/frame in hub coords.
+        const step = Math.min(1.2, dist);
+        w.x += (dx / dist) * step;
+        w.y += (dy / dist) * step;
+        w.facing = dx >= 0 ? 1 : -1;
+        w.frameCount++;
+      }
+      w.sprite.x = w.x;
+      w.sprite.y = w.y;
+      w.sprite.setFlipX(w.facing === -1);
+      // Walk-cycle swap every 10 frames while moving.
+      const frame = dist > 0.5 ? (Math.floor(w.frameCount / 10) + id) & 1 : 0;
+      const agent = this.engine.agents.get(id);
+      if (agent) {
+        const key = `villager-${agent.archetype}-${frame}`;
+        if (this.textures.exists(key) && w.sprite.texture.key !== key) {
+          w.sprite.setTexture(key);
+        }
+      }
+      // Selection ring.
+      w.sprite.setAlpha(id === selectedId ? 1 : 0.96);
+    }
+  }
+
+  private makeAgentSprite(agent: Agent): Phaser.GameObjects.Image {
+    const archetype = agent.archetype as ArchetypeId;
+    for (const f of [0, 1] as const) {
+      const k = `villager-${archetype}-${f}`;
+      if (this.textures.exists(k)) continue;
+      this.textures.addCanvas(k, villagerSprite(archetype, f));
+    }
+    const sprite = this.add.image(0, 0, `villager-${archetype}-0`);
+    sprite.setOrigin(0.5, 0.9);
+    sprite.setScale(1.6);
+    return sprite;
   }
 
   // --------------------------------------------------------------------
-  // Camera positioning — keep the interior centred in the viewport.
+  // Camera + screen placement.
 
   private positionCamera(): void {
     const vw = this.scale.width || window.innerWidth;
     const vh = this.scale.height || window.innerHeight;
-    const contentW = INTERIOR_WIDTH * INTERIOR_DISPLAY_SCALE;
-    const contentH = INTERIOR_HEIGHT * INTERIOR_DISPLAY_SCALE + 44; // + caption space
-    // Fit-to-screen but never shrink below 1×.
+    const contentW = HUB_WIDTH * DISPLAY_SCALE;
+    const contentH = HUB_HEIGHT * DISPLAY_SCALE;
     const scale = Math.max(1, Math.min(vw / contentW, vh / contentH));
     this.cameras.main.setZoom(scale);
-    this.cameras.main.centerOn(contentW / 2, contentH / 2);
+    this.cameras.main.centerOn(HUB_WIDTH / 2, HUB_HEIGHT / 2);
   }
 
   // --------------------------------------------------------------------
-  // Per-frame painting
+  // DOM interaction — station info panels + tier celebration.
 
-  private repaintOverlay(): void {
-    const g = this.overlayGraphics;
-    g.clear();
-    const scale = INTERIOR_DISPLAY_SCALE;
-
-    // Vignette at the edges — heavier in winter for the cozy-indoors feel.
-    const season = this.engine.season;
-    const vignetteAlpha = season === 'winter' ? 0.5 : season === 'autumn' ? 0.38 : 0.28;
-    const w = INTERIOR_WIDTH * scale;
-    const h = INTERIOR_HEIGHT * scale;
-    g.fillStyle(0x06070d, vignetteAlpha);
-    const vw = 60 * scale;
-    g.fillRect(0, 0, vw, h);
-    g.fillRect(w - vw, 0, vw, h);
-    g.fillStyle(0x06070d, vignetteAlpha * 0.8);
-    g.fillRect(0, 0, w, 20 * scale);
-    g.fillRect(0, h - 16 * scale, w, 16 * scale);
-
-    // Tier board lights.
-    this.paintTierLights();
-
-    // Fireplace glow — pulse slowly; intensity tied to community mean warmth.
-    this.paintFireplaceGlow();
+  private ensureDomHost(): HTMLElement {
+    if (this.domOverlayRoot && document.body.contains(this.domOverlayRoot)) {
+      return this.domOverlayRoot;
+    }
+    const shellMap = document.querySelector('.nv-shell-area-map') as HTMLElement | null;
+    const host = shellMap ?? document.body;
+    this.domOverlayRoot = host;
+    return host;
   }
 
-  private paintTierLights(): void {
-    const g = this.tierLightGraphics;
-    g.clear();
-    const scale = INTERIOR_DISPLAY_SCALE;
-    const tier = this.dominantTier();
-    const x = 30 * scale;
-    const y = 92 * scale;
-    for (let i = 0; i < 6; i++) {
-      const cx = x + (10 + i * 13) * scale;
-      const cy = y + 18 * scale;
-      const lit = i < tier;
-      // Centre 4×4 fill
-      const fill = lit ? 0xf0c266 : 0x1a120a;
-      g.fillStyle(fill, 1);
-      g.fillRect(cx - 2 * scale, cy - 2 * scale, 4 * scale, 4 * scale);
-      if (lit) {
-        // Warm halo
-        g.fillStyle(0xf0c266, 0.25);
-        g.fillCircle(cx, cy, 6 * scale);
-      }
+  private closeActivePanel(): void {
+    if (this.activePanelCleanup) {
+      this.activePanelCleanup();
+      this.activePanelCleanup = null;
     }
   }
 
-  private paintFireplaceGlow(): void {
-    const g = this.fireplaceGlow;
-    g.clear();
-    const scale = INTERIOR_DISPLAY_SCALE;
-    const warmth = this.communityMeanWarmth();
-    const season = this.engine.season;
-    const base = season === 'winter' ? 0.55 : season === 'autumn' ? 0.42 : 0.3;
-    const pulse = 0.08 * Math.sin(this.frameCount * 0.11);
-    const alpha = Math.max(0.15, Math.min(0.9, base * (0.6 + warmth * 0.7) + pulse));
-    // Centre of firebox
-    const fcx = (240 + 40) * scale;
-    const fcy = (100 + 40) * scale;
-    // Outer soft halo
-    g.fillStyle(0xf08a4a, alpha * 0.35);
-    g.fillCircle(fcx, fcy, 80 * scale);
-    g.fillStyle(0xf0c266, alpha * 0.65);
-    g.fillCircle(fcx, fcy, 46 * scale);
-    g.fillStyle(0xffd96d, alpha);
-    g.fillCircle(fcx, fcy, 20 * scale);
-    // Floor glow puddle in front of the hearth
-    g.fillStyle(0xe68a4a, alpha * 0.45);
-    g.fillEllipse(fcx, (180 + 18) * scale, 160 * scale, 14 * scale);
-  }
+  private openStationPanel(key: StationKey): void {
+    this.closeActivePanel();
+    const host = this.ensureDomHost();
+    const scrim = document.createElement('div');
+    scrim.className = 'nv-hub-scrim';
+    host.appendChild(scrim);
 
-  // --------------------------------------------------------------------
-  // Agent placement
+    const panel = document.createElement('div');
+    panel.className = 'nv-hub-panel';
+    scrim.appendChild(panel);
 
-  private placeAgents(): void {
-    const scale = INTERIOR_DISPLAY_SCALE;
-    const sheltering = this.shelteringAgents();
+    const close = document.createElement('button');
+    close.className = 'nv-hub-close';
+    close.type = 'button';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Close');
+    panel.appendChild(close);
 
-    // 1. Bucket agents into stations based on their recent activity.
-    const buckets: Record<StationKey, Agent[]> = {
-      research: [],
-      table: [],
-      fireplace: [],
-      bench: [],
-      notice: [],
+    const title = document.createElement('h2');
+    title.className = 'nv-hub-title';
+    panel.appendChild(title);
+
+    const body = document.createElement('div');
+    body.className = 'nv-hub-body';
+    panel.appendChild(body);
+
+    switch (key) {
+      case 'research': this.renderResearchContent(title, body); break;
+      case 'notice':   this.renderNoticeContent(title, body);   break;
+      case 'food':     this.renderStoresContent(title, body);   break;
+      case 'hearth':   this.renderHearthContent(title, body);   break;
+      case 'workbench':this.renderWorkbenchContent(title, body);break;
+      case 'bench':    this.renderBenchContent(title, body);    break;
+    }
+
+    const dismiss = (): void => this.closeActivePanel();
+    close.addEventListener('click', dismiss);
+    scrim.addEventListener('click', (e) => {
+      if (e.target === scrim) dismiss();
+    });
+    const keyHandler = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') dismiss();
     };
-    for (const agent of sheltering) {
-      buckets[this.stationFor(agent)].push(agent);
-    }
+    window.addEventListener('keydown', keyHandler);
 
-    // 2. Assign each agent to a slot deterministically; overflow wanders.
-    const seen = new Set<number>();
-    for (const [stationKey, agents] of Object.entries(buckets) as [StationKey, Agent[]][]) {
-      const spec = INTERIOR_STATIONS[stationKey];
-      const slots = spec.slots;
-      if (slots.length === 0) continue;
-      agents.sort((a, b) => a.id - b.id); // stable
-      for (let i = 0; i < agents.length; i++) {
-        const agent = agents[i]!;
-        const slot = slots[i % slots.length]!;
-        // Crowd overflow: fan out behind the seat
-        const overflow = Math.floor(i / slots.length);
-        const ox = overflow * 6;
-        this.placeAgentAt(agent, slot.x * scale + ox * scale, slot.y * scale, slot.facing);
-        seen.add(agent.id);
+    this.activePanelCleanup = () => {
+      window.removeEventListener('keydown', keyHandler);
+      scrim.remove();
+    };
+  }
+
+  // ----- Panel content renderers -----
+
+  private renderResearchContent(title: HTMLElement, body: HTMLElement): void {
+    title.textContent = 'The Study';
+    let best = 0;
+    let leadName = '';
+    for (const c of this.engine.communities.values()) {
+      if (c.research.currentTier > best) {
+        best = c.research.currentTier;
+        leadName = c.name;
       }
     }
+    const meta = TIER_META[best as 0 | 1 | 2 | 3 | 4 | 5 | 6];
+    const nextMeta = best < 6 ? TIER_META[(best + 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6] : null;
 
-    // 3. Destroy sprites for agents no longer sheltering (or dead).
-    for (const [id, sprite] of this.agentSprites) {
-      if (!seen.has(id)) {
-        sprite.destroy();
-        this.agentSprites.delete(id);
-      }
+    const current = document.createElement('div');
+    current.className = 'nv-hub-lede';
+    current.textContent = `Tier ${best} · ${meta.name}. ${meta.grants}`;
+    body.appendChild(current);
+
+    if (nextMeta) {
+      const next = document.createElement('div');
+      next.className = 'nv-hub-next';
+      next.innerHTML = `<strong>Next:</strong> ${nextMeta.name} — ${nextMeta.grants}`;
+      body.appendChild(next);
     }
 
-    // 4. Paint ghost outlines for empty seats so the player can feel who's absent.
-    this.paintEmptySeats(buckets);
-
-    // 5. Paint apprentice pips for learning agents still in warmup.
-    this.paintApprenticeMarks();
+    // Per-community progress bars.
+    for (const c of this.engine.communities.values()) {
+      const row = document.createElement('div');
+      row.className = 'nv-hub-row';
+      const label = document.createElement('span');
+      label.className = 'nv-hub-row-label';
+      label.textContent = `${c.name} — Tier ${c.research.currentTier}`;
+      const bar = document.createElement('div');
+      bar.className = 'nv-hub-row-bar';
+      const fill = document.createElement('div');
+      fill.className = 'nv-hub-row-bar-fill';
+      const cost = this.nextCost(c.research.currentTier);
+      const pct = cost > 0 ? Math.min(1, c.research.progressTicks / cost) : 1;
+      fill.style.width = `${(pct * 100).toFixed(1)}%`;
+      bar.appendChild(fill);
+      row.appendChild(label);
+      row.appendChild(bar);
+      body.appendChild(row);
+    }
+    if (leadName === '') leadName = 'No community yet';
+    const foot = document.createElement('div');
+    foot.className = 'nv-hub-foot';
+    foot.textContent = `Lead: ${leadName}`;
+    body.appendChild(foot);
   }
 
-  private paintApprenticeMarks(): void {
-    const g = this.apprenticeGraphics;
-    g.clear();
-    const scale = INTERIOR_DISPLAY_SCALE;
-    const t = this.engine.tick;
-    for (const agent of this.engine.livingAgents()) {
-      if (!agent.isApprentice(t)) continue;
-      const sprite = this.agentSprites.get(agent.id);
-      if (!sprite) continue;
-      const r = 2.2 * scale;
-      const mx = sprite.x;
-      const my = sprite.y - 32 * scale;
-      g.fillStyle(0xd4a256, 0.95);
-      g.fillCircle(mx, my, r);
-      g.fillStyle(0x0a0d17, 1);
-      g.fillCircle(mx, my, r * 0.45);
+  private renderNoticeContent(title: HTMLElement, body: HTMLElement): void {
+    title.textContent = 'The Notice Board';
+    const intro = document.createElement('div');
+    intro.className = 'nv-hub-lede';
+    intro.textContent = 'Recent sightings pinned to the cork, freshest first.';
+    body.appendChild(intro);
+
+    // Pull the sharedObservations pool from the first community.
+    const c = [...this.engine.communities.values()][0];
+    const pool = c?.sharedObservations ?? [];
+    if (pool.length === 0) {
+      const none = document.createElement('div');
+      none.className = 'nv-hub-muted';
+      none.textContent = 'No observations have been shared yet.';
+      body.appendChild(none);
+      return;
+    }
+    const list = document.createElement('ul');
+    list.className = 'nv-hub-list';
+    for (let i = pool.length - 1; i >= Math.max(0, pool.length - 8); i--) {
+      const o = pool[i]!;
+      const agent = this.engine.agents.get(o.agentId);
+      const li = document.createElement('li');
+      li.textContent = `${agent?.name ?? 'Unknown'} — ${o.temperatureC.toFixed(1)}°C, precipitation ${o.precipitation.toFixed(2)}`;
+      list.appendChild(li);
+    }
+    body.appendChild(list);
+  }
+
+  private renderStoresContent(title: HTMLElement, body: HTMLElement): void {
+    title.textContent = 'The Stores';
+    const intro = document.createElement('div');
+    intro.className = 'nv-hub-lede';
+    intro.textContent = 'Stockpiles carried by the village — food, water, wood, stone.';
+    body.appendChild(intro);
+    // Aggregate carrying across all living agents.
+    let food = 0, water = 0, wood = 0, stone = 0;
+    let count = 0;
+    for (const a of this.engine.livingAgents()) {
+      food += a.inventory.food;
+      water += a.inventory.water;
+      wood += a.inventory.wood;
+      stone += a.inventory.stone;
+      count++;
+    }
+    const rows: [string, number, string][] = [
+      ['Food', food, '#ffb35c'],
+      ['Water', water, '#79c0ff'],
+      ['Wood', wood, '#d4a256'],
+      ['Stone', stone, '#c8c8d0'],
+    ];
+    for (const [label, value, colour] of rows) {
+      const row = document.createElement('div');
+      row.className = 'nv-hub-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'nv-hub-row-label';
+      lbl.textContent = label;
+      const bar = document.createElement('div');
+      bar.className = 'nv-hub-row-bar';
+      const fill = document.createElement('div');
+      fill.className = 'nv-hub-row-bar-fill';
+      fill.style.background = colour;
+      // Normalised 0–1 against a notional full stockpile of 3 per agent.
+      const max = count > 0 ? count * 3 : 1;
+      fill.style.width = `${Math.min(100, (value / max) * 100).toFixed(1)}%`;
+      bar.appendChild(fill);
+      const num = document.createElement('span');
+      num.className = 'nv-hub-row-value';
+      num.textContent = value.toFixed(1);
+      row.appendChild(lbl);
+      row.appendChild(bar);
+      row.appendChild(num);
+      body.appendChild(row);
     }
   }
 
-  private placeAgentAt(
-    agent: Agent,
-    x: number,
-    y: number,
-    facing: 'left' | 'right',
-  ): void {
-    let sprite = this.agentSprites.get(agent.id);
-    if (!sprite) {
-      sprite = this.createAgentSprite(agent);
-      this.agentSprites.set(agent.id, sprite);
-    }
-    sprite.x = x;
-    sprite.y = y;
-    sprite.setFlipX(facing === 'left');
-    // Slow walk-cycle bob so the interior feels alive, staggered by agent id.
-    const frame = (Math.floor(this.frameCount / 24) + agent.id) & 1;
-    const key = `villager-hub-${agent.archetype}-${frame}`;
-    if (sprite.texture.key !== key && this.textures.exists(key)) {
-      sprite.setTexture(key);
-    }
-    sprite.setAlpha(agent.id === this.selection.selectedAgentId ? 1 : 0.95);
-    // Subtle highlight ring when selected.
-    if (agent.id === this.selection.selectedAgentId) {
-      sprite.setTint(0xffffff);
-    } else {
-      sprite.clearTint();
-    }
+  private renderHearthContent(title: HTMLElement, body: HTMLElement): void {
+    title.textContent = 'The Hearth';
+    const warmth = this.communityMeanWarmth();
+    const sheltering = this.engine.livingAgents()
+      .filter((a) => this.engine.buildings.shelterAt(a.x, a.y)).length;
+    const outside = this.engine.livingAgents().length - sheltering;
+    const intro = document.createElement('div');
+    intro.className = 'nv-hub-lede';
+    intro.textContent = `Mean warmth: ${(warmth * 100).toFixed(0)}%. ${sheltering} sheltering, ${outside} abroad.`;
+    body.appendChild(intro);
+    const houses = this.engine.buildings.byKind('house').length;
+    const note = document.createElement('div');
+    note.className = 'nv-hub-muted';
+    note.textContent = `${houses} house${houses === 1 ? '' : 's'} stand${houses === 1 ? 's' : ''} in the valley.`;
+    body.appendChild(note);
   }
 
-  private createAgentSprite(agent: Agent): Phaser.GameObjects.Image {
-    const archetype = agent.archetype as ArchetypeId;
-    for (const frame of [0, 1] as const) {
-      const key = `villager-hub-${archetype}-${frame}`;
-      if (this.textures.exists(key)) continue;
-      const canvas = villagerSpriteLarge(archetype, frame);
-      this.textures.addCanvas(key, canvas);
+  private renderWorkbenchContent(title: HTMLElement, body: HTMLElement): void {
+    title.textContent = 'The Workshop';
+    const intro = document.createElement('div');
+    intro.className = 'nv-hub-lede';
+    intro.textContent = 'Tools kept in order; buildings patched between seasons.';
+    body.appendChild(intro);
+    const list = document.createElement('ul');
+    list.className = 'nv-hub-list';
+    for (const b of this.engine.buildings.allBuildings()) {
+      const li = document.createElement('li');
+      const pct = Math.round(b.condition * 100);
+      li.textContent = `${b.kind} at (${b.x}, ${b.y}) — ${pct}% condition`;
+      if (b.condition < 0.5) li.style.color = '#e68a4a';
+      list.appendChild(li);
     }
-    const sprite = this.add.image(0, 0, `villager-hub-${archetype}-0`);
-    sprite.setOrigin(0.5, 1);
-    sprite.setDepth(8);
-    return sprite;
+    body.appendChild(list);
   }
 
-  private paintEmptySeats(buckets: Record<StationKey, Agent[]>): void {
-    const g = this.emptySeatGraphics;
-    g.clear();
-    const scale = INTERIOR_DISPLAY_SCALE;
-    g.lineStyle(1 * scale, 0xd4a256, 0.3);
-    for (const [stationKey, agents] of Object.entries(buckets) as [StationKey, Agent[]][]) {
-      const spec = INTERIOR_STATIONS[stationKey];
-      const slots = spec.slots;
-      for (let i = agents.length; i < slots.length; i++) {
-        const slot = slots[i]!;
-        const x = slot.x * scale;
-        const y = slot.y * scale;
-        // Dashed outline of a vacant figure
-        g.strokeRect(x - 8 * scale, y - 28 * scale, 16 * scale, 28 * scale);
-      }
+  private renderBenchContent(title: HTMLElement, body: HTMLElement): void {
+    title.textContent = 'The Bench';
+    const intro = document.createElement('div');
+    intro.className = 'nv-hub-lede';
+    intro.textContent = 'A place to rest. Energy, for those who sit here.';
+    body.appendChild(intro);
+    const list = document.createElement('ul');
+    list.className = 'nv-hub-list';
+    for (const [id, key] of this.stationOf) {
+      if (key !== 'bench') continue;
+      const agent = this.engine.agents.get(id);
+      if (!agent) continue;
+      const li = document.createElement('li');
+      li.textContent = `${agent.name} — energy ${(agent.needs.energy * 100).toFixed(0)}%`;
+      list.appendChild(li);
     }
+    if (list.children.length === 0) {
+      const none = document.createElement('div');
+      none.className = 'nv-hub-muted';
+      none.textContent = 'The bench is empty for now.';
+      body.appendChild(none);
+      return;
+    }
+    body.appendChild(list);
   }
 
   // --------------------------------------------------------------------
-  // Speech bubbles (observation_shared)
+  // Tier-unlock celebration — pauses the engine until dismissed.
 
-  private spawnSpeechBubble(agentId: number, tempC: number, precipitation: number): void {
-    // Choose glyph from observation values.
-    const glyphKind = precipitation > 0.4
-      ? 'rain'
-      : tempC >= 24
-      ? 'sun'
-      : tempC <= 4
-      ? 'thermo'
-      : 'cloud';
-    const key = `glyph-${glyphKind}`;
-    if (!this.textures.exists(key)) {
-      this.textures.addCanvas(key, weatherGlyph(glyphKind));
+  private openTierCelebration(tier: number): void {
+    const meta = TIER_META[tier as 0 | 1 | 2 | 3 | 4 | 5 | 6];
+    if (!meta) return;
+    // Pause the engine. Remember the previous speed so we can restore it.
+    if (!this.pauseLatched) {
+      this.pauseResumeSpeed = this.engine.getSpeed();
+      this.engine.setSpeed('paused');
+      this.pauseLatched = true;
     }
-    const glyph = this.add.image(0, 0, key).setDepth(12).setScale(INTERIOR_DISPLAY_SCALE);
-    glyph.setOrigin(0.5, 1);
-    const bubble = this.add.graphics().setDepth(11);
-    this.bubbles.push({ agentId, glyph, bubble, spawnedAt: this.frameCount });
-  }
+    this.closeActivePanel();
+    const host = this.ensureDomHost();
+    const scrim = document.createElement('div');
+    scrim.className = 'nv-hub-scrim nv-hub-celebration';
+    host.appendChild(scrim);
 
-  private refreshBubbles(): void {
-    const scale = INTERIOR_DISPLAY_SCALE;
-    for (let i = this.bubbles.length - 1; i >= 0; i--) {
-      const b = this.bubbles[i]!;
-      const age = this.frameCount - b.spawnedAt;
-      if (age > SPEECH_BUBBLE_TICKS) {
-        b.glyph.destroy();
-        b.bubble.destroy();
-        this.bubbles.splice(i, 1);
-        continue;
+    const panel = document.createElement('div');
+    panel.className = 'nv-hub-panel nv-hub-celebrate-panel';
+    scrim.appendChild(panel);
+
+    const eyebrow = document.createElement('div');
+    eyebrow.className = 'nv-hub-eyebrow';
+    eyebrow.textContent = `Year ${this.engine.year}, day ${this.engine.gameDay}`;
+    panel.appendChild(eyebrow);
+
+    const title = document.createElement('h2');
+    title.className = 'nv-hub-title nv-hub-celebrate-title';
+    title.textContent = meta.name;
+    panel.appendChild(title);
+
+    const line = document.createElement('div');
+    line.className = 'nv-hub-lede';
+    line.style.fontStyle = 'italic';
+    line.textContent = meta.chronicle;
+    panel.appendChild(line);
+
+    const sub = document.createElement('div');
+    sub.className = 'nv-hub-muted';
+    sub.textContent = meta.grants;
+    panel.appendChild(sub);
+
+    const resume = document.createElement('button');
+    resume.className = 'nv-hub-resume';
+    resume.type = 'button';
+    resume.textContent = 'Resume the valley';
+    panel.appendChild(resume);
+
+    const cleanup = (): void => {
+      scrim.remove();
+      if (this.pauseLatched) {
+        this.engine.setSpeed(this.pauseResumeSpeed);
+        this.pauseLatched = false;
       }
-      const sprite = this.agentSprites.get(b.agentId);
-      if (!sprite) {
-        b.glyph.destroy();
-        b.bubble.destroy();
-        this.bubbles.splice(i, 1);
-        continue;
-      }
-      const alpha = Math.min(1, 1 - age / SPEECH_BUBBLE_TICKS);
-      const rise = age * 0.4;
-      const bx = sprite.x;
-      const by = sprite.y - 40 * scale - rise;
-      b.glyph.x = bx;
-      b.glyph.y = by;
-      b.glyph.setAlpha(alpha);
-      // Bubble background
-      b.bubble.clear();
-      b.bubble.fillStyle(0x0a0d17, alpha * 0.88);
-      b.bubble.lineStyle(1, 0xd4a256, alpha * 0.7);
-      const bw = 22 * scale;
-      const bh = 20 * scale;
-      b.bubble.fillRect(bx - bw / 2, by - bh, bw, bh);
-      b.bubble.strokeRect(bx - bw / 2, by - bh, bw, bh);
-      // Tail
-      b.bubble.fillStyle(0x0a0d17, alpha * 0.88);
-      b.bubble.fillTriangle(
-        bx - 3 * scale, by,
-        bx + 3 * scale, by,
-        bx, by + 4 * scale,
-      );
-    }
+      window.removeEventListener('keydown', keyHandler);
+      if (this.activePanelCleanup === cleanup) this.activePanelCleanup = null;
+    };
+    resume.addEventListener('click', cleanup);
+    const keyHandler = (e: KeyboardEvent): void => {
+      if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') cleanup();
+    };
+    window.addEventListener('keydown', keyHandler);
+    this.activePanelCleanup = cleanup;
   }
 
   // --------------------------------------------------------------------
-  // Station assignment heuristics
-
-  private stationFor(agent: Agent): StationKey {
-    const recent = this.lastAction.get(agent.id);
-    const recentIsFresh = recent !== undefined && this.engine.tick - recent.tick < 8;
-    if (recentIsFresh) {
-      switch (recent.action) {
-        case 'research': return 'research';
-        case 'eat': return 'table';
-        case 'rest': return 'fireplace';
-        case 'share_observation': return 'notice';
-      }
-    }
-    // Winter studying — engine sets this note when sheltering contributes research.
-    if (agent.activityNote === 'studying by the fire') return 'research';
-    // Fall back to need-driven inference.
-    const n = agent.needs;
-    if (n.food < 0.5 || n.water < 0.5) return 'table';
-    if (n.warmth < 0.55) return 'fireplace';
-    if (n.energy < 0.4) return 'fireplace';
-    // Repair bench when relatively fine — agents tinker on a spare tool.
-    return 'bench';
-  }
-
-  // --------------------------------------------------------------------
-  // Caption line at the top
-
-  private refreshCaption(): void {
-    const living = this.engine.livingAgents();
-    const indoor = this.shelteringAgents().length;
-    const outdoor = living.length - indoor;
-    const season = this.engine.season;
-    const seasonWord = season.charAt(0).toUpperCase() + season.slice(1);
-    const hearth = this.communityMeanWarmth();
-    const hearthWord =
-      hearth > 0.75 ? 'blazing' :
-      hearth > 0.55 ? 'steady' :
-      hearth > 0.35 ? 'low' : 'guttering';
-    this.captionText.setText(
-      `Inside the valley — ${seasonWord}, hearth ${hearthWord}  ·  ${indoor} sheltering  ·  ${outdoor} abroad`,
-    );
-  }
-
-  // --------------------------------------------------------------------
-  // State queries
-
-  private shelteringAgents(): Agent[] {
-    const out: Agent[] = [];
-    for (const agent of this.engine.livingAgents()) {
-      if (this.engine.buildings.shelterAt(agent.x, agent.y)) out.push(agent);
-    }
-    return out;
-  }
+  // Engine helpers.
 
   private communityMeanWarmth(): number {
     const living = this.engine.livingAgents();
@@ -575,12 +781,229 @@ export class IndoorHubScene extends Phaser.Scene {
     return sum / living.length;
   }
 
-  /** Highest tier across all communities — the board shows the valley's best. */
-  private dominantTier(): number {
-    let best = 0;
-    for (const c of this.engine.communities.values()) {
-      if (c.research.currentTier > best) best = c.research.currentTier;
-    }
-    return best;
+  private nextCost(currentTier: number): number {
+    // Keep in sync with TIER_COST_TICKS without importing engine internals here.
+    const costs = [0, 500, 400, 900, 1000, 1400, 1600];
+    return costs[currentTier + 1] ?? 0;
   }
 }
+
+// -------------------------------------------------------------------------
+// Procedural top-down hub background — one-shot canvas bake.
+// -------------------------------------------------------------------------
+
+function createHubCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = HUB_WIDTH;
+  c.height = HUB_HEIGHT;
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  // Wooden plank floor — horizontal bands with subtle variation.
+  for (let y = 0; y < HUB_HEIGHT; y += 10) {
+    const shade = (Math.floor(y / 10) & 1) === 0 ? '#6a4a2a' : '#7a5535';
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, y, HUB_WIDTH, 10);
+    ctx.fillStyle = '#4a3018';
+    ctx.fillRect(0, y, HUB_WIDTH, 1);
+    for (let k = (y * 13) % 80; k < HUB_WIDTH; k += 80) {
+      ctx.fillRect(k, y + 4, 2, 1);
+    }
+  }
+
+  // Stone-block border walls — 16px thick.
+  const WALL = 16;
+  const paintWallBand = (x: number, y: number, w: number, h: number): void => {
+    const blockW = 28;
+    const blockH = 14;
+    for (let by = 0; by < h; by += blockH) {
+      const offset = (Math.floor(by / blockH) & 1) === 0 ? 0 : blockW / 2;
+      for (let bx = -offset; bx < w; bx += blockW) {
+        const shadeN = (bx * 7 + by * 13) & 0x7;
+        const base = shadeN < 3 ? '#5e5646' : shadeN < 5 ? '#54503f' : '#625a4a';
+        ctx.fillStyle = base;
+        ctx.fillRect(x + Math.max(0, bx), y + by, Math.min(blockW, w - bx), blockH);
+        ctx.fillStyle = '#706650';
+        ctx.fillRect(x + Math.max(0, bx), y + by, Math.min(blockW, w - bx), 1);
+        ctx.fillStyle = '#3a332a';
+        ctx.fillRect(x + Math.max(0, bx), y + by + blockH - 1, Math.min(blockW, w - bx), 1);
+      }
+    }
+  };
+  paintWallBand(0, 0, HUB_WIDTH, WALL);
+  paintWallBand(0, HUB_HEIGHT - WALL, HUB_WIDTH, WALL);
+  paintWallBand(0, 0, WALL, HUB_HEIGHT);
+  paintWallBand(HUB_WIDTH - WALL, 0, WALL, HUB_HEIGHT);
+  // Baseboard line where walls meet floor.
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(WALL - 2, WALL, HUB_WIDTH - (WALL - 2) * 2, 2);
+  ctx.fillRect(WALL - 2, HUB_HEIGHT - WALL - 2, HUB_WIDTH - (WALL - 2) * 2, 2);
+  ctx.fillRect(WALL - 2, WALL, 2, HUB_HEIGHT - WALL * 2);
+  ctx.fillRect(HUB_WIDTH - WALL, WALL, 2, HUB_HEIGHT - WALL * 2);
+
+  // Furniture — drawn at each station's centre.
+  drawResearchDeskTopDown(ctx, 74, 60);
+  drawNoticeBoard(ctx, 200, 34);
+  drawWorkbenchTopDown(ctx, 326, 60);
+  drawFireplaceTopDown(ctx, 200, 138);
+  drawFoodStoresTopDown(ctx, 74, 200);
+  drawRestBenchTopDown(ctx, 326, 200);
+
+  return c;
+}
+
+function drawResearchDeskTopDown(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  // Desk slab
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(cx - 30, cy - 12, 60, 24);
+  ctx.fillStyle = '#8a6a45';
+  ctx.fillRect(cx - 30, cy - 12, 60, 2);
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(cx - 30, cy + 10, 60, 2);
+  // Stack of books (red)
+  ctx.fillStyle = '#8a4028';
+  ctx.fillRect(cx - 24, cy - 8, 12, 8);
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(cx - 24, cy - 5, 12, 1);
+  // Open ledger / papers
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(cx - 6, cy - 6, 18, 12);
+  ctx.fillStyle = '#8a8072';
+  for (let i = 0; i < 3; i++) ctx.fillRect(cx - 5, cy - 4 + i * 3, 16, 1);
+  // Candle
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(cx + 18, cy - 4, 2, 8);
+  ctx.fillStyle = '#f0c266';
+  ctx.fillRect(cx + 18, cy - 6, 2, 2);
+  // Ink pot
+  ctx.fillStyle = '#2a1a10';
+  ctx.fillRect(cx - 28, cy + 2, 4, 4);
+}
+
+function drawNoticeBoard(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  // Wall-mounted board, top-down view
+  ctx.fillStyle = '#7a5a3a';
+  ctx.fillRect(cx - 26, cy - 6, 52, 14);
+  ctx.fillStyle = '#5a4228';
+  ctx.fillRect(cx - 26, cy - 6, 52, 2);
+  ctx.fillRect(cx - 26, cy + 6, 52, 2);
+  // Pinned papers
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(cx - 20, cy - 4, 10, 10);
+  ctx.fillRect(cx - 4, cy - 3, 8, 10);
+  ctx.fillRect(cx + 10, cy - 4, 10, 10);
+  ctx.fillStyle = '#8a8072';
+  for (let i = 0; i < 2; i++) {
+    ctx.fillRect(cx - 19, cy - 2 + i * 3, 8, 1);
+    ctx.fillRect(cx - 3, cy - 1 + i * 3, 6, 1);
+    ctx.fillRect(cx + 11, cy - 2 + i * 3, 8, 1);
+  }
+  // Brass pins
+  ctx.fillStyle = '#f0c266';
+  ctx.fillRect(cx - 15, cy - 4, 1, 1);
+  ctx.fillRect(cx, cy - 3, 1, 1);
+  ctx.fillRect(cx + 15, cy - 4, 1, 1);
+}
+
+function drawWorkbenchTopDown(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  // Bench slab (darker wood)
+  ctx.fillStyle = '#4a3525';
+  ctx.fillRect(cx - 30, cy - 12, 60, 24);
+  ctx.fillStyle = '#7a5a3a';
+  ctx.fillRect(cx - 30, cy - 12, 60, 2);
+  ctx.fillStyle = '#2a1a10';
+  ctx.fillRect(cx - 30, cy + 10, 60, 2);
+  // Vice (iron)
+  ctx.fillStyle = '#5a5a6a';
+  ctx.fillRect(cx + 20, cy - 4, 8, 8);
+  ctx.fillStyle = '#7a7a8a';
+  ctx.fillRect(cx + 22, cy - 3, 4, 2);
+  // Hammer
+  ctx.fillStyle = '#5a5a6a';
+  ctx.fillRect(cx - 24, cy - 7, 10, 5);
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(cx - 22, cy - 2, 2, 8);
+  // Saw
+  ctx.fillStyle = '#a8a8b0';
+  ctx.fillRect(cx - 10, cy - 6, 20, 3);
+  ctx.fillStyle = '#2a2a30';
+  for (let i = 0; i < 10; i++) ctx.fillRect(cx - 10 + i * 2, cy - 3, 1, 1);
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(cx - 12, cy - 7, 2, 5);
+  // Bits and nails
+  ctx.fillStyle = '#c8c8d0';
+  ctx.fillRect(cx + 4, cy + 2, 1, 3);
+  ctx.fillRect(cx + 7, cy + 1, 1, 4);
+}
+
+function drawFireplaceTopDown(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  // Stone hearth ring — a raised outline in darker stone
+  ctx.fillStyle = '#3a342a';
+  ctx.fillRect(cx - 28, cy - 24, 56, 48);
+  ctx.fillStyle = '#54493c';
+  ctx.fillRect(cx - 26, cy - 22, 52, 44);
+  // Inner firebox (dark)
+  ctx.fillStyle = '#0a0a10';
+  ctx.fillRect(cx - 18, cy - 14, 36, 28);
+  // Logs (brown)
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(cx - 14, cy + 4, 28, 6);
+  ctx.fillStyle = '#5a4228';
+  ctx.fillRect(cx - 12, cy + 4, 24, 1);
+  ctx.fillRect(cx - 12, cy + 9, 24, 1);
+  // Fire base (dynamic glow painted on top by scene)
+  ctx.fillStyle = '#e68a4a';
+  ctx.fillRect(cx - 12, cy - 6, 24, 12);
+  ctx.fillStyle = '#f0c266';
+  ctx.fillRect(cx - 8, cy - 4, 16, 6);
+  // Mantel accent — brass ring
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(cx - 28, cy - 24, 56, 1);
+  ctx.fillRect(cx - 28, cy + 23, 56, 1);
+}
+
+function drawFoodStoresTopDown(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  // Three barrels in a row, top-down (circle tops)
+  for (let i = 0; i < 3; i++) {
+    const bx = cx - 24 + i * 16;
+    ctx.fillStyle = '#8a5a3a';
+    ctx.fillRect(bx, cy - 10, 12, 20);
+    ctx.fillStyle = '#5a3a20';
+    ctx.fillRect(bx, cy - 10, 12, 2);
+    ctx.fillRect(bx, cy + 8, 12, 2);
+    ctx.fillRect(bx, cy - 1, 12, 1);
+    ctx.fillStyle = '#a87a4a';
+    ctx.fillRect(bx + 1, cy - 7, 2, 14);
+    // A circular lid dot for top-down feel
+    ctx.fillStyle = '#5a3a20';
+    ctx.fillRect(bx + 5, cy - 9, 2, 1);
+  }
+  // Sacks beside barrels
+  ctx.fillStyle = '#c8a266';
+  ctx.fillRect(cx + 16, cy - 4, 10, 10);
+  ctx.fillStyle = '#8a6a3a';
+  ctx.fillRect(cx + 16, cy - 4, 10, 2);
+  ctx.fillRect(cx + 16, cy + 4, 10, 2);
+}
+
+function drawRestBenchTopDown(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  // Long wooden bench, top-down
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(cx - 30, cy - 6, 60, 12);
+  ctx.fillStyle = '#8a6a45';
+  ctx.fillRect(cx - 30, cy - 6, 60, 2);
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(cx - 30, cy + 4, 60, 2);
+  // Legs (dark)
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(cx - 28, cy + 6, 4, 4);
+  ctx.fillRect(cx + 24, cy + 6, 4, 4);
+  // Folded blanket at one end
+  ctx.fillStyle = '#8aa77a';
+  ctx.fillRect(cx - 28, cy - 4, 14, 8);
+  ctx.fillStyle = '#6a8a5a';
+  ctx.fillRect(cx - 28, cy - 4, 14, 2);
+}
+
+// Re-export weatherGlyph so other modules picking up our barrel still see it.
+export { weatherGlyph };

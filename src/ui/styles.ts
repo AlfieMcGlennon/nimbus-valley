@@ -1566,6 +1566,199 @@ html, body {
   color: var(--nv-ink-dim);
 }
 
+/* =====================================================================
+   Indoor Hub — station info panels + tier-unlock celebration.
+   ===================================================================== */
+
+.nv-hub-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 7, 13, 0.72);
+  backdrop-filter: blur(3px);
+  animation: nv-hub-fade 180ms ease-out;
+}
+@keyframes nv-hub-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.nv-hub-panel {
+  position: relative;
+  width: min(460px, calc(100% - 40px));
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+  padding: 22px 28px 20px;
+  background: var(--nv-bg-panel);
+  border: 1px solid var(--nv-hair-warm);
+  border-radius: 2px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
+.nv-hub-panel::before,
+.nv-hub-panel::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--nv-brass);
+}
+.nv-hub-panel::before {
+  top: -1px; left: -1px;
+  border-right: none; border-bottom: none;
+}
+.nv-hub-panel::after {
+  bottom: -1px; right: -1px;
+  border-left: none; border-top: none;
+}
+.nv-hub-close {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  background: none;
+  border: none;
+  color: var(--nv-ink-dim);
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+  padding: 2px 8px;
+}
+.nv-hub-close:hover { color: var(--nv-ink); }
+
+.nv-hub-eyebrow {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--nv-brass);
+  margin-bottom: 6px;
+}
+.nv-hub-title {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 24px;
+  margin: 0 0 10px;
+  color: var(--nv-ink);
+  letter-spacing: 0.01em;
+}
+.nv-hub-lede {
+  font-family: var(--nv-font-display);
+  font-size: 14px;
+  color: var(--nv-ink-soft);
+  line-height: 1.55;
+  margin-bottom: 10px;
+}
+.nv-hub-next {
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  color: var(--nv-ink-dim);
+  border-left: 2px solid var(--nv-hair-warm);
+  padding: 4px 10px;
+  margin: 10px 0 14px;
+}
+.nv-hub-muted {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--nv-ink-dim);
+}
+.nv-hub-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nv-hub-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 40px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.nv-hub-row-label {
+  font-family: var(--nv-font-body);
+  color: var(--nv-ink-soft);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+.nv-hub-row-bar {
+  height: 5px;
+  background: rgba(232, 221, 199, 0.08);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.nv-hub-row-bar-fill {
+  height: 100%;
+  background: var(--nv-brass);
+  transition: width 240ms ease;
+}
+.nv-hub-row-value {
+  text-align: right;
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  color: var(--nv-ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.nv-hub-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  color: var(--nv-ink-soft);
+  line-height: 1.7;
+}
+.nv-hub-list li { border-bottom: 1px dashed var(--nv-hair); padding: 2px 0; }
+.nv-hub-list li:last-child { border-bottom: none; }
+.nv-hub-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--nv-hair);
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-brass);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Tier-unlock celebration — larger, brass-trimmed, glow. */
+.nv-hub-celebration .nv-hub-celebrate-panel {
+  width: min(540px, calc(100% - 40px));
+  padding: 32px 40px 28px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at top, rgba(240, 194, 102, 0.18) 0%, transparent 70%),
+    var(--nv-bg-panel);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 48px rgba(240, 194, 102, 0.15);
+}
+.nv-hub-celebrate-title {
+  font-size: 38px;
+  text-align: center;
+  margin: 8px 0 14px;
+  animation: nv-hub-title-in 700ms ease-out;
+}
+@keyframes nv-hub-title-in {
+  from { transform: translateY(8px); opacity: 0; }
+  to   { transform: translateY(0); opacity: 1; }
+}
+.nv-hub-resume {
+  display: inline-block;
+  margin-top: 20px;
+  background: var(--nv-brass);
+  color: var(--nv-bg-deep);
+  border: 1px solid var(--nv-brass-bright);
+  padding: 10px 28px;
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: background 160ms ease;
+}
+.nv-hub-resume:hover { background: var(--nv-brass-bright); }
+
 .nv-apprentice-badge {
   margin-top: 4px;
   padding: 3px 8px;
