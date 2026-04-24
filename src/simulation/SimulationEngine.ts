@@ -512,6 +512,16 @@ export class SimulationEngine {
       } else {
         action = agent.brain.decideAction(available);
       }
+      // Emergency survival override — hardcoded for ALL brain types. If the
+      // agent is on the brink of dying from something trivially preventable,
+      // force a survival action regardless of what the brain chose. These
+      // are rare in practice; when they do fire we tag activityNote so the
+      // inspector can surface it.
+      const emergency = emergencyOverride(agent, available, obs);
+      if (emergency) {
+        action = emergency.action;
+        agent.activityNote = emergency.note;
+      }
       agent.applyAction(action, t, this.world.width, this.world.height);
       this.applyActionSideEffects(agent, action, t, season);
       // Passive tick — weather and activity drain. Uses the *tile weather at
@@ -524,10 +534,14 @@ export class SimulationEngine {
       // to their community whenever a research building exists somewhere in
       // the valley. Year-round, at a reduced rate compared to agents
       // actually at the research building. Winter bumps the rate because
-      // more agents are indoors and have time to think. Removing the
-      // winter-only gate fixes a playtest bug where research stalled during
-      // summer unless agents happened to walk to the research tile.
-      if (inShelter && this.buildings.byKind('research').length > 0) {
+      // more agents are indoors and have time to think.
+      //
+      // Preserve any emergency-override note set upstream — those are the
+      // player's cue that something rare just happened.
+      const emergencyTag = agent.activityNote && agent.activityNote.startsWith('emergency');
+      if (emergencyTag) {
+        // keep as-is
+      } else if (inShelter && this.buildings.byKind('research').length > 0) {
         const community = this.communities.get(agent.communityId);
         if (community && community.research.currentTier < 6) {
           const indoorRate = season === 'winter' ? 0.3 : 0.15;
@@ -1432,5 +1446,41 @@ export class SimulationEngine {
     this.nextAgentId =
       snapshot.agents.reduce((m, a) => (a.id > m ? a.id : m), 0) + 1;
   }
+}
+
+/**
+ * Survival-instinct override. Rare — fires only on the brink of a
+ * trivially-preventable death. Every brain type is subject to it, including
+ * learning brains mid-warmup — no village should lose an agent to an empty
+ * stomach when food is in hand and a shelter tile is one step away.
+ *
+ * Returns null when no override is needed. Otherwise returns the action the
+ * engine should apply and a short note for the inspector.
+ */
+function emergencyOverride(
+  agent: Agent,
+  available: readonly Action[],
+  _obs: Observation,
+): { action: Action; note: string } | null {
+  // Dying of starvation — food in the inventory, just not being eaten.
+  if (agent.needs.food < 0.15 && agent.inventory.food > 0 && available.some((a) => a.kind === 'eat')) {
+    return { action: { kind: 'eat' }, note: 'emergency: eating reserves' };
+  }
+  // Dying of thirst — water in inventory, not being drunk.
+  if (agent.needs.water < 0.15 && agent.inventory.water > 0 && available.some((a) => a.kind === 'drink')) {
+    return { action: { kind: 'drink' }, note: 'emergency: drinking reserves' };
+  }
+  // Dying of health / exposure — shelter available on this tile or as a
+  // seek action. Health < 0.2 triggers the rush home.
+  if (agent.needs.health < 0.2 && !_obs.inShelter) {
+    if (available.some((a) => a.kind === 'seek_shelter')) {
+      return { action: { kind: 'seek_shelter' }, note: 'emergency: seeking shelter' };
+    }
+  }
+  // Exposure specifically — warmth on the edge and shelter is reachable.
+  if (agent.needs.warmth < 0.12 && !_obs.inShelter && available.some((a) => a.kind === 'seek_shelter')) {
+    return { action: { kind: 'seek_shelter' }, note: 'emergency: freezing' };
+  }
+  return null;
 }
 
