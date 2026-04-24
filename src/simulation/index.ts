@@ -11,4 +11,7 @@ export * from './ProceduralWeatherProvider';
 export * from './PredictionTracker';
 export * from './Memory';
 export * from './Agent';
+export * from './Community';
+export * from './Buildings';
+export * from './Crops';
 export * from './SimulationEngine';
