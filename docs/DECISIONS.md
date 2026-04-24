@@ -31,3 +31,59 @@
 **Reasoning:** Claude Code's context window resets between sessions. Without persistent documentation, each session starts blind to prior architectural decisions and progress. Living docs that are updated after every session provide continuity. CLAUDE.md enforces the update discipline.
 **Affects:** Every session's workflow. Adds overhead but prevents costly re-exploration of solved problems.
 **Spec ref:** N/A (operational decision)
+
+### 2026-04-24 — Procedural weather for v1, ERA5 deferred to v2C
+**Decision:** Ship v1 with procedural weather only. ERA5 integration becomes a drop-in alternate `WeatherProvider` implementation in v2C.
+**Alternatives:** (A) Ship ERA5 from day one — guaranteed realistic structure. (B) Hybrid with procedural default and ERA5 as unlockable mode.
+**Reasoning:** The `WeatherProvider` interface lets us swap sources without touching consumers, so there is no architectural cost to deferring ERA5. Procedural lets us playtest v1 mechanics without a data pipeline, and the spec's Open Question 1 explicitly leaves this choice open.
+**Affects:** src/simulation/WeatherProvider.ts contract is stable; Era5WeatherProvider slots in as a new implementation in v2C.
+**Spec ref:** Section 2.3 (Data Source), Section 6 (Open Questions #1)
+
+### 2026-04-24 — Weather split into three files instead of one `Weather.ts`
+**Decision:** Split into `WeatherTypes.ts` (shared data shapes), `WeatherProvider.ts` (interface + helpers), `ProceduralWeatherProvider.ts` (implementation). Spec 3.3 listed a single file.
+**Alternatives:** Keep one file; split only into interface and implementation.
+**Reasoning:** Shared types are needed by EventBus (ExtremeEventKind) and later by brains. Putting them in their own file avoids a cycle and keeps the interface file import-light. Future providers (ERA5, custom) add their own files next to ProceduralWeatherProvider rather than inflating a monolith.
+**Affects:** File layout; all `import from '@/simulation'` calls are unchanged because the barrel re-exports everything.
+**Spec ref:** Section 3.3 (file structure)
+
+### 2026-04-24 — AR(1) with z500 coupling for procedural weather
+**Decision:** Regional climate is a vector of AR(1) processes (z500 anomaly, temperature anomaly, humidity, pressure anomaly), with seasonal means varying by season. z500 drives temperature push and pressure inversely. Per-tile fields are regional + advecting fBm anomaly.
+**Alternatives:** Pure Markov chain on weather regimes; random weather draws per day; copying from a small real weather record.
+**Reasoning:** AR(1) is the simplest process that matches key observables — day-to-day autocorrelation, seasonal means, and slow regime drift. Coupling temperature to z500 gives agents a genuine predictive signal at Tier 5 without faking it. Advecting the per-tile anomaly via integrated regional wind satisfies the "weather moves across the grid" test criterion visually.
+**Affects:** ProceduralWeatherProvider thresholds, test calibration targets. Tuning the AR persistences and innovation stddevs is a knob for playtesting.
+**Spec ref:** Section 2.3, Section 5.6 ("Weather — Original, no direct source")
+
+### 2026-04-24 — Emergent extreme events, not scripted
+**Decision:** Storms, heatwaves, frost, and drought are detected from the regional weather state against thresholds scaled by `config.weather.extremeEventRateScale`. No dice-roll "spawn a storm this tick" logic.
+**Alternatives:** Scripted events (roll each day for each kind); mixed (threshold + occasional forced spawn).
+**Reasoning:** Events that emerge from the same physics the agent senses are the things the agent can learn to predict. Adding scripted spawns would break the learning-from-signal promise. Rate scaling keeps the rarity playable even with a faithful AR(1) process.
+**Affects:** 1A weather calibration and 1C reward design (prediction accuracy comes from reading the same signals humans would).
+**Spec ref:** Section 2.3, Section 5.3 (OpenAI hide-and-seek reward philosophy)
+
+### 2026-04-24 — Terrain v1 uses elevation + moisture only; rivers deferred
+**Decision:** Phase 1A classifies tiles from two fBm fields (elevation and moisture) with fixed thresholds. No river-carving algorithm.
+**Alternatives:** Implement descent-based river carves from high-moisture peaks to sea.
+**Reasoning:** The lake-like water bodies that emerge naturally at sub-sea-level elevations are enough to demonstrate weather moving over water. Rivers add code and failure modes (stuck descent, island/endorheic edge cases) for limited 1A value. Can land in 1B without any architectural change because terrain is regenerated, not migrated.
+**Affects:** Visual map variety; agent foraging in 1B will still have water access via lakes.
+**Spec ref:** Section 2.1
+
+### 2026-04-24 — DOM-based UI overlay, not Phaser UI
+**Decision:** SpeedControls and WeatherPanel are plain DOM elements layered over the Phaser canvas via `position: absolute`.
+**Alternatives:** Phaser-based UI with DOM text; full UI framework (React, Preact, Svelte).
+**Reasoning:** DOM gives us accessibility (native focus, copy/paste, keyboard shortcuts handled by the browser), free font/colour theming via CSS, and zero asset pipeline. Phaser UI is strongest for in-world elements (HUD bars on agents), not system panels. A framework is premature — UI is light in 1A.
+**Affects:** src/ui/* lives in DOM; Phaser scenes only touch the canvas and the HUD text.
+**Spec ref:** Section 2.6/2.7 (player and display modes)
+
+### 2026-04-24 — 12 ticks per in-game day as default
+**Decision:** `DEFAULT_GAME_CONFIG.time.ticksPerDay = 12`; `daysPerSeason = 30`.
+**Alternatives:** 10, 20, 24 ticks per day.
+**Reasoning:** Middle of the spec's suggested 10–20 range. 12 divides cleanly by 2/3/4/6 — convenient for sub-daily cycles (dawn/midday/dusk/night in future phases) without fractional arithmetic. 30 days per season gives a 120-day year, a round figure for weekly review.
+**Affects:** Weather extreme-event streak thresholds (heatwave = 3 days, drought = 10 days) are scaled by `ticksPerDay` at runtime so this number can be changed without retuning them.
+**Spec ref:** Section 2.10, Section 6 (Open Questions #4)
+
+### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
+**Decision:** Enable both stricter-than-default flags in tsconfig.
+**Alternatives:** Plain `"strict": true` only.
+**Reasoning:** `noUncheckedIndexedAccess` forces `arr[i]` to be `T | undefined`, catching real bugs in grid accesses. `exactOptionalPropertyTypes` prevents the implicit-undefined footgun in optional properties. The per-access `!` we add becomes a visible marker for "this lookup is in-bounds by construction" — useful docs for future readers.
+**Affects:** Every grid access in `Grid<T>` / `FloatGrid` uses `![]` after bounds reasoning. Minor cost, significant safety.
+**Spec ref:** CLAUDE.md Section 4 (code quality)
