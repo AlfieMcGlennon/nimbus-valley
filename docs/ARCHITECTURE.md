@@ -170,6 +170,7 @@ No circular dependencies. The simulation module tree does not import from `scene
 
 | Spec Section | Deviation | Reason | Decision Ref |
 |-------------|-----------|--------|-------------|
+| 2.1 specifies 64×64 grid | Configurable — small (64), medium (128, default), large (256). World accepts non-square dims. | Multi-settlement scenarios need more room; preset is still available for tests and quick iteration. | DECISIONS 2026-04-24 — Grid size configurable |
 | File layout (3.3) shows `Weather.ts` as a single file | Split into `WeatherTypes.ts` + `WeatherProvider.ts` + `ProceduralWeatherProvider.ts` | Keeps the swap-in seam explicit and provider-specific state private to its class. | DECISIONS 2026-04-24 — Weather module split |
 | Spec mentions "river carves" in terrain generation | Deferred — Phase 1A uses sea-level + elevation to form water bodies | Lake-like water bodies from elevation already demonstrate "weather moves over water". Carves can land in 1B with no architectural change. | DECISIONS 2026-04-24 — Terrain v1 scope |
 | UI could live as Phaser scenes | DOM-based overlay instead | Accessibility (keyboard focus, copy/paste, native form controls), simpler dev loop, and zero asset pipeline for 1A. | DECISIONS 2026-04-24 — DOM UI |

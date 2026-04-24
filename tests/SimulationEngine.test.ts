@@ -90,7 +90,11 @@ describe('SimulationEngine', () => {
   });
 
   it('max speed is capped per advance() to keep UI responsive', () => {
-    const engine = new SimulationEngine(DEFAULT_GAME_CONFIG);
+    // Use the small preset — this test asserts the cap, not throughput.
+    const config = configWith({
+      world: { ...DEFAULT_GAME_CONFIG.world, width: 64, height: 64 },
+    });
+    const engine = new SimulationEngine(config);
     engine.setSpeed('max');
     const run = engine.advance(1);
     expect(run).toBe(1000);
@@ -129,6 +133,19 @@ describe('SimulationEngine', () => {
     });
     const c = new SimulationEngine(otherConfig);
     expect(() => c.loadFullState(snap)).toThrow();
+  });
+
+  it('runs at the large (256x256) preset without hanging', () => {
+    const config = configWith({
+      world: { ...DEFAULT_GAME_CONFIG.world, width: 256, height: 256 },
+    });
+    const engine = new SimulationEngine(config);
+    const start = Date.now();
+    engine.stepTicks(20);
+    const elapsed = Date.now() - start;
+    expect(engine.tick).toBe(20);
+    // Sanity ceiling — if this ever blows out we know we need to optimise.
+    expect(elapsed).toBeLessThan(15_000);
   });
 
   it('rejects unimplemented weather modes', () => {

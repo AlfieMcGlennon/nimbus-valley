@@ -1,4 +1,5 @@
 import type { GameConfig } from './GameConfig';
+import { WORLD_SIZE_PRESETS } from './GameConfig';
 
 /**
  * Default configuration used when the player starts a new game without customising.
@@ -6,10 +7,14 @@ import type { GameConfig } from './GameConfig';
  *
  * The seed is fixed (not random) so the first run of a fresh clone is reproducible;
  * the menu UI will randomise it on New Game in a later phase.
+ *
+ * Grid defaults to medium (128x128). The small preset (64x64) is retained for
+ * quick iteration and tests; large (256x256) stress-tests viewport culling.
  */
 const defaults: GameConfig = {
   world: {
-    size: 64,
+    width: WORLD_SIZE_PRESETS.medium.width,
+    height: WORLD_SIZE_PRESETS.medium.height,
     seed: 0x5eed_1a_1a,
   },
   time: {
@@ -42,7 +47,9 @@ const defaults: GameConfig = {
     display: 'detailed',
   },
   render: {
-    tilePixelSize: 12,
+    // 8 px per tile keeps the default medium world (128 tiles = 1024 px) on
+    // most viewports without panning. Players can zoom in via the camera.
+    tilePixelSize: 8,
     showWeatherOverlay: true,
   },
 };

@@ -44,8 +44,25 @@ describe('World terrain generation', () => {
     expect(sum).toBe(total);
   });
 
-  it('rejects non-square dimensions', () => {
-    expect(() => new World({ width: 32, height: 64, seed: 1 })).toThrow();
+  it('accepts non-square dimensions', () => {
+    const w = new World({ width: 32, height: 64, seed: 1 });
+    expect(w.width).toBe(32);
+    expect(w.height).toBe(64);
+    expect(w.terrainHistogram().grassland + w.terrainHistogram().forest).toBeGreaterThan(0);
+  });
+
+  it('rejects non-positive dimensions', () => {
+    expect(() => new World({ width: 0, height: 64, seed: 1 })).toThrow();
+    expect(() => new World({ width: 64, height: -1, seed: 1 })).toThrow();
+  });
+
+  it('generates all three preset sizes without error', () => {
+    const small = new World({ width: 64, height: 64, seed: 42 });
+    const medium = new World({ width: 128, height: 128, seed: 42 });
+    const large = new World({ width: 256, height: 256, seed: 42 });
+    expect(small.terrainHistogram().grassland).toBeGreaterThan(0);
+    expect(medium.terrainHistogram().grassland).toBeGreaterThan(0);
+    expect(large.terrainHistogram().grassland).toBeGreaterThan(0);
   });
 
   it('elevation and moisture views are in [0,1]', () => {

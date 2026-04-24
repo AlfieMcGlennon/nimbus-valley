@@ -93,8 +93,8 @@ export class SimulationEngine {
     this.events = new EventBus();
 
     this.world = new World({
-      width: config.world.size,
-      height: config.world.size,
+      width: config.world.width,
+      height: config.world.height,
       seed: config.world.seed,
     });
 
@@ -105,8 +105,8 @@ export class SimulationEngine {
       );
     }
     this.weather = new ProceduralWeatherProvider({
-      width: config.world.size,
-      height: config.world.size,
+      width: config.world.width,
+      height: config.world.height,
       seed: config.world.seed,
       extremeEventRateScale: config.weather.extremeEventRateScale,
       ticksPerDay: config.time.ticksPerDay,

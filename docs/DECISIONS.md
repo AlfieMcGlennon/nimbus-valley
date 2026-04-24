@@ -81,6 +81,20 @@
 **Affects:** Weather extreme-event streak thresholds (heatwave = 3 days, drought = 10 days) are scaled by `ticksPerDay` at runtime so this number can be changed without retuning them.
 **Spec ref:** Section 2.10, Section 6 (Open Questions #4)
 
+### 2026-04-24 — Grid size is configurable; medium (128×128) is the new default
+**Decision:** `GameConfig.world.size` replaced by `world.width` and `world.height`. `WORLD_SIZE_PRESETS` exports small (64×64), medium (128×128), large (256×256). Default moves from 64 to 128. `World` accepts non-square dims.
+**Alternatives:** Keep 64×64 as per original spec; support only square presets.
+**Reasoning:** 64×64 is cramped for multi-settlement scenarios (spec Section 2.1) and limits scenario editor scope (v2D). 128×128 still fits a 1024-px-wide render at 8 px/tile on most viewports. 256×256 proves the renderer can scale. Non-square dims are a cheap degree of freedom future scenario authors may want for landscape-shaped maps.
+**Affects:** Spec deviation — original mandated 64×64. Terrain generator feature scale (1/16) is absolute, so larger worlds have more variety, not bigger features. `render.tilePixelSize` default moved from 12 to 8 so the medium preset fits the viewport.
+**Spec ref:** Section 2.1 (World). Deviation logged in ARCHITECTURE.md.
+
+### 2026-04-24 — Terrain baked once to RenderTexture; overlay draws viewport-culled batched passes
+**Decision:** The renderer paints terrain into a single Graphics, snapshots it as a texture via `generateTexture`, and displays it as one `Image`. The per-frame weather overlay reads `camera.worldView`, iterates only visible tiles, and splits the work into four passes (warm tint, cool tint, cloud shadow, rain dots) — each pass uses one `fillStyle` so every pass batches to a single draw call. Wind arrow stride scales with world size. Camera supports drag-pan and wheel-zoom.
+**Alternatives:** (A) Redraw every tile every frame (does not scale past ~64k tiles). (B) One `Rectangle` GameObject per tile (65k objects is too many). (C) Canvas-backed texture uploaded per frame (more complex, only wins at 256×256+).
+**Reasoning:** `Graphics.fillStyle` changes break Phaser's internal batching, so the cheapest win is to group tiles by style. RenderTexture for immutable terrain is free: we pay the 65k-rect cost once at scene start rather than every frame. Viewport culling is the other must-have for 256×256 since it keeps per-frame work proportional to screen pixels, not world size.
+**Affects:** A few visual regressions accepted: the warm/cool tints are now binary-threshold rather than smoothly modulated by distance from a baseline, and cloud shadows are threshold-based too. Can be smoothed later with a shader or a per-tile texture. Camera pan/zoom is essential UX at 128×128+.
+**Spec ref:** Section 2.10 (speed controls context; "max speed skips rendering" is still honored via the engine's early-out).
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.

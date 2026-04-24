@@ -76,8 +76,8 @@ export class World {
   private readonly moisture: FloatGrid;
 
   constructor(init: WorldInit) {
-    if (init.width !== init.height) {
-      throw new Error(`World must be square (got ${init.width}x${init.height})`);
+    if (init.width <= 0 || init.height <= 0) {
+      throw new Error(`World dimensions must be positive (got ${init.width}x${init.height})`);
     }
     this.width = init.width;
     this.height = init.height;

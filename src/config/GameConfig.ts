@@ -25,9 +25,23 @@ export type BrainType =
 /** Fixed simulation speeds. 'max' runs the simulation uncapped and skips rendering. */
 export type SimulationSpeed = 'paused' | '1x' | '5x' | '20x' | 'max';
 
+/** Named world-size presets exposed to the menu UI. */
+export type WorldSizePreset = 'small' | 'medium' | 'large';
+
+/** Pixel dimensions for each preset. Keep these square so the fixed-size
+ *  terrain generator parameters keep working, but the underlying WorldConfig
+ *  allows non-square worlds for future scenarios. */
+export const WORLD_SIZE_PRESETS: Readonly<Record<WorldSizePreset, { width: number; height: number }>> = Object.freeze({
+  small: { width: 64, height: 64 },
+  medium: { width: 128, height: 128 },
+  large: { width: 256, height: 256 },
+});
+
 export interface WorldConfig {
-  /** Edge length of the square tile grid. Spec mandates 64. */
-  size: number;
+  /** Width of the tile grid in tiles. */
+  width: number;
+  /** Height of the tile grid in tiles. */
+  height: number;
   /** Deterministic seed for terrain and weather generation. */
   seed: number;
 }
