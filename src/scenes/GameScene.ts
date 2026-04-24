@@ -22,7 +22,7 @@ import {
   ARCHETYPES,
   type ArchetypeId,
 } from '@/data';
-import type { SimulationEngine, Agent } from '@/simulation';
+import type { SimulationEngine, Agent, Building, Season } from '@/simulation';
 import type { SelectionStore } from '@/ui';
 
 import {
@@ -32,8 +32,8 @@ import {
   SELECTION_RING_COLOUR,
   TEMP_TINT_COOL,
   TEMP_TINT_WARM,
-  TERRAIN_COLOURS,
 } from './palette';
+import { bakeTerrainCanvas, buildingSprite } from './pixelArt';
 
 const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 3;
@@ -48,8 +48,14 @@ export class GameScene extends Phaser.Scene {
 
   private weatherGraphics!: Phaser.GameObjects.Graphics;
   private windGraphics!: Phaser.GameObjects.Graphics;
-  private buildingGraphics!: Phaser.GameObjects.Graphics;
+  private buildingLayer!: Phaser.GameObjects.Container;
   private agentGraphics!: Phaser.GameObjects.Graphics;
+
+  /** Keyed by building.id — lets us create and destroy sprites with the event
+   *  stream instead of rebuilding every frame. */
+  private readonly buildingSprites: Map<number, Phaser.GameObjects.Image> = new Map();
+  private terrainImage: Phaser.GameObjects.Image | null = null;
+  private currentBakedSeason: Season | null = null;
 
   private frameCount = 0;
   private isDragging = false;
@@ -88,14 +94,30 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setZoom(this.zoomToFitInitial(gridWidthPx, gridHeightPx));
     this.cameras.main.centerOn(gridWidthPx / 2, gridHeightPx / 2);
 
-    this.bakeTerrain(gridWidthPx, gridHeightPx);
+    this.bakeTerrain();
     this.weatherGraphics = this.add.graphics();
     this.windGraphics = this.add.graphics();
-    this.buildingGraphics = this.add.graphics();
+    this.buildingLayer = this.add.container();
     this.agentGraphics = this.add.graphics();
 
-    this.installCameraControls();
+    // Mount existing buildings.
+    for (const b of this.engine.buildings.allBuildings()) this.addBuildingSprite(b);
 
+    // Rebuild when buildings are added / removed / season changes.
+    this.engine.events.on('building_placed', (ev) => {
+      const b = this.engine.buildings.allBuildings().find((x) => x.id === ev.buildingId);
+      if (b) this.addBuildingSprite(b);
+    });
+    this.engine.events.on('building_demolished', (ev) => {
+      const sprite = this.buildingSprites.get(ev.buildingId);
+      if (sprite) {
+        sprite.destroy();
+        this.buildingSprites.delete(ev.buildingId);
+      }
+    });
+    this.engine.events.on('season_change', (ev) => this.rebakeForSeason(ev.to));
+
+    this.installCameraControls();
   }
 
   update(_time: number, deltaMs: number): void {
@@ -103,7 +125,6 @@ export class GameScene extends Phaser.Scene {
     this.followUpdate();
     this.drawWeatherOverlay();
     this.drawWindOverlay();
-    this.drawBuildings();
     this.drawAgents();
     this.frameCount++;
   }
@@ -129,25 +150,72 @@ export class GameScene extends Phaser.Scene {
   // --------------------------------------------------------------------
   // Rendering
 
-  private bakeTerrain(gridWidthPx: number, gridHeightPx: number): void {
+  /**
+   * Bake the terrain to a procedurally-generated pixel-art canvas. Called
+   * once at scene start and again whenever the season changes.
+   */
+  private bakeTerrain(): void {
     const world = this.engine.world;
     const px = this.tilePx;
+    const season = this.engine.season;
+    this.currentBakedSeason = season;
 
-    const baker = this.make.graphics({ x: 0, y: 0 }, false);
-    for (let y = 0; y < world.height; y++) {
-      for (let x = 0; x < world.width; x++) {
-        const kind = world.terrainAt(x, y);
-        baker.fillStyle(TERRAIN_COLOURS[kind], 1);
-        baker.fillRect(x * px, y * px, px, px);
-      }
-    }
+    const canvas = bakeTerrainCanvas(
+      {
+        width: world.width,
+        height: world.height,
+        seed: world.seed,
+        terrainAt: (x, y) => world.terrainAt(x, y),
+      },
+      season,
+      px,
+    );
 
-    const textureKey = `terrain-${world.seed}-${world.width}x${world.height}`;
+    const textureKey = `terrain-${world.seed}-${season}`;
     if (this.textures.exists(textureKey)) this.textures.remove(textureKey);
-    baker.generateTexture(textureKey, gridWidthPx, gridHeightPx);
-    baker.destroy();
+    this.textures.addCanvas(textureKey, canvas);
+    if (this.terrainImage) this.terrainImage.destroy();
+    this.terrainImage = this.add.image(0, 0, textureKey).setOrigin(0, 0).setDepth(-1);
+  }
 
-    this.add.image(0, 0, textureKey).setOrigin(0, 0);
+  private rebakeForSeason(season: Season): void {
+    if (season === this.currentBakedSeason) return;
+    this.bakeTerrain();
+    // Buildings also swap for the season (snow on roofs, field colour).
+    for (const [id, sprite] of this.buildingSprites) {
+      const b = this.engine.buildings.allBuildings().find((x) => x.id === id);
+      if (!b) continue;
+      const key = this.buildingTextureKey(b.kind, season);
+      this.ensureBuildingTexture(b.kind, season);
+      sprite.setTexture(key);
+    }
+  }
+
+  private buildingTextureKey(kind: Building['kind'], season: Season): string {
+    return `bldg-${kind}-${season}-${this.tilePx}`;
+  }
+
+  private ensureBuildingTexture(kind: Building['kind'], season: Season): void {
+    const key = this.buildingTextureKey(kind, season);
+    if (this.textures.exists(key)) return;
+    const canvas = buildingSprite(kind, season, this.tilePx);
+    this.textures.addCanvas(key, canvas);
+  }
+
+  private addBuildingSprite(b: Building): void {
+    const season = this.engine.season;
+    this.ensureBuildingTexture(b.kind, season);
+    const key = this.buildingTextureKey(b.kind, season);
+    const px = this.tilePx;
+    // Building sprites are 2×tile wide; centre them on the tile.
+    const sprite = this.add.image(
+      b.x * px + px / 2,
+      b.y * px + px / 2,
+      key,
+    );
+    sprite.setOrigin(0.5, 0.6);
+    this.buildingLayer.add(sprite);
+    this.buildingSprites.set(b.id, sprite);
   }
 
   private visibleTileRange(): { x0: number; y0: number; x1: number; y1: number } {
@@ -247,167 +315,6 @@ export class GameScene extends Phaser.Scene {
         g.strokePath();
       }
     }
-  }
-
-  private drawBuildings(): void {
-    const g = this.buildingGraphics;
-    g.clear();
-    const px = this.tilePx;
-    const buildings = this.engine.buildings.allBuildings();
-    if (buildings.length === 0) return;
-    // Draw each building with an iconified silhouette that extends beyond the
-    // single-tile footprint. Logical footprint stays 1 tile — this is a pure
-    // rendering choice to make buildings read as structures rather than
-    // coloured pixels.
-    const zoom = this.cameras.main.zoom || 1;
-    const stroke = Math.max(1, 1.5 / zoom);
-    for (const b of buildings) {
-      const cx = b.x * px + px / 2;
-      const cy = b.y * px + px / 2;
-      // 1.6× tile size — smaller than before so adjacent buildings don't
-      // visually overlap while still reading as structures.
-      const size = px * 1.6;
-      switch (b.kind) {
-        case 'house':
-          this.drawHouseIcon(g, cx, cy, size, stroke);
-          break;
-        case 'farm':
-          this.drawFarmIcon(g, cx, cy, size, stroke);
-          break;
-        case 'storage':
-          this.drawStorageIcon(g, cx, cy, size, stroke);
-          break;
-        case 'well':
-          this.drawWellIcon(g, cx, cy, size, stroke);
-          break;
-        case 'research':
-          this.drawResearchIcon(g, cx, cy, size, stroke);
-          break;
-      }
-    }
-  }
-
-  private drawResearchIcon(
-    g: Phaser.GameObjects.Graphics,
-    cx: number,
-    cy: number,
-    size: number,
-    stroke: number,
-  ): void {
-    const half = size / 2;
-    // Observatory tower — dark base with a brass dome.
-    g.fillStyle(0x2a3550, 1);
-    g.fillRect(cx - half, cy - half * 0.5, size, half * 1.5);
-    g.lineStyle(stroke, 0xd4a256, 1);
-    g.strokeRect(cx - half, cy - half * 0.5, size, half * 1.5);
-    // Dome.
-    g.fillStyle(0xd4a256, 1);
-    g.beginPath();
-    g.moveTo(cx - half * 0.7, cy - half * 0.5);
-    g.lineTo(cx, cy - half);
-    g.lineTo(cx + half * 0.7, cy - half * 0.5);
-    g.closePath();
-    g.fillPath();
-    // Lens.
-    g.fillStyle(0xf0c266, 1);
-    g.fillCircle(cx, cy + half * 0.2, Math.max(2, size * 0.15));
-  }
-
-  private drawHouseIcon(
-    g: Phaser.GameObjects.Graphics,
-    cx: number,
-    cy: number,
-    size: number,
-    stroke: number,
-  ): void {
-    // Wall body.
-    const half = size / 2;
-    const wallH = size * 0.55;
-    const wallTop = cy - size * 0.05;
-    g.fillStyle(0xf1d7a9, 0.95);
-    g.fillRect(cx - half, wallTop, size, wallH);
-    g.lineStyle(stroke, 0x4b3a1f, 1);
-    g.strokeRect(cx - half, wallTop, size, wallH);
-    // Roof (triangle).
-    g.fillStyle(0xb03a2e, 0.95);
-    g.beginPath();
-    g.moveTo(cx - half - 2, wallTop);
-    g.lineTo(cx, cy - size * 0.6);
-    g.lineTo(cx + half + 2, wallTop);
-    g.closePath();
-    g.fillPath();
-    g.lineStyle(stroke, 0x4b3a1f, 1);
-    g.strokePath();
-    // Door.
-    g.fillStyle(0x4b3a1f, 1);
-    const doorW = size * 0.22;
-    const doorH = wallH * 0.6;
-    g.fillRect(cx - doorW / 2, wallTop + wallH - doorH, doorW, doorH);
-  }
-
-  private drawFarmIcon(
-    g: Phaser.GameObjects.Graphics,
-    cx: number,
-    cy: number,
-    size: number,
-    stroke: number,
-  ): void {
-    const half = size / 2;
-    g.fillStyle(0x7a5432, 0.9);
-    g.fillRect(cx - half, cy - half, size, size);
-    g.lineStyle(stroke, 0x3d2a18, 1);
-    g.strokeRect(cx - half, cy - half, size, size);
-    g.lineStyle(Math.max(1, stroke * 0.8), 0xc48b4f, 0.9);
-    for (let i = 1; i <= 3; i++) {
-      const y = cy - half + (size * i) / 4;
-      g.beginPath();
-      g.moveTo(cx - half + 2, y);
-      g.lineTo(cx + half - 2, y);
-      g.strokePath();
-    }
-  }
-
-  private drawStorageIcon(
-    g: Phaser.GameObjects.Graphics,
-    cx: number,
-    cy: number,
-    size: number,
-    stroke: number,
-  ): void {
-    const half = size / 2;
-    g.fillStyle(0xa0733c, 0.95);
-    g.fillRect(cx - half, cy - half, size, size);
-    g.lineStyle(stroke, 0x4b3a1f, 1);
-    g.strokeRect(cx - half, cy - half, size, size);
-    // Cross planks.
-    g.beginPath();
-    g.moveTo(cx - half, cy - half);
-    g.lineTo(cx + half, cy + half);
-    g.moveTo(cx + half, cy - half);
-    g.lineTo(cx - half, cy + half);
-    g.strokePath();
-  }
-
-  private drawWellIcon(
-    g: Phaser.GameObjects.Graphics,
-    cx: number,
-    cy: number,
-    size: number,
-    stroke: number,
-  ): void {
-    const r = size * 0.4;
-    g.fillStyle(0x8a8a8a, 0.95);
-    g.fillCircle(cx, cy, r);
-    g.lineStyle(stroke, 0x3a3a3a, 1);
-    g.strokeCircle(cx, cy, r);
-    g.fillStyle(0x2f5aa8, 1);
-    g.fillCircle(cx, cy, r * 0.55);
-    // Small post / roof over it to make it read as a well.
-    g.lineStyle(Math.max(1, stroke), 0x4b3a1f, 1);
-    g.beginPath();
-    g.moveTo(cx - r, cy - r - 2);
-    g.lineTo(cx + r, cy - r - 2);
-    g.strokePath();
   }
 
   private drawAgents(): void {
