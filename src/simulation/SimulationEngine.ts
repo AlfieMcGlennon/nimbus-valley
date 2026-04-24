@@ -49,8 +49,17 @@ import {
   PredictionTracker,
   type PredictionTrackerSnapshot,
 } from './PredictionTracker';
-import { RuleBasedBrain } from '@/brains';
-import type { Action, BrainInterface, Observation } from '@/brains';
+import {
+  EvolutionaryPopulation,
+  createBrain,
+  deserializeBrain,
+} from '@/brains';
+import type {
+  Action,
+  BrainInterface,
+  BrainSerialisedState,
+  Observation,
+} from '@/brains';
 import type { SimulationSpeed } from '@/config';
 import { combineSeeds, mulberry32, type Rng } from '@/utils';
 import {
@@ -106,6 +115,8 @@ export class SimulationEngine {
 
   readonly communities: Map<string, Community> = new Map();
   readonly agents: Map<number, Agent> = new Map();
+  /** One evolutionary-population manager per community that has any evolutionary brains. */
+  private readonly evolutionaryPops: Map<string, EvolutionaryPopulation> = new Map();
 
   private currentTick = 0;
   private currentSeason: Season;
@@ -311,6 +322,12 @@ export class SimulationEngine {
     // Crops progress once per tick. Day boundaries advance drought streaks.
     const isDayBoundary = t % this.config.time.ticksPerDay === 0;
     this.crops.tick(t, season, isDayBoundary, this.weather);
+
+    // Evolutionary populations run a generation step on their own cadence.
+    for (const [communityId, pop] of this.evolutionaryPops) {
+      const community = this.communities.get(communityId);
+      if (community) pop.tick(t, community);
+    }
 
     // Per-agent sequence. Staged: observe → predict → decide → apply → passive.
     // This matches Mesa's staged activation pattern — all observations happen
@@ -600,6 +617,20 @@ export class SimulationEngine {
 
     this.placeStarterBuildings(centre, community.id);
 
+    // Evolutionary population runs generation steps for this community if
+    // the default brain is evolutionary. Per-community overrides in 1D.
+    if (this.config.brains.defaultBrainType === 'evolutionary') {
+      this.evolutionaryPops.set(
+        community.id,
+        new EvolutionaryPopulation({
+          communityId: community.id,
+          rng: mulberry32(combineSeeds(this.config.world.seed, 0xe0_10_a1_09)),
+          generationTicks: () => 240,
+          onEvent: (ev) => this.events.emit(ev),
+        }),
+      );
+    }
+
     for (let i = 0; i < size; i++) {
       const archetype = ARCHETYPE_IDS[i % ARCHETYPE_IDS.length]!;
       const traits =
@@ -710,14 +741,7 @@ export class SimulationEngine {
   }
 
   private createBrain(rng: Rng): BrainInterface {
-    switch (this.config.brains.defaultBrainType) {
-      case 'rule_based':
-        return new RuleBasedBrain({ rng });
-      default:
-        throw new Error(
-          `Brain type '${this.config.brains.defaultBrainType}' is not implemented yet — arrives in Phase 1C.`,
-        );
-    }
+    return createBrain(this.config.brains.defaultBrainType, rng);
   }
 
   private findNearestPassable(cx: number, cy: number): { x: number; y: number } | null {
@@ -776,13 +800,42 @@ export class SimulationEngine {
     this.buildings.restoreFromSnapshot(snapshot.buildings);
     this.crops.restoreFromSnapshot(snapshot.crops);
     this.predictions.restoreFromSnapshot(snapshot.predictions);
-    // Agent restore is a Phase-1B hole: deserialising brain state needs the
-    // BrainFactory (Phase 1C). For now we reject agent round-trip.
-    if (snapshot.agents.length > 0) {
-      throw new Error(
-        'loadFullState with agents requires the BrainFactory — land in Phase 1C.',
-      );
+
+    // Restore communities and agents via the BrainFactory so every brain
+    // type round-trips through its serialized form.
+    this.communities.clear();
+    this.agents.clear();
+    for (const c of snapshot.communities) {
+      const community = new Community({
+        id: c.id,
+        name: c.name,
+        centre: { x: c.centre.x, y: c.centre.y },
+      });
+      community.shared = { ...c.shared };
+      this.communities.set(community.id, community);
     }
+    for (const snap of snapshot.agents) {
+      const rng = mulberry32(combineSeeds(this.world.seed, AGENT_BRAIN_SEED_SALT, snap.id));
+      const brain = deserializeBrain(snap.brain as BrainSerialisedState, rng);
+      const agent = new Agent({
+        id: snap.id,
+        communityId: snap.communityId,
+        archetype: snap.archetype,
+        traits: snap.traits,
+        brain,
+        x: snap.x,
+        y: snap.y,
+        events: this.events,
+      });
+      agent.needs = { ...snap.needs };
+      agent.inventory = { ...snap.inventory };
+      agent.memory.restoreFromSnapshot(snap.memory);
+      this.agents.set(agent.id, agent);
+      const community = this.communities.get(snap.communityId);
+      if (community) community.addAgent(agent);
+    }
+    this.nextAgentId =
+      snapshot.agents.reduce((m, a) => (a.id > m ? a.id : m), 0) + 1;
   }
 }
 

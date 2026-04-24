@@ -155,6 +155,24 @@ export interface GameOverEvent extends BaseEvent {
   year: number;
 }
 
+// ---- Phase 1C events ----
+
+export interface BrainLearnedEvent extends BaseEvent {
+  type: 'brain_learned';
+  agentId: number;
+  brainType: string;
+  /** Optional magnitude of change: loss value, Bellman delta, etc. */
+  magnitude: number;
+}
+
+export interface BrainGenerationEvent extends BaseEvent {
+  type: 'brain_generation';
+  communityId: string;
+  brainType: string;
+  generation: number;
+  bestFitness: number;
+}
+
 /** Discriminated union of every emittable event. Extend as phases land. */
 export type SimEvent =
   | TickEvent
@@ -172,7 +190,9 @@ export type SimEvent =
   | CropLostEvent
   | BuildingPlacedEvent
   | BuildingDemolishedEvent
-  | GameOverEvent;
+  | GameOverEvent
+  | BrainLearnedEvent
+  | BrainGenerationEvent;
 
 export type SimEventType = SimEvent['type'];
 

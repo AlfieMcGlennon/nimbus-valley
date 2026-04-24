@@ -4,5 +4,11 @@
 
 export * from './BrainInterface';
 export * from './RuleBasedBrain';
+export * from './QLearningBrain';
+export * from './NeuralNetBrain';
+export * from './EvolutionaryBrain';
+export * from './EvolutionaryPopulation';
+export * from './PPOBrain';
+export * from './BrainFactory';
 export * from './actionCanon';
 export * from './encoding';

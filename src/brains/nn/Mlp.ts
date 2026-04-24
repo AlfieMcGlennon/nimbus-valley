@@ -99,8 +99,7 @@ export class Mlp {
     if (target.length !== y.length) {
       throw new Error(`Mlp.trainStep: target length ${target.length} != output ${y.length}`);
     }
-
-    // dL/dy = 2 (y - t) for MSE averaged or summed — scale absorbed into lr.
+    // dL/dy = 2 (y - t) for MSE.
     const dOut = new Float32Array(y.length);
     let loss = 0;
     for (let i = 0; i < y.length; i++) {
@@ -109,10 +108,26 @@ export class Mlp {
       dOut[i] = 2 * e;
     }
     loss /= y.length;
+    this.backwardFromOutputGrad(x, dOut, lr);
+    return loss;
+  }
 
-    // Backprop through the linear output layer.
+  /**
+   * Lower-level hook: given an input x (already passed through forward) and
+   * the gradient of loss with respect to the MLP's output, apply one SGD step.
+   * Used by PPOBrain where the output gradient comes from the clipped
+   * surrogate objective rather than from an MSE target.
+   *
+   * PRECONDITION: `forward(x)` must have been called immediately before this
+   * so that the hidden activations `h1` and `h2` reflect this input. The PPO
+   * code enforces that by re-running forward() for each sample.
+   */
+  backwardFromOutputGrad(x: Float32Array, dOut: Float32Array, lr: number): void {
+    if (x.length !== this.config.input) throw new Error('backward: input size mismatch');
+    if (dOut.length !== this.config.output) throw new Error('backward: dOut size mismatch');
+
+    // Backprop through the linear output layer: dH2 = dOut · w3^T.
     const dH2 = new Float32Array(this.config.hidden2);
-    // w3: hidden2 × output
     for (let h = 0; h < this.config.hidden2; h++) {
       let s = 0;
       for (let o = 0; o < this.config.output; o++) {
@@ -120,7 +135,6 @@ export class Mlp {
       }
       dH2[h] = s;
     }
-    // Update w3, b3.
     for (let h = 0; h < this.config.hidden2; h++) {
       for (let o = 0; o < this.config.output; o++) {
         const grad = dOut[o]! * this.h2[h]!;
@@ -129,7 +143,6 @@ export class Mlp {
     }
     for (let o = 0; o < this.config.output; o++) this.b3[o]! -= lr * dOut[o]!;
 
-    // Backprop through hidden2 tanh: dL/dpre = dH2 * (1 - tanh^2(pre)) = dH2 * (1 - h2^2).
     const dPre2 = new Float32Array(this.config.hidden2);
     for (let h = 0; h < this.config.hidden2; h++) {
       dPre2[h] = dH2[h]! * (1 - this.h2[h]! * this.h2[h]!);
@@ -162,8 +175,6 @@ export class Mlp {
       }
     }
     for (let o = 0; o < this.config.hidden1; o++) this.b1[o]! -= lr * dPre1[o]!;
-
-    return loss;
   }
 
   toSnapshot(): MlpSnapshot {
