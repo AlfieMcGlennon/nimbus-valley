@@ -310,21 +310,21 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Rain dots — thinner and more transparent after playtest said the
-    // rain overlay was too aggressive. Density halved via a
-    // checkerboard skip so drizzle still feels atmospheric without
-    // flattening the terrain underneath.
-    g.fillStyle(RAIN_COLOUR, 0.38);
-    const dotSize = Math.max(1, px * 0.18);
+    // Rain dots — kept thin and atmospheric. Further reduced after
+    // playtest: alpha 0.38 → 0.26, dotSize scaled to 0.15 of tile, and a
+    // 3-in-4 skip on tiles (hash pattern) so rain is a sparse speckle
+    // rather than a curtain. Heavy rain (precip > 0.55) still paints
+    // every eligible tile so downpours read as distinct events.
+    g.fillStyle(RAIN_COLOUR, 0.26);
+    const dotSize = Math.max(1, px * 0.15);
     const dotOffset = (px - dotSize) / 2;
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        // Skip every other tile in a checkerboard pattern — that's the "50%
-        // fewer particles" from the playtest note.
-        if (((x + y) & 1) !== 0) continue;
-        if (precipView.get(x, y) > 0.25) {
-          g.fillRect(x * px + dotOffset, y * px + dotOffset, dotSize, dotSize);
-        }
+        const p = precipView.get(x, y);
+        if (p <= 0.25) continue;
+        // 3-in-4 skip at drizzle strength; full coverage above 0.55.
+        if (p < 0.55 && ((x * 7 + y * 13) & 0x3) !== 0) continue;
+        g.fillRect(x * px + dotOffset, y * px + dotOffset, dotSize, dotSize);
       }
     }
 

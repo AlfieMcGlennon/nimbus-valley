@@ -144,9 +144,10 @@ function drawGrass(ctx: CanvasRenderingContext2D, season: Season, h: number, px:
   // Shadow speckles — gives the tile texture without looking noisy
   sprinkle(ctx, h, Math.max(2, Math.floor(px * 0.4)), px, pal.shadow, 1);
   sprinkle(ctx, h, Math.max(2, Math.floor(px * 0.3)), px, pal.hi, 7);
-  // Flower tile. Playtest: spring flowers were ~12.5% of tiles, visually too
-  // busy. Dropped to 1 in 32 (~3%) so they punctuate rather than crowd.
-  if ((h & 0x1f) === 0 && season !== 'winter' && pal.flourish) {
+  // Flower tile. Playtest asked for flowers to punctuate, not carpet — now
+  // 1 in 64 tiles (~1.5%). Spring still gets a delicate bloom but the
+  // effect stops overwhelming the grass pattern.
+  if ((h & 0x3f) === 0 && season !== 'winter' && pal.flourish) {
     const hh = hashInt(h + 31);
     const fx = hh % Math.max(1, px - 1);
     const fy = Math.floor((hh / Math.max(1, px - 1)) % Math.max(1, px - 1));
@@ -199,14 +200,37 @@ function drawForest(ctx: CanvasRenderingContext2D, season: Season, h: number, px
     const hy = cy - crownR + 1 + ((hh >> (i * 3 + 2)) & 0x3);
     ctx.fillRect(hx, hy, 1, 1);
   }
-  // Winter: bare trunk — clear most of the crown
+  // Winter: bare trunk with a skeletal branch cross so trees read as
+  // trees from above, not brown blobs. Trunk extends up where the crown
+  // was; two diagonal branches + horizontal branches fan out.
   if (season === 'winter') {
+    // Clear the whole crown area back to grass.
     ctx.fillStyle = GRASS[season].base;
     ctx.fillRect(cx - crownR, cy - crownR, crownR * 2, crownR * 2 - 1);
+    // Trunk column extends up through where the crown sat.
     ctx.fillStyle = pal.trunk;
     ctx.fillRect(cx - Math.floor(trunkW / 2), cy - crownR, trunkW, trunkH + crownR);
-    // Sparse bare branches
-    sprinkle(ctx, hashInt(h + 101), 3, px, pal.mid, 0);
+    // Bare branches radiating from the top of the trunk. Symmetric cross
+    // plus a diagonal asymmetric branch for variety.
+    const branchY = cy - crownR + Math.max(1, Math.floor(crownR * 0.3));
+    const branchLen = Math.max(2, Math.floor(crownR * 0.85));
+    // Left branch
+    ctx.fillRect(cx - branchLen, branchY, branchLen, 1);
+    // Right branch — slightly lower for asymmetry
+    ctx.fillRect(cx, branchY + 1, branchLen, 1);
+    // Short diagonal up-right
+    for (let i = 0; i < Math.max(2, Math.floor(crownR * 0.5)); i++) {
+      ctx.fillRect(cx + i, branchY - i, 1, 1);
+    }
+    // Short diagonal up-left
+    for (let i = 0; i < Math.max(2, Math.floor(crownR * 0.4)); i++) {
+      ctx.fillRect(cx - i, branchY - i - 1, 1, 1);
+    }
+    // Snow-dusted branch tips — one pixel of bright white where a branch
+    // catches the light.
+    ctx.fillStyle = SNOW;
+    ctx.fillRect(cx - branchLen, branchY, 1, 1);
+    ctx.fillRect(cx + branchLen - 1, branchY + 1, 1, 1);
   }
 }
 
@@ -231,13 +255,32 @@ function drawWater(ctx: CanvasRenderingContext2D, season: Season, h: number, px:
   if ((fh & 0x3) === 0) {
     ctx.fillRect(fh % px, (fh >> 4) % px, 1, 1);
   }
-  // Winter: ice crust on the surface
+  // Winter: ice crust with a broader coverage and an edge-trim along the
+  // top / left so neighbouring water tiles form a visible frozen rim.
   if (season === 'winter' && pal.ice) {
+    // Sparse floating plates across the surface.
     ctx.fillStyle = pal.ice;
-    const ih = hashInt(h + 77);
-    if ((ih & 0x1) === 0) {
-      ctx.fillRect(ih % px, (ih >> 4) % px, 2, 1);
+    const plates = Math.max(3, Math.floor(px * 0.6));
+    for (let i = 0; i < plates; i++) {
+      const ih = hashInt(h + 77 + i * 7);
+      const ix = ih % px;
+      const iy = (ih >> 4) % px;
+      ctx.fillRect(ix, iy, 2, 1);
+      if ((ih & 0x3) === 0) ctx.fillRect(ix, iy + 1, 1, 1);
     }
+    // Top-edge rime — a 1-pixel band of brighter ice where wind has
+    // scoured the surface.
+    ctx.fillStyle = '#f0f4f8';
+    for (let x = 0; x < px; x++) {
+      if ((hashInt(h + x * 11) & 0x3) === 0) ctx.fillRect(x, 0, 1, 1);
+    }
+    // Shore crust — darker ice shadow along one edge, picked by hash.
+    ctx.fillStyle = '#a8b4c4';
+    const edge = h & 0x3;
+    if (edge === 0) ctx.fillRect(0, 0, px, 1);
+    else if (edge === 1) ctx.fillRect(px - 1, 0, 1, px);
+    else if (edge === 2) ctx.fillRect(0, px - 1, px, 1);
+    else ctx.fillRect(0, 0, 1, px);
   }
 }
 
