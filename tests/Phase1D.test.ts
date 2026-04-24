@@ -87,13 +87,13 @@ describe('Phase 1D — multi-settlement + tech tree', () => {
     );
     engine.stepTicks(1);
     const agent = [...engine.agents.values()][0]!;
-    // No tiers unlocked yet except 0.
+    // Force-unlock the branches up to barometer (Tier 3) so the assertion
+    // doesn't depend on actual research-tick accumulation.
     const community = engine.communities.get('community-0')!;
-    community.research.currentTier = 3;
+    community.research.unlocked.add('thermometer');
+    community.research.unlocked.add('precipwind');
+    community.research.unlocked.add('barometer');
     engine.stepTicks(1);
-    // Observations are built per-tick inside the engine — verify by inspecting
-    // the last observation from brain state (brain holds lastObs).
-    // We can't easily reach it, so just check tier on the community side.
     expect(community.research.currentTier).toBeGreaterThanOrEqual(3);
     expect(agent.alive).toBe(true);
   });

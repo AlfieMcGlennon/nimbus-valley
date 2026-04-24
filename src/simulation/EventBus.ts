@@ -179,6 +179,10 @@ export interface TechUnlockedEvent extends BaseEvent {
   type: 'tech_unlocked';
   communityId: string;
   tier: number;
+  /** Optional node identifier — present once the branching tech tree landed.
+   *  Consumers that need to distinguish `communication` from `circulation`
+   *  (both live at numeric tier 5) should read this. */
+  node?: string;
 }
 
 export interface ObservationSharedEvent extends BaseEvent {

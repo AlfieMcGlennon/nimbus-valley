@@ -1,15 +1,30 @@
-// TechTreePanel — visual ladder of the six research tiers in the dashboard.
+// TechTreePanel — branched tech tree visualisation.
 //
-// Shows each tier with its name, instrument, grant, a pip that fills as the
-// community unlocks it, and a progress bar on the next-to-unlock tier.
-// When multiple communities exist, the panel shows the "lead" community
-// (highest tier, tiebreak on progress); HiveMindView handles cross-community
-// comparison.
+// After sweep3/4 the tree is no longer a straight ladder. Paths split after
+// Tier 1 (precipwind || barometer, both → station) and again after station
+// (communication || circulation, both → omniscience). This panel renders the
+// actual graph so the player can see which branch their village is on, which
+// is up next, and where the joins are.
 
 import type { Community, SimulationEngine } from '@/simulation';
-import { TIER_COST_TICKS, TIER_META, type TechTier } from '@/simulation';
+import { NODE_COST_TICKS, NODE_META, type TechNode } from '@/simulation';
 
 import { ensureStyles } from './styles';
+
+/** Layout rows — roughly follow the graph top-down. */
+interface RowSpec {
+  label?: string;
+  nodes: TechNode[];
+}
+
+const LAYOUT: readonly RowSpec[] = [
+  { nodes: ['innate'] },
+  { nodes: ['thermometer'] },
+  { label: 'Branches', nodes: ['precipwind', 'barometer'] },
+  { nodes: ['station'] },
+  { label: 'Branches', nodes: ['communication', 'circulation'] },
+  { nodes: ['omniscience'] },
+];
 
 export function mountTechTreePanel(host: HTMLElement, engine: SimulationEngine): () => void {
   ensureStyles();
@@ -18,65 +33,64 @@ export function mountTechTreePanel(host: HTMLElement, engine: SimulationEngine):
   root.className = 'nv-techtree';
   host.appendChild(root);
 
-  const ladder = document.createElement('ol');
-  ladder.className = 'nv-techtree-ladder';
-  root.appendChild(ladder);
-
-  // Cache row elements so per-tick updates are cheap.
-  const rows: Array<{
+  const nodeElements = new Map<TechNode, {
     li: HTMLElement;
     pip: HTMLElement;
     bar: HTMLElement;
     barFill: HTMLElement;
     pct: HTMLElement;
-  }> = [];
-  for (let t = 0 as TechTier; t <= 6; t = (t + 1) as TechTier) {
-    const meta = TIER_META[t];
-    const li = document.createElement('li');
-    li.className = 'nv-techtree-row';
-    li.dataset.tier = String(t);
+  }>();
 
-    const pip = document.createElement('span');
-    pip.className = 'nv-techtree-pip';
-    li.appendChild(pip);
+  for (const row of LAYOUT) {
+    const rowEl = document.createElement('div');
+    rowEl.className = row.nodes.length > 1 ? 'nv-techtree-branch-row' : 'nv-techtree-linear-row';
+    for (const node of row.nodes) {
+      const li = document.createElement('div');
+      li.className = 'nv-techtree-row';
+      li.dataset['node'] = node;
 
-    const body = document.createElement('div');
-    body.className = 'nv-techtree-body';
+      const pip = document.createElement('span');
+      pip.className = 'nv-techtree-pip';
+      li.appendChild(pip);
 
-    const nameRow = document.createElement('div');
-    nameRow.className = 'nv-techtree-name-row';
-    const name = document.createElement('span');
-    name.className = 'nv-techtree-name';
-    name.textContent = meta.name;
-    const tierTag = document.createElement('span');
-    tierTag.className = 'nv-techtree-tag';
-    tierTag.textContent = `T${t}`;
-    nameRow.appendChild(tierTag);
-    nameRow.appendChild(name);
-    body.appendChild(nameRow);
+      const body = document.createElement('div');
+      body.className = 'nv-techtree-body';
 
-    const desc = document.createElement('div');
-    desc.className = 'nv-techtree-desc';
-    desc.textContent = meta.grants;
-    body.appendChild(desc);
+      const nameRow = document.createElement('div');
+      nameRow.className = 'nv-techtree-name-row';
+      const name = document.createElement('span');
+      name.className = 'nv-techtree-name';
+      name.textContent = NODE_META[node].name;
+      const tierTag = document.createElement('span');
+      tierTag.className = 'nv-techtree-tag';
+      tierTag.textContent = `T${NODE_META[node].tier}`;
+      nameRow.appendChild(tierTag);
+      nameRow.appendChild(name);
+      body.appendChild(nameRow);
 
-    // Progress bar — only rendered on the currently-accruing tier.
-    const bar = document.createElement('div');
-    bar.className = 'nv-techtree-bar';
-    bar.style.display = 'none';
-    const barFill = document.createElement('div');
-    barFill.className = 'nv-techtree-bar-fill';
-    bar.appendChild(barFill);
-    body.appendChild(bar);
+      const desc = document.createElement('div');
+      desc.className = 'nv-techtree-desc';
+      desc.textContent = NODE_META[node].grants;
+      body.appendChild(desc);
 
-    const pct = document.createElement('div');
-    pct.className = 'nv-techtree-pct';
-    pct.style.display = 'none';
-    body.appendChild(pct);
+      const bar = document.createElement('div');
+      bar.className = 'nv-techtree-bar';
+      bar.style.display = 'none';
+      const barFill = document.createElement('div');
+      barFill.className = 'nv-techtree-bar-fill';
+      bar.appendChild(barFill);
+      body.appendChild(bar);
 
-    li.appendChild(body);
-    ladder.appendChild(li);
-    rows.push({ li, pip, bar, barFill, pct });
+      const pct = document.createElement('div');
+      pct.className = 'nv-techtree-pct';
+      pct.style.display = 'none';
+      body.appendChild(pct);
+
+      li.appendChild(body);
+      rowEl.appendChild(li);
+      nodeElements.set(node, { li, pip, bar, barFill, pct });
+    }
+    root.appendChild(rowEl);
   }
 
   const leadCommunity = (): Community | null => {
@@ -84,8 +98,8 @@ export function mountTechTreePanel(host: HTMLElement, engine: SimulationEngine):
     for (const c of engine.communities.values()) {
       if (
         !best ||
-        c.research.currentTier > best.research.currentTier ||
-        (c.research.currentTier === best.research.currentTier &&
+        c.research.unlocked.size > best.research.unlocked.size ||
+        (c.research.unlocked.size === best.research.unlocked.size &&
           c.research.progressTicks > best.research.progressTicks)
       ) {
         best = c;
@@ -97,33 +111,33 @@ export function mountTechTreePanel(host: HTMLElement, engine: SimulationEngine):
   const render = (): void => {
     const c = leadCommunity();
     if (!c) return;
-    const tier = c.research.currentTier;
-    const progress = c.research.progressTicks;
+    const unlocked = c.research.unlocked;
+    const goal = c.research.currentGoal;
+    const progress = Math.floor(c.research.progressTicks);
 
-    for (let t = 0 as TechTier; t <= 6; t = (t + 1) as TechTier) {
-      const row = rows[t]!;
-      row.li.classList.toggle('unlocked', t <= tier);
-      row.li.classList.toggle('current', t === tier + 1);
-      row.li.classList.toggle('locked', t > tier + 1);
+    for (const [node, el] of nodeElements) {
+      const isUnlocked = unlocked.has(node);
+      const isCurrent = !isUnlocked && node === goal;
+      const isLocked = !isUnlocked && !isCurrent;
+      el.li.classList.toggle('unlocked', isUnlocked);
+      el.li.classList.toggle('current', isCurrent);
+      el.li.classList.toggle('locked', isLocked);
 
-      const isCurrent = t === tier + 1;
       if (isCurrent) {
-        const cost = TIER_COST_TICKS[t];
+        const cost = NODE_COST_TICKS[node];
         const ratio = Math.min(1, progress / Math.max(1, cost));
-        row.bar.style.display = '';
-        row.pct.style.display = '';
-        row.barFill.style.width = `${(ratio * 100).toFixed(1)}%`;
-        const pctText = Math.floor(ratio * 100);
-        row.pct.textContent = `${pctText}% · ${progress} / ${cost}`;
+        el.bar.style.display = '';
+        el.pct.style.display = '';
+        el.barFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+        el.pct.textContent = `${Math.floor(ratio * 100)}% · ${progress} / ${cost}`;
       } else {
-        row.bar.style.display = 'none';
-        row.pct.style.display = 'none';
+        el.bar.style.display = 'none';
+        el.pct.style.display = 'none';
       }
     }
   };
 
   render();
-  // Update once per sim-day (12 ticks). Per-frame updates aren't needed.
   let accumulator = 0;
   const unsub = engine.events.on('tick', () => {
     accumulator++;
@@ -132,7 +146,6 @@ export function mountTechTreePanel(host: HTMLElement, engine: SimulationEngine):
       render();
     }
   });
-  // Always update on tech unlocks so the UI reflects the new state instantly.
   const unsubTech = engine.events.on('tech_unlocked', render);
 
   return () => {

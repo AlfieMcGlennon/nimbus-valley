@@ -1801,7 +1801,42 @@ html, body {
    Tech Tree panel — vertical ladder of six tiers.
    ===================================================================== */
 
-.nv-techtree { }
+.nv-techtree {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+.nv-techtree-linear-row { position: relative; }
+.nv-techtree-branch-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  position: relative;
+}
+/* Connecting vertical rail down the left for linear rows. */
+.nv-techtree-linear-row::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: -6px;
+  width: 1px;
+  height: 10px;
+  background: var(--nv-hair);
+}
+/* Branch indicator — a faint Y above branch rows. */
+.nv-techtree-branch-row::before {
+  content: "";
+  position: absolute;
+  left: 25%;
+  right: 25%;
+  top: -6px;
+  height: 6px;
+  border-top: 1px solid var(--nv-hair-warm);
+  border-left: 1px solid var(--nv-hair-warm);
+  border-right: 1px solid var(--nv-hair-warm);
+  border-radius: 4px 4px 0 0;
+}
 .nv-techtree-ladder {
   list-style: none;
   margin: 0;

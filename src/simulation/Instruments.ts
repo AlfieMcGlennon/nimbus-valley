@@ -37,14 +37,33 @@ export interface InstrumentsSnapshot {
   instruments: Instrument[];
 }
 
-/** Which instrument kinds appear at each tier unlock. */
+/** Which instrument kinds appear at each tier unlock. Kept as a legacy map
+ *  for tests/consumers that index by number. The branching-aware lookup is
+ *  `INSTRUMENTS_BY_NODE` below. */
 export const INSTRUMENTS_BY_TIER: Readonly<Record<number, readonly InstrumentKind[]>> = Object.freeze({
-  1: ['thermometer', 'rain_gauge'],
-  2: ['anemometer', 'wind_vane'],
+  1: ['thermometer'],
+  2: ['rain_gauge', 'anemometer', 'wind_vane'],
   3: ['barometer', 'hygrometer'],
-  4: ['stevenson_screen', 'signal_tower'],
-  5: ['observatory', 'radar'],
+  4: ['stevenson_screen'],
+  5: ['signal_tower', 'observatory', 'radar'],
   6: [],
+});
+
+/**
+ * Instruments keyed on the branching tech tree's node identifier. The engine
+ * reads the `node` field from `tech_unlocked` events (added in sweep3/4) to
+ * pick the right set — so `communication` gets the signal tower, while
+ * `circulation` gets the observatory + radar. Both map to numeric tier 5.
+ */
+export const INSTRUMENTS_BY_NODE: Readonly<Record<string, readonly InstrumentKind[]>> = Object.freeze({
+  innate: [],
+  thermometer: ['thermometer'],
+  precipwind: ['rain_gauge', 'anemometer', 'wind_vane'],
+  barometer: ['barometer'],
+  station: ['stevenson_screen', 'hygrometer'],
+  communication: ['signal_tower'],
+  circulation: ['observatory', 'radar'],
+  omniscience: [],
 });
 
 export class InstrumentLayer {
@@ -74,22 +93,29 @@ export class InstrumentLayer {
 
   /**
    * Place every instrument for the given tier near the community's research
-   * building. Silently skips kinds that can't find a free tile — the
-   * simulation should never crash because the village has a tight layout.
+   * building. Silently skips kinds that can't find a free tile.
    */
   placeForTier(tier: number, communityId: string, tick: number): void {
-    const kinds = INSTRUMENTS_BY_TIER[tier];
-    if (!kinds || kinds.length === 0) return;
-    // Anchor: the community's research building, if any; otherwise skip.
+    this.placeKinds(INSTRUMENTS_BY_TIER[tier] ?? [], communityId, tier, tick);
+  }
+
+  /**
+   * Place every instrument for a specific tech node. The branching-aware
+   * caller in the engine uses this so `communication` and `circulation`
+   * (both tier 5) don't share the same instrument set.
+   */
+  placeForNode(node: string, tier: number, communityId: string, tick: number): void {
+    this.placeKinds(INSTRUMENTS_BY_NODE[node] ?? [], communityId, tier, tick);
+  }
+
+  private placeKinds(kinds: readonly InstrumentKind[], communityId: string, tier: number, tick: number): void {
+    if (kinds.length === 0) return;
     const research = this.buildings
       .byKind('research')
       .find((b) => b.communityId === communityId);
     if (!research) return;
-
     const claimed = new Set<string>();
-    for (const existing of this.all()) {
-      claimed.add(tileKey(existing.x, existing.y));
-    }
+    for (const existing of this.all()) claimed.add(tileKey(existing.x, existing.y));
     for (const kind of kinds) {
       const spot = this.findFreeTileNear(research.x, research.y, claimed);
       if (!spot) continue;

@@ -50,6 +50,7 @@ import {
   type PredictionTrackerSnapshot,
 } from './PredictionTracker';
 import { InstrumentLayer, type InstrumentsSnapshot } from './Instruments';
+import { NODE_TO_TIER, type TechNode } from './TechTree';
 import {
   EvolutionaryPopulation,
   createBrain,
@@ -195,9 +196,15 @@ export class SimulationEngine {
       this.events,
     );
 
-    // Place the physical instruments for each tier unlock.
+    // Place the physical instruments for each tech unlock. Prefer the
+    // node-aware placement when the event carries a node identifier (post
+    // sweep3/4 branching tree); fall back to the tier-based map otherwise.
     this.events.on('tech_unlocked', (ev) => {
-      this.instruments.placeForTier(ev.tier, ev.communityId, ev.tick);
+      if (ev.node) {
+        this.instruments.placeForNode(ev.node, ev.tier, ev.communityId, ev.tick);
+      } else {
+        this.instruments.placeForTier(ev.tier, ev.communityId, ev.tick);
+      }
     });
 
     this.speed = config.time.initialSpeed;
@@ -530,7 +537,7 @@ export class SimulationEngine {
     if (!this.gameOver && this.communities.size > 0 && this.livingAgents().length > 0) {
       let allOmniscient = true;
       for (const c of this.communities.values()) {
-        if (c.research.currentTier < 6) { allOmniscient = false; break; }
+        if (!c.research.unlocked.has('omniscience')) { allOmniscient = false; break; }
       }
       if (allOmniscient) {
         // Victory bar: mean composite skill over predictors with enough
@@ -590,7 +597,8 @@ export class SimulationEngine {
     const inShelter = this.buildings.shelterAt(agent.x, agent.y);
     const nearby = this.computeNearbyResources(agent.x, agent.y, agent);
     const community = this.communities.get(agent.communityId);
-    const tier = community?.research.currentTier ?? 0;
+    const unlockedNodes = community?.research.unlocked ?? new Set<string>();
+    const has = (node: string): boolean => unlockedNodes.has(node);
 
     // --- Qualitative Tier-0 senses — always available. ---
     const feelsLike: -1 | 0 | 0.5 | 1 =
@@ -606,35 +614,36 @@ export class SimulationEngine {
       seasonQuarter: (season === 'spring' ? 0 : season === 'summer' ? 1 : season === 'autumn' ? 2 : 3) as 0 | 1 | 2 | 3,
     };
 
-    // --- Tier-gated numerical fields. ---
-    // Fields the eye can always see stay populated: cloud cover (visible
-    // sky), wind direction (flags / smoke). Everything else is zeroed until
-    // the corresponding instrument tier unlocks. Brains that ignore the tier
-    // gate and read temperatureC directly at Tier 0 will see 0.
+    // --- Node-gated numerical fields. ---
+    // With the branching tech tree in place, each field is gated by the
+    // specific node that unlocks it — so a community that took Path B first
+    // has pressure available but not precipitation. Fields the eye can
+    // always see (cloud cover, wind direction) stay populated at Tier 0.
     const windSpeed = Math.hypot(tile.windU, tile.windV);
     const localWeather = {
-      temperatureC: tier >= 1 ? tile.temperatureC : 0,
-      precipitation: tier >= 2 ? tile.precipitation : 0,
-      windSpeed:     tier >= 2 ? windSpeed         : 0,
-      pressureAnomalyHpa: tier >= 3 ? tile.pressureAnomalyHpa : 0,
-      humidity:      tier >= 4 ? tile.humidity     : 0,
-      z500Anomaly:   tier >= 5 ? this.weather.regional().z500Anomaly : 0,
+      temperatureC: has('thermometer') ? tile.temperatureC : 0,
+      precipitation: has('precipwind') ? tile.precipitation : 0,
+      windSpeed:     has('precipwind') ? windSpeed         : 0,
+      pressureAnomalyHpa: has('barometer') ? tile.pressureAnomalyHpa : 0,
+      humidity:      has('station')    ? tile.humidity     : 0,
+      z500Anomaly:   has('circulation') ? this.weather.regional().z500Anomaly : 0,
       // Always available senses.
       windDirection: Math.atan2(tile.windV, tile.windU),
       cloudCover:    tile.cloudCover,
     };
 
     const obs = agent.toObservation(t, season, terrain, localWeather, inShelter, nearby, tier0Sense);
-    // Dynamic tiers: replace the default [0] with the community's actual
-    // unlocked tiers. Learning brains read this to decide which senses
-    // they're allowed to rely on.
-    const tiers: number[] = [];
-    for (let i = 0; i <= tier; i++) tiers.push(i);
-    (obs as { unlockedTiers: readonly number[] }).unlockedTiers = tiers;
-    // Tier 4+: expose a brief summary of the community's shared-observation
+    // Dynamic tiers — non-contiguous set derived from the unlocked nodes.
+    const tiers = new Set<number>([0]);
+    for (const node of unlockedNodes) {
+      const tierNum = NODE_TO_TIER[node as TechNode];
+      if (tierNum !== undefined) tiers.add(tierNum);
+    }
+    (obs as { unlockedTiers: readonly number[] }).unlockedTiers = [...tiers].sort((a, b) => a - b);
+    // With the `communication` node unlocked, share the community observation
     // pool through the reserved extensions bag. Brains that know to look for
     // these keys get a rudimentary ensemble signal.
-    if (tier >= 4 && community && community.sharedObservations.length > 0) {
+    if (has('communication') && community && community.sharedObservations.length > 0) {
       let tempSum = 0;
       let precipSum = 0;
       for (const s of community.sharedObservations) {
@@ -812,8 +821,9 @@ export class SimulationEngine {
       actions.push({ kind: 'read_instrument' });
     }
 
-    // Share observation — available once the community has unlocked Tier 4.
-    if (community && community.research.currentTier >= 4) {
+    // Share observation — available once the community has unlocked the
+    // `communication` node (one of the two Tier-5 branches).
+    if (community && community.research.unlocked.has('communication')) {
       actions.push({ kind: 'share_observation', targetAgentId: 0 });
     }
 
@@ -882,7 +892,7 @@ export class SimulationEngine {
       }
       case 'share_observation': {
         const community = this.communities.get(agent.communityId);
-        if (!community || community.research.currentTier < 4) break;
+        if (!community || !community.research.unlocked.has('communication')) break;
         const tile = this.weather.tileAt(agent.x, agent.y);
         community.sharedObservations.push({
           agentId: agent.id,

@@ -47,9 +47,10 @@ describe('Tier-0 observation gating', () => {
         population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 4 },
       }),
     );
-    // Force tier 1 for the community so numerical temperature is exposed.
+    // Force the thermometer node unlocked so numerical temperature is
+    // exposed to observations.
     const community = engine.communities.get('community-0')!;
-    community.research.currentTier = 1;
+    community.research.unlocked.add('thermometer');
     engine.stepTicks(30);
     const agent = [...engine.agents.values()][0]!;
     const pred = agent.brain.getInspectionData().lastPrediction;
