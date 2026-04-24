@@ -96,7 +96,10 @@ export class Agent {
     energy: 0.9,
   };
 
-  inventory: AgentInventory = { food: 1, wood: 0, stone: 0, water: 1 };
+  // Starting stockpile sized so a rule-based baseline brain can reach its
+  // first foraging cycle without dying. Learning brains in 1C may choose to
+  // start leaner if their reward shaping motivates earlier gathering.
+  inventory: AgentInventory = { food: 3, wood: 0, stone: 0, water: 3 };
 
   /** Last-committed action — rendered in the inspector. */
   lastAction: Action = { kind: 'rest' };
@@ -193,7 +196,9 @@ export class Agent {
     const resilience = this.traits.resilience;
 
     // Base drains — modulated by stamina so high-stamina agents last longer.
-    const baseDrain = 0.006 * (1.3 - 0.6 * stamina);
+    // Tuned so a fresh agent with the default starting inventory can last
+    // one or two seasons while the rule-based brain finds its rhythm.
+    const baseDrain = 0.0035 * (1.3 - 0.6 * stamina);
     this.needs.food = clamp01(this.needs.food - baseDrain);
     this.needs.water = clamp01(this.needs.water - baseDrain * 1.1);
     this.needs.energy = clamp01(this.needs.energy - baseDrain * 0.8);
