@@ -35,6 +35,11 @@ import { mulberry32, type Rng } from '@/utils';
 const CRIT = 0.25;
 const LOW = 0.4;
 
+/** In autumn, start building shelter if this many tiles from the nearest house. */
+const SHELTER_GAP_TILES = 6;
+/** Wood the brain reserves for a build action before triggering `build:house`. */
+const BUILD_WOOD_TARGET = 2;
+
 interface SerialisedRuleBrain {
   // Nothing to persist for a stateless brain, but keep the shape stable so
   // later savefile migrations have a place to put data.
@@ -95,13 +100,31 @@ export class RuleBasedBrain implements BrainInterface {
     if (needs.water < CRIT && inv.water > 0) return this.commit({ kind: 'drink' }, available);
     if (needs.energy < CRIT) return this.commit({ kind: 'rest' }, available);
 
-    // Rule 2 — warmth management. Prefer seek_shelter if a house is known.
-    if (needs.warmth < LOW && !obs.inShelter) {
+    // Rule 2 — warmth management.
+    // Thresholds are season-aware: in winter we seek shelter far earlier
+    // (0.75) because exposure outruns warmth drain; in autumn we pre-empt
+    // trouble by heading home at 0.6; in mild seasons we only react to
+    // actual cold.
+    const shelterThreshold = (() => {
+      if (obs.season === 'winter') return 0.75;
+      if (obs.season === 'autumn') return 0.6;
+      return LOW;
+    })();
+    if (needs.warmth < shelterThreshold && !obs.inShelter) {
       if (available.some((a) => a.kind === 'seek_shelter')) {
         return this.commit({ kind: 'seek_shelter' }, available);
       }
       const stepToShelter = this.stepToward(nearby.shelter);
       if (stepToShelter) return this.commit(stepToShelter, available);
+    }
+
+    // Rule 2b — in winter, always drift home even if warmth has not dipped
+    // yet. Staying close to shelter is the difference between recoverable and
+    // irrecoverable cold. We only skip this when the agent is already sheltering.
+    if (obs.season === 'winter' && !obs.inShelter) {
+      if (available.some((a) => a.kind === 'seek_shelter')) {
+        return this.commit({ kind: 'seek_shelter' }, available);
+      }
     }
 
     // Rule 3 — seasonal farming.
@@ -112,6 +135,26 @@ export class RuleBasedBrain implements BrainInterface {
     if ((obs.season === 'autumn' || obs.season === 'summer') &&
         available.some((a) => a.kind === 'harvest')) {
       return this.commit({ kind: 'harvest' }, available);
+    }
+
+    // Rule 3b — autumn shelter prep. Before winter bites, either build a new
+    // house where we stand (if we're carrying enough wood and on buildable
+    // terrain) or head to the nearest forest to chop wood.
+    if (obs.season === 'autumn' || (obs.season === 'summer' && needs.warmth < 0.7)) {
+      const farFromShelter =
+        !nearby.shelter || nearby.shelter.distance > SHELTER_GAP_TILES;
+      if (farFromShelter) {
+        if (inv.wood >= BUILD_WOOD_TARGET &&
+            available.some((a) => a.kind === 'build' && a.building === 'house')) {
+          return this.commit({ kind: 'build', building: 'house' }, available);
+        }
+        // Not enough wood — head toward woods or chop here.
+        if (available.some((a) => a.kind === 'gather' && a.resource === 'wood')) {
+          return this.commit({ kind: 'gather', resource: 'wood' }, available);
+        }
+        const step = this.stepToward(nearby.wood);
+        if (step) return this.commit(step, available);
+      }
     }
 
     // Rule 4 — foraging. If the right gather is on this tile, gather. Otherwise
@@ -132,24 +175,61 @@ export class RuleBasedBrain implements BrainInterface {
       if (step) return this.commit(step, available);
     }
 
-    // Rule 5 — wander biased by curiosity. Cautious agents stay put more often.
-    const wanderChance = 0.3 + curiosity * 0.5;
-    if (this.rng.chance(wanderChance)) {
-      const directions: { dx: -1 | 0 | 1; dy: -1 | 0 | 1 }[] = [
-        { dx: 1, dy: 0 },
-        { dx: -1, dy: 0 },
-        { dx: 0, dy: 1 },
-        { dx: 0, dy: -1 },
-        { dx: 1, dy: 1 },
-        { dx: -1, dy: -1 },
-        { dx: 1, dy: -1 },
-        { dx: -1, dy: 1 },
-      ];
-      const dir = directions[this.rng.nextInt(0, directions.length - 1)]!;
-      return this.commit({ kind: 'move', dx: dir.dx, dy: dir.dy }, available);
-    }
+    // Rule 5 — purposeful drift. Even when everything is fine the agent should
+    // be moving — exploring, heading to known water/food/shelter, or making
+    // their way home. We pick a destination based on a round-robin of
+    // visible targets biased by curiosity, then step toward it. Agents are
+    // visibly doing something from tick 0.
+    const curiosityBias = this.rng.chance(0.4 + curiosity * 0.3);
+    const targetHint = curiosityBias
+      ? this.pickFarAway(nearby)
+      : this.pickClosest(nearby);
+    const driftStep = this.stepToward(targetHint);
+    if (driftStep) return this.commit(driftStep, available);
 
-    return this.commit({ kind: 'rest' }, available);
+    // Fallback — random step so the agent is never frozen. Only rests when
+    // energy is below half.
+    if (needs.energy < 0.5) return this.commit({ kind: 'rest' }, available);
+    const fallbackDir = this.randomDirection();
+    return this.commit({ kind: 'move', dx: fallbackDir.dx, dy: fallbackDir.dy }, available);
+  }
+
+  private pickClosest(nearby: Observation['nearby']): Observation['nearby']['food'] | null {
+    const candidates: Observation['nearby']['food'][] = [
+      nearby.water,
+      nearby.food,
+      nearby.shelter,
+    ];
+    let best: Observation['nearby']['food'] | null = null;
+    for (const c of candidates) {
+      if (!c) continue;
+      if (!best || c.distance < best.distance) best = c;
+    }
+    return best;
+  }
+
+  private pickFarAway(nearby: Observation['nearby']): Observation['nearby']['food'] | null {
+    const candidates: Observation['nearby']['food'][] = [
+      nearby.wood,
+      nearby.fertileSoil,
+      nearby.food,
+    ];
+    let best: Observation['nearby']['food'] | null = null;
+    for (const c of candidates) {
+      if (!c) continue;
+      if (!best || c.distance > best.distance) best = c;
+    }
+    return best;
+  }
+
+  private randomDirection(): { dx: -1 | 0 | 1; dy: -1 | 0 | 1 } {
+    const directions: { dx: -1 | 0 | 1; dy: -1 | 0 | 1 }[] = [
+      { dx: 1, dy: 0 }, { dx: -1, dy: 0 },
+      { dx: 0, dy: 1 }, { dx: 0, dy: -1 },
+      { dx: 1, dy: 1 }, { dx: -1, dy: -1 },
+      { dx: 1, dy: -1 }, { dx: -1, dy: 1 },
+    ];
+    return directions[this.rng.nextInt(0, directions.length - 1)]!;
   }
 
   /**

@@ -6,10 +6,10 @@
 
 ## Current Status
 
-**Phase:** 1C — Brains + Learning. **Complete.**
+**Phase:** 1D — Tech Tree + Multi-settlement. **Not started.**
+**Last milestone:** v0.1-ux-pass — UX overhaul (start screen, HUD, roster, analytics, game-over summary, seasonal rule brain, bigger buildings and agents).
 **Date:** 2026-04-24
-**Last session:** 2026-04-24 — Phase 1B + gameplay tuning + Phase 1C end-to-end.
-**Build state:** green; 105 unit tests across 17 files.
+**Build state:** green; 106 unit tests across 17 files.
 
 ## What Has Been Completed
 
@@ -67,7 +67,7 @@
 
 ## What Is In Progress
 
-_Nothing — Phase 1C is complete and tagged._
+_Nothing — UX pass complete and tagged. Phase 1D is paused until the user resumes._
 
 ## What Is Blocked
 
@@ -257,3 +257,4 @@ Placeholders: small filled circles per agent (archetype colour + health ring). O
 | 2026-04-24 | 1B | Archetypes, BrainInterface, PredictionTracker, Agent + Memory, Community, Buildings, Crops, RuleBasedBrain, engine integration, agents + buildings rendering, click-select, AgentInspector, tuning, tests, docs | ~25 new files; 91 tests green; v0.1-phase1b tag |
 | 2026-04-24 | gameplay | Resource hints, starter buildings, warmth softening, game_over event, restart overlay, agent visibility, death tally | Observation, SimulationEngine, Agent, EventBus, GameScene, GameOverOverlay; 93 tests green |
 | 2026-04-24 | 1C | Reward + encoder + action canon + MLP + Q-learning + NN + Evolutionary + PPO + BrainFactory + agent round-trip + inspector detail + BrainComparison | ~13 new files; 105 tests green; v0.1-phase1c tag |
+| 2026-04-24 | UX pass | Start screen + persistent HUD + roster sidebar + analytics + toolbar + improved game-over. Seasonal rule brain with autumn build + winter drift-home. Bigger buildings with kind-specific icons; archetype-shaped agents. Agent names. 4 starter houses. | ~8 new UI modules; 106 tests green; v0.1-ux-pass tag |

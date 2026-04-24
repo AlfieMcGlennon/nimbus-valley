@@ -200,6 +200,34 @@
 **Affects:** Learning may be slow at first; the 1C tests use toy-world setups to validate learning mechanics rather than timing dependent convergence on the full sim.
 **Spec ref:** Section 5.3
 
+### 2026-04-24 — UX pass: start → game → end flow; persistent HUD; roster sidebar
+**Decision:** Front the simulation with a start-screen config panel (world size, population, brain type, season length, starting season, seed), a persistent HUD bar, a left-side roster with Agents/Buildings tabs, a toggleable analytics panel and brain-comparison dashboard, and a proper game-over summary with restart-with-same-config, change-setup, and dismiss buttons. main.ts owns a "session" closure that tears down the Phaser game and every DOM panel on restart so nothing leaks.
+**Alternatives:** Keep the one-shot boot and rely on page reload for restart (loses camera, confuses test workflows); put configuration behind a hamburger menu (hides it — players actually want a deliberate setup ritual); build the UI as a React app (overkill for these panels).
+**Reasoning:** The simulation is now complex enough that players need framing — a start screen teaches them the dials exist; a persistent HUD keeps essential state visible; a roster gives them manager-view of agents they cannot see on the canvas. The session-teardown pattern keeps main.ts readable and means Change Setup actually resets the whole runtime.
+**Affects:** main.ts, src/ui/* (five new panels: StartScreen, Hud, RosterSidebar, Analytics, Toolbar), GameScene gains focusOnTile hook. Two styled CSS blocks.
+**Spec ref:** Sections 2.6, 2.7 (player + display modes), 2.11 (event log)
+
+### 2026-04-24 — Seasonal awareness in RuleBasedBrain (autumn shelter prep, winter drift-home)
+**Decision:** Rule-based brain grows two season-specific rules. In autumn or when summer-warmth dips, if no house is within SHELTER_GAP_TILES, either build a new one with stockpiled wood or head for the nearest forest. In winter, always seek shelter (regardless of warmth) when outdoors. The seek-shelter warmth threshold also becomes season-aware: 0.75 in winter, 0.6 in autumn, 0.4 otherwise.
+**Alternatives:** Keep a single warmth threshold and rely on building-from-inventory to emerge; pre-seed every community with enough houses to avoid building at all.
+**Reasoning:** In playtests all 12 agents died in their second winter — far from shelter when weather turned. Seasonal awareness lets the baseline actually weather winters. The 2-year survival test (seed 2024, 10 agents) now passes, giving the 1C+ baseline a measurable floor for 1D's learning brains to beat.
+**Affects:** src/brains/RuleBasedBrain.ts, availableActions gains build:house, SimulationEngine applies the build side-effect with wood cost.
+**Spec ref:** Sections 2.2, 2.4, 2.10
+
+### 2026-04-24 — Building visuals extend past logical footprint
+**Decision:** Buildings remain 1 logical tile. The renderer draws them at 2×tile size with kind-specific iconography (house = wall + pitched roof + door, farm = tilled rows, storage = crossed planks, well = grey rim + blue disc).
+**Alternatives:** Change BuildingLayer to support multi-tile footprints (touches placement, path-finding, and save format); render a single-pixel rectangle per building (unreadable).
+**Reasoning:** The visual distinction the player needs does not require expanding the data model. Extending the icon past the tile keeps placement logic simple, keeps the renderer cheap, and lets future pixel-art sprites swap in without touching the simulation.
+**Affects:** src/scenes/GameScene.ts draws building icons; src/scenes/palette.ts retains kind colours as reference.
+**Spec ref:** Section 2.4
+
+### 2026-04-24 — Agents render as archetype polygons
+**Decision:** Each agent is drawn as a shape keyed on archetype — cautious = shield, explorer = diamond, social = hexagon, industrious = square, analytical = triangle. Base radius bumped to `max(tile*0.65, 4)` with a screen-space floor so they remain readable at low zoom.
+**Alternatives:** Circles with archetype-coloured borders (the 1B approach — too homogeneous); emoji / icon sprites (pulls in assets and breaks without the font).
+**Reasoning:** Players' first UX complaint was that agents were indistinguishable coloured dots. Distinct silhouettes let the eye track individuals during play without a legend.
+**Affects:** src/scenes/GameScene.ts drawAgents + drawArchetypeShape helper.
+**Spec ref:** Section 2.2
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.

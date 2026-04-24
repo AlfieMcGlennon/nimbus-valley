@@ -66,6 +66,7 @@ import {
   ARCHETYPES,
   ARCHETYPE_IDS,
   neutralTraits,
+  pickName,
   rollTraits,
   type ArchetypeId,
   type Traits,
@@ -86,6 +87,9 @@ const MAX_TICKS_PER_ADVANCE = 1000;
 const AGENT_SPAWN_SEED_SALT = 0xa6e7_5ba8;
 /** Seed salt for the per-agent brain RNG stream. */
 const AGENT_BRAIN_SEED_SALT = 0x420b_a101;
+
+/** Wood inventory required for an agent to build a house. */
+const HOUSE_WOOD_COST = 2;
 
 export interface EngineSnapshot {
   version: 2;
@@ -521,6 +525,18 @@ export class SimulationEngine {
       actions.push({ kind: 'seek_shelter' });
     }
 
+    // Build a house — available when the tile is clear, passable, and the
+    // agent is carrying enough wood. Houses are the only build kind agents
+    // can put up in Phase 1B/1C; farms/storage/wells remain engine-seeded.
+    if (
+      agent.inventory.wood >= HOUSE_WOOD_COST &&
+      (terrain === 'grassland' || terrain === 'fertile_soil') &&
+      !this.buildings.at(agent.x, agent.y) &&
+      !this.crops.at(agent.x, agent.y)
+    ) {
+      actions.push({ kind: 'build', building: 'house' });
+    }
+
     return actions;
   }
 
@@ -546,6 +562,21 @@ export class SimulationEngine {
       case 'gather': {
         // Inventory bump already applied in Agent.applyAction. Here we could
         // deplete the tile — 1B leaves tiles inexhaustible for simplicity.
+        break;
+      }
+      case 'build': {
+        if (action.building !== 'house') break;
+        if (agent.inventory.wood < HOUSE_WOOD_COST) break;
+        const res = this.buildings.place(
+          'house',
+          agent.x,
+          agent.y,
+          agent.communityId,
+          t,
+        );
+        if (res.ok) {
+          agent.inventory.wood -= HOUSE_WOOD_COST;
+        }
         break;
       }
       default:
@@ -631,6 +662,7 @@ export class SimulationEngine {
       );
     }
 
+    const takenNames = new Set<string>();
     for (let i = 0; i < size; i++) {
       const archetype = ARCHETYPE_IDS[i % ARCHETYPE_IDS.length]!;
       const traits =
@@ -641,7 +673,9 @@ export class SimulationEngine {
         centre.x + this.rng.nextInt(-3, 3),
         centre.y + this.rng.nextInt(-3, 3),
       ) ?? centre;
-      const agent = this.buildAgent(archetype, traits, spawn.x, spawn.y, community.id);
+      const name = pickName(this.rng, takenNames);
+      takenNames.add(name);
+      const agent = this.buildAgent(archetype, traits, spawn.x, spawn.y, community.id, name);
       community.addAgent(agent);
       this.agents.set(agent.id, agent);
       this.events.emit({
@@ -658,31 +692,71 @@ export class SimulationEngine {
   }
 
   /**
-   * Place a handful of starter buildings so the community begins as a real
-   * settlement rather than a huddle of exposed strangers. Spec 2.4 names the
-   * four building kinds; we spawn two houses, one well, and one storage.
-   * Farms come from agents planting crops, not from the engine.
+   * Place a starter village so the community begins as a real settlement.
+   * Four houses (spec 2.4 + UX feedback: two was too few for 12 agents),
+   * one storage, and one well placed near the nearest water.
+   *
+   * Placement scans outward from each desired offset until a free legal tile
+   * is found, so villages still form on irregular terrain — the exact
+   * positions vary by map seed but the count is reliable.
    */
   private placeStarterBuildings(
     centre: { x: number; y: number },
     communityId: string,
   ): void {
-    // Two houses close to the centre — shelter from spawn.
     const houseOffsets: { dx: number; dy: number }[] = [
-      { dx: 0, dy: 0 },
-      { dx: 1, dy: 0 },
+      { dx: -1, dy: -1 },
+      { dx: 1, dy: -1 },
+      { dx: -1, dy: 1 },
+      { dx: 1, dy: 1 },
     ];
+    const placedTiles = new Set<string>();
+    const key = (x: number, y: number): string => `${x},${y}`;
     for (const off of houseOffsets) {
-      const spot = this.findNearestPassable(centre.x + off.dx, centre.y + off.dy);
-      if (spot) this.buildings.place('house', spot.x, spot.y, communityId, 0);
+      const spot = this.findFreePassable(
+        centre.x + off.dx,
+        centre.y + off.dy,
+        placedTiles,
+      );
+      if (spot) {
+        this.buildings.place('house', spot.x, spot.y, communityId, 0);
+        placedTiles.add(key(spot.x, spot.y));
+      }
     }
-    // One storage building a couple of tiles over.
-    const storageSpot = this.findNearestPassable(centre.x + 2, centre.y + 1);
-    if (storageSpot) this.buildings.place('storage', storageSpot.x, storageSpot.y, communityId, 0);
-    // One well placed on the nearest water-adjacent passable tile so agents
-    // have a reliable drink source close to home.
+    const storageSpot = this.findFreePassable(centre.x, centre.y - 2, placedTiles);
+    if (storageSpot) {
+      this.buildings.place('storage', storageSpot.x, storageSpot.y, communityId, 0);
+      placedTiles.add(key(storageSpot.x, storageSpot.y));
+    }
     const wellSpot = this.findNearestWaterAdjacent(centre.x, centre.y, 30);
-    if (wellSpot) this.buildings.place('well', wellSpot.x, wellSpot.y, communityId, 0);
+    if (wellSpot && !placedTiles.has(key(wellSpot.x, wellSpot.y))) {
+      this.buildings.place('well', wellSpot.x, wellSpot.y, communityId, 0);
+    }
+  }
+
+  private findFreePassable(
+    cx: number,
+    cy: number,
+    exclude: ReadonlySet<string>,
+  ): { x: number; y: number } | null {
+    const maxR = 12;
+    const key = (x: number, y: number): string => `${x},${y}`;
+    for (let r = 0; r <= maxR; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (r > 0 && Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x < 0 || y < 0 || x >= this.world.width || y >= this.world.height) continue;
+          const kind = this.world.terrainAt(x, y);
+          if (kind === 'water' || kind === 'rock') continue;
+          if (this.buildings.at(x, y)) continue;
+          if (exclude.has(key(x, y))) continue;
+          return { x, y };
+        }
+      }
+    }
+    return null;
   }
 
   private findNearestWaterAdjacent(
@@ -718,6 +792,7 @@ export class SimulationEngine {
     x: number,
     y: number,
     communityId: string,
+    name?: string,
   ): Agent {
     const agentSeed = combineSeeds(
       this.config.world.seed,
@@ -727,6 +802,7 @@ export class SimulationEngine {
     const brain = this.createBrain(mulberry32(agentSeed));
     const agent = new Agent({
       id: this.nextAgentId++,
+      ...(name !== undefined ? { name } : {}),
       communityId,
       archetype,
       traits,
@@ -819,6 +895,7 @@ export class SimulationEngine {
       const brain = deserializeBrain(snap.brain as BrainSerialisedState, rng);
       const agent = new Agent({
         id: snap.id,
+        name: snap.name,
         communityId: snap.communityId,
         archetype: snap.archetype,
         traits: snap.traits,

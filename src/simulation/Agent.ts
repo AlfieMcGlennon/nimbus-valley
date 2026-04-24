@@ -47,6 +47,8 @@ export interface AgentInventory {
 
 export interface AgentInit {
   id: AgentId;
+  /** Human-readable display name for UIs. Falls back to `#<id>` if omitted. */
+  name?: string;
   communityId: string;
   archetype: string;
   traits: Traits;
@@ -58,6 +60,7 @@ export interface AgentInit {
 
 export interface AgentSnapshot {
   id: AgentId;
+  name: string;
   communityId: string;
   archetype: string;
   traits: Traits;
@@ -77,6 +80,7 @@ const RECOVERED_THRESHOLD = 0.5;
 
 export class Agent {
   readonly id: AgentId;
+  readonly name: string;
   readonly communityId: string;
   readonly archetype: string;
   readonly traits: Traits;
@@ -117,6 +121,7 @@ export class Agent {
 
   constructor(init: AgentInit) {
     this.id = init.id;
+    this.name = init.name ?? `Agent #${init.id}`;
     this.communityId = init.communityId;
     this.archetype = init.archetype;
     this.traits = init.traits;
@@ -265,6 +270,7 @@ export class Agent {
   toSnapshot(): AgentSnapshot {
     return {
       id: this.id,
+      name: this.name,
       communityId: this.communityId,
       archetype: this.archetype,
       traits: this.traits,

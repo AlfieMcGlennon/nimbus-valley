@@ -168,6 +168,25 @@ describe('SimulationEngine — agents integration (Phase 1B)', () => {
     expect(harshDeaths).toBeGreaterThanOrEqual(mildDeaths);
   });
 
+  it('community survives 2 in-game years with seasonal rule brain', () => {
+    const ticksPerDay = DEFAULT_GAME_CONFIG.time.ticksPerDay;
+    const daysPerSeason = DEFAULT_GAME_CONFIG.time.daysPerSeason;
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 2024 },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 10 },
+        seasons: { mode: 'fixed', startSeasonIndex: 0 },
+      }),
+    );
+    // Two in-game years.
+    engine.stepTicks(ticksPerDay * daysPerSeason * 4 * 2);
+    const alive = engine.livingAgents().length;
+    // Generous floor: at least a couple of agents should weather the second
+    // winter once they know to build shelter. This is the 1D invariant the
+    // UX pass is meant to secure.
+    expect(alive).toBeGreaterThanOrEqual(2);
+  });
+
   it('round-trips agents with learning brains through loadFullState', () => {
     const base = configWith({
       world: { ...WORLD_SIZE_PRESETS.small, seed: 31 },

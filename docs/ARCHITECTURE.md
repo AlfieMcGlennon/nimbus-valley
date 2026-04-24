@@ -66,12 +66,16 @@ src/
 │   │                                       colours. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── ui/                                   — DOM overlay; no Phaser UI.
+│   ├── StartScreen.ts                    — Pre-game config form (size, pop, brain, season). COMPLETE (UX pass)
+│   ├── Hud.ts                            — Persistent top bar (day/season/pop/deaths). COMPLETE (UX pass)
+│   ├── RosterSidebar.ts                  — Left sidebar, Agents/Buildings tabs, click-to-focus. COMPLETE (UX pass)
+│   ├── Analytics.ts                      — Population / mean-needs / pred-skill sparklines. COMPLETE (UX pass)
+│   ├── Toolbar.ts                        — Top-right Brains / Analytics toggles. COMPLETE (UX pass)
 │   ├── SpeedControls.ts                  — Pause / 1x / 5x / 20x / Max. COMPLETE
 │   ├── WeatherPanel.ts                   — Live regional readout + sparkline + extremes. COMPLETE
-│   ├── AgentInspector.ts                 — Needs bars, traits, brain detail (Q/PPO/NN/Evo),
-│   │                                       recent memory, prediction skill. COMPLETE
-│   ├── BrainComparison.ts                — Live per-brain-type skill + survival table. COMPLETE (1C)
-│   ├── GameOverOverlay.ts                — Extinction summary + Restart. COMPLETE
+│   ├── AgentInspector.ts                 — Needs bars, traits, brain detail, memory, skill. COMPLETE
+│   ├── BrainComparison.ts                — Per-brain-type skill + survival table (toggleable). COMPLETE
+│   ├── GameOverOverlay.ts                — Summary (causes / longest-lived / day-timeline) + restart/change-setup. COMPLETE
 │   ├── selection.ts                      — SelectionStore (subscribe + select). COMPLETE
 │   ├── styles.ts                         — Shared panel CSS injected once. COMPLETE
 │   └── index.ts                          — Barrel.

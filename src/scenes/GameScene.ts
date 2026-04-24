@@ -26,7 +26,6 @@ import type { SimulationEngine, Agent } from '@/simulation';
 import type { SelectionStore } from '@/ui';
 
 import {
-  BUILDING_COLOURS,
   CLOUD_SHADOW_COLOUR,
   CRITICAL_RING_COLOUR,
   RAIN_COLOUR,
@@ -122,6 +121,13 @@ export class GameScene extends Phaser.Scene {
     this.drawAgents();
     this.frameCount++;
     if (this.frameCount % 10 === 0) this.updateHud();
+  }
+
+  /** Centre the camera on the given tile — used by the roster sidebar. */
+  focusOnTile(tx: number, ty: number): void {
+    const px = this.tilePx;
+    this.cameras.main.centerOn(tx * px + px / 2, ty * px + px / 2);
+    this.followAgentId = null;
   }
 
   private followUpdate(): void {
@@ -264,29 +270,141 @@ export class GameScene extends Phaser.Scene {
     const px = this.tilePx;
     const buildings = this.engine.buildings.allBuildings();
     if (buildings.length === 0) return;
-    // One pass per kind so fillStyle does not thrash.
-    for (const kind of ['house', 'farm', 'storage', 'well'] as const) {
-      const colour = BUILDING_COLOURS[kind];
-      g.lineStyle(2, colour, 0.9);
-      g.fillStyle(colour, 0.25);
-      for (const b of buildings) {
-        if (b.kind !== kind) continue;
-        g.fillRect(b.x * px, b.y * px, px, px);
-        g.strokeRect(b.x * px + 0.5, b.y * px + 0.5, px - 1, px - 1);
+    // Draw each building with an iconified silhouette that extends beyond the
+    // single-tile footprint. Logical footprint stays 1 tile — this is a pure
+    // rendering choice to make buildings read as structures rather than
+    // coloured pixels.
+    const zoom = this.cameras.main.zoom || 1;
+    const stroke = Math.max(1, 1.5 / zoom);
+    for (const b of buildings) {
+      const cx = b.x * px + px / 2;
+      const cy = b.y * px + px / 2;
+      const size = px * 2; // Visual footprint twice the tile size.
+      switch (b.kind) {
+        case 'house':
+          this.drawHouseIcon(g, cx, cy, size, stroke);
+          break;
+        case 'farm':
+          this.drawFarmIcon(g, cx, cy, size, stroke);
+          break;
+        case 'storage':
+          this.drawStorageIcon(g, cx, cy, size, stroke);
+          break;
+        case 'well':
+          this.drawWellIcon(g, cx, cy, size, stroke);
+          break;
       }
     }
+  }
+
+  private drawHouseIcon(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    size: number,
+    stroke: number,
+  ): void {
+    // Wall body.
+    const half = size / 2;
+    const wallH = size * 0.55;
+    const wallTop = cy - size * 0.05;
+    g.fillStyle(0xf1d7a9, 0.95);
+    g.fillRect(cx - half, wallTop, size, wallH);
+    g.lineStyle(stroke, 0x4b3a1f, 1);
+    g.strokeRect(cx - half, wallTop, size, wallH);
+    // Roof (triangle).
+    g.fillStyle(0xb03a2e, 0.95);
+    g.beginPath();
+    g.moveTo(cx - half - 2, wallTop);
+    g.lineTo(cx, cy - size * 0.6);
+    g.lineTo(cx + half + 2, wallTop);
+    g.closePath();
+    g.fillPath();
+    g.lineStyle(stroke, 0x4b3a1f, 1);
+    g.strokePath();
+    // Door.
+    g.fillStyle(0x4b3a1f, 1);
+    const doorW = size * 0.22;
+    const doorH = wallH * 0.6;
+    g.fillRect(cx - doorW / 2, wallTop + wallH - doorH, doorW, doorH);
+  }
+
+  private drawFarmIcon(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    size: number,
+    stroke: number,
+  ): void {
+    const half = size / 2;
+    g.fillStyle(0x7a5432, 0.9);
+    g.fillRect(cx - half, cy - half, size, size);
+    g.lineStyle(stroke, 0x3d2a18, 1);
+    g.strokeRect(cx - half, cy - half, size, size);
+    g.lineStyle(Math.max(1, stroke * 0.8), 0xc48b4f, 0.9);
+    for (let i = 1; i <= 3; i++) {
+      const y = cy - half + (size * i) / 4;
+      g.beginPath();
+      g.moveTo(cx - half + 2, y);
+      g.lineTo(cx + half - 2, y);
+      g.strokePath();
+    }
+  }
+
+  private drawStorageIcon(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    size: number,
+    stroke: number,
+  ): void {
+    const half = size / 2;
+    g.fillStyle(0xa0733c, 0.95);
+    g.fillRect(cx - half, cy - half, size, size);
+    g.lineStyle(stroke, 0x4b3a1f, 1);
+    g.strokeRect(cx - half, cy - half, size, size);
+    // Cross planks.
+    g.beginPath();
+    g.moveTo(cx - half, cy - half);
+    g.lineTo(cx + half, cy + half);
+    g.moveTo(cx + half, cy - half);
+    g.lineTo(cx - half, cy + half);
+    g.strokePath();
+  }
+
+  private drawWellIcon(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    size: number,
+    stroke: number,
+  ): void {
+    const r = size * 0.4;
+    g.fillStyle(0x8a8a8a, 0.95);
+    g.fillCircle(cx, cy, r);
+    g.lineStyle(stroke, 0x3a3a3a, 1);
+    g.strokeCircle(cx, cy, r);
+    g.fillStyle(0x2f5aa8, 1);
+    g.fillCircle(cx, cy, r * 0.55);
+    // Small post / roof over it to make it read as a well.
+    g.lineStyle(Math.max(1, stroke), 0x4b3a1f, 1);
+    g.beginPath();
+    g.moveTo(cx - r, cy - r - 2);
+    g.lineTo(cx + r, cy - r - 2);
+    g.strokePath();
   }
 
   private drawAgents(): void {
     const g = this.agentGraphics;
     g.clear();
     const px = this.tilePx;
-    // Screen-space minimum: keep the agent at least MIN_SCREEN_RADIUS pixels
-    // after the camera zoom so they stay visible at low zoom / large maps.
-    // Base radius is a bigger fraction of the tile than before for readability.
     const zoom = this.cameras.main.zoom || 1;
-    const baseWorldRadius = Math.max(px * 0.5, 3);
-    const minScreenRadius = 4;
+    // Agents read as characters when their silhouette is distinct and at
+    // least a few screen pixels across at every zoom. Keep a minimum
+    // screen-space radius, but also a generous world-space baseline so
+    // they stand out on larger maps at mid-zoom.
+    const baseWorldRadius = Math.max(px * 0.65, 4);
+    const minScreenRadius = 6;
     const radius = Math.max(baseWorldRadius, minScreenRadius / zoom);
     const selectedId = this.selection.selectedAgentId;
 
@@ -296,21 +414,21 @@ export class GameScene extends Phaser.Scene {
       const cx = agent.x * px + px / 2;
       const cy = agent.y * px + px / 2;
 
+      // Outer body — archetype-specific shape.
       g.fillStyle(colour, 1);
-      g.fillCircle(cx, cy, radius);
-      g.lineStyle(Math.max(1, 1 / zoom), 0x000000, 0.7);
-      g.strokeCircle(cx, cy, radius);
+      g.lineStyle(Math.max(1, 1.5 / zoom), 0x1a1a1a, 0.9);
+      drawArchetypeShape(g, archetype, cx, cy, radius);
 
-      // Health ring inside the body.
-      const healthRingRadius = radius * 0.55;
-      const health = agent.needs.health;
-      const ringColour = anyNeedCritical(agent) ? CRITICAL_RING_COLOUR : 0xffffff;
-      g.lineStyle(Math.max(1, 1 / zoom), ringColour, 0.5 + 0.5 * health);
-      g.strokeCircle(cx, cy, healthRingRadius);
+      // Health ring — shown as an inner dot whose size scales with health.
+      // When any need is critical, swap the colour to a strong warning hue.
+      const critical = anyNeedCritical(agent);
+      const innerR = radius * 0.35 * Math.max(0.3, agent.needs.health);
+      g.fillStyle(critical ? CRITICAL_RING_COLOUR : 0xffffff, 0.9);
+      g.fillCircle(cx, cy, innerR);
 
       if (agent.id === selectedId) {
-        g.lineStyle(Math.max(2, 2 / zoom), SELECTION_RING_COLOUR, 0.9);
-        g.strokeCircle(cx, cy, radius + 3 / zoom);
+        g.lineStyle(Math.max(2, 2 / zoom), SELECTION_RING_COLOUR, 0.95);
+        g.strokeCircle(cx, cy, radius + 4 / zoom);
       }
     }
   }
@@ -446,4 +564,75 @@ export class GameScene extends Phaser.Scene {
 function anyNeedCritical(agent: Agent): boolean {
   const n = agent.needs;
   return n.food < 0.25 || n.water < 0.25 || n.warmth < 0.25 || n.health < 0.4;
+}
+
+/**
+ * Draw a shape silhouette keyed on the agent's archetype. The colour and
+ * stroke are set by the caller via `fillStyle` and `lineStyle` before this
+ * function runs. Shapes are sized by `r` and centred on (cx, cy).
+ */
+function drawArchetypeShape(
+  g: Phaser.GameObjects.Graphics,
+  archetype: ArchetypeId,
+  cx: number,
+  cy: number,
+  r: number,
+): void {
+  const poly = (points: { x: number; y: number }[]): void => {
+    g.beginPath();
+    g.moveTo(points[0]!.x, points[0]!.y);
+    for (let i = 1; i < points.length; i++) g.lineTo(points[i]!.x, points[i]!.y);
+    g.closePath();
+    g.fillPath();
+    g.strokePath();
+  };
+  switch (archetype) {
+    case 'cautious':
+      // Rounded shield — wide top, tapered bottom.
+      poly([
+        { x: cx - r, y: cy - r * 0.8 },
+        { x: cx + r, y: cy - r * 0.8 },
+        { x: cx + r * 0.8, y: cy + r * 0.4 },
+        { x: cx, y: cy + r },
+        { x: cx - r * 0.8, y: cy + r * 0.4 },
+      ]);
+      break;
+    case 'explorer':
+      // Diamond.
+      poly([
+        { x: cx, y: cy - r },
+        { x: cx + r, y: cy },
+        { x: cx, y: cy + r },
+        { x: cx - r, y: cy },
+      ]);
+      break;
+    case 'social':
+      // Hexagon.
+      poly([
+        { x: cx - r, y: cy - r * 0.55 },
+        { x: cx, y: cy - r },
+        { x: cx + r, y: cy - r * 0.55 },
+        { x: cx + r, y: cy + r * 0.55 },
+        { x: cx, y: cy + r },
+        { x: cx - r, y: cy + r * 0.55 },
+      ]);
+      break;
+    case 'industrious':
+      // Solid square.
+      poly([
+        { x: cx - r * 0.9, y: cy - r * 0.9 },
+        { x: cx + r * 0.9, y: cy - r * 0.9 },
+        { x: cx + r * 0.9, y: cy + r * 0.9 },
+        { x: cx - r * 0.9, y: cy + r * 0.9 },
+      ]);
+      break;
+    case 'analytical':
+      // Triangle pointing up.
+      poly([
+        { x: cx, y: cy - r },
+        { x: cx + r, y: cy + r * 0.75 },
+        { x: cx - r, y: cy + r * 0.75 },
+      ]);
+      break;
+  }
 }

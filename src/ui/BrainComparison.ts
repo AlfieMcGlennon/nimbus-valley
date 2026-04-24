@@ -13,15 +13,22 @@ import type { SimulationEngine } from '@/simulation';
 
 import { ensureStyles } from './styles';
 
+export interface BrainComparisonHandle {
+  destroy: () => void;
+  setVisible: (visible: boolean) => void;
+  isVisible: () => boolean;
+}
+
 export function mountBrainComparison(
   root: HTMLElement,
   engine: SimulationEngine,
-): () => void {
+): BrainComparisonHandle {
   ensureStyles();
 
   const container = document.createElement('div');
   container.className = 'nv-panel nv-compare';
   container.style.display = 'none';
+  let forceVisible = false;
 
   const heading = document.createElement('h2');
   heading.textContent = 'Brain comparison';
@@ -60,7 +67,7 @@ export function mountBrainComparison(
       }
     }
 
-    if (rows.size < 2) {
+    if (rows.size < 2 && !forceVisible) {
       container.style.display = 'none';
       return;
     }
@@ -106,8 +113,15 @@ export function mountBrainComparison(
   });
   render();
 
-  return () => {
-    unsub();
-    container.remove();
+  return {
+    destroy: () => {
+      unsub();
+      container.remove();
+    },
+    setVisible: (visible: boolean) => {
+      forceVisible = visible;
+      render();
+    },
+    isVisible: () => container.style.display === 'block',
   };
 }
