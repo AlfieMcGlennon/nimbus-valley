@@ -4,3 +4,5 @@
 
 export * from './BrainInterface';
 export * from './RuleBasedBrain';
+export * from './actionCanon';
+export * from './encoding';
