@@ -84,11 +84,16 @@ export function mountAgentInspector(
     container.style.display = 'block';
 
     const archetype = ARCHETYPES[agent.archetype as ArchetypeId];
-    heading.textContent = `${archetype?.displayName ?? agent.archetype} · #${agent.id}`;
+    const winters = agent.wintersSurvived;
+    const winterNote = winters > 0
+      ? ` · ${winters} winter${winters === 1 ? '' : 's'} behind them`
+      : '';
+    const activity = agent.alive && agent.activityNote ? ` — ${agent.activityNote}` : '';
+    heading.textContent = `${agent.name}`;
     subtitle.textContent = archetype
-      ? `${archetype.description} — ${agent.alive ? 'alive' : `dead (${agent.deathCause})`}`
+      ? `${archetype.displayName}${winterNote}${activity}${agent.alive ? '' : ` — dead (${agent.deathCause})`}`
       : agent.alive
-        ? 'alive'
+        ? `alive${winterNote}${activity}`
         : `dead (${agent.deathCause})`;
 
     renderNeeds(needsSection, agent);

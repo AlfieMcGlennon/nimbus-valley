@@ -108,6 +108,22 @@ export class Agent {
   /** Last-committed action — rendered in the inspector. */
   lastAction: Action = { kind: 'rest' };
 
+  /**
+   * Winters lived through. Incremented by the engine when the season flips
+   * from winter to spring. Feeds a cold-tolerance bonus: each winter an
+   * agent survives makes them a little better prepared for the next one.
+   * First winter cold drain is 100%; fifth winter is about 65%.
+   */
+  wintersSurvived = 0;
+
+  /**
+   * Short, human-readable hint about what the agent is doing right now —
+   * populated by RuleBasedBrain when it wants to surface a richer activity
+   * than the raw action kind (e.g. "repairing tools by the fire" during a
+   * winter shelter tick). Inspector reads this.
+   */
+  activityNote: string | null = null;
+
   /** Per-need 'is in critical state' latch so we only emit on transitions. */
   private criticalLatch: Record<AgentNeedName, boolean> = {
     food: false,
@@ -211,15 +227,19 @@ export class Agent {
     // Weather effects on warmth.
     // Shelter sets a strong warmth-positive floor regardless of outside temp.
     // Outside, cold and exposure drain warmth; mild days recover it slowly.
+    // Experience-based cold tolerance: each surviveed winter multiplies the
+    // cold drain by 0.9, floored at 0.5. Fifth winter is roughly 60% as
+    // harsh as the first.
+    const coldTolerance = Math.max(0.5, 0.9 ** this.wintersSurvived);
     let warmthDelta = 0;
     if (inShelter) {
       warmthDelta += 0.05;
     } else {
-      if (tempC < 5) warmthDelta -= 0.012 + (5 - tempC) * 0.002;
+      if (tempC < 5) warmthDelta -= (0.012 + (5 - tempC) * 0.002) * coldTolerance;
       else if (tempC > 26) this.needs.water = clamp01(this.needs.water - 0.01);
       else warmthDelta += 0.015;
-      if (precipitation > 0.5) warmthDelta -= 0.01;
-      if (windSpeed > 10) warmthDelta -= 0.008;
+      if (precipitation > 0.5) warmthDelta -= 0.01 * coldTolerance;
+      if (windSpeed > 10) warmthDelta -= 0.008 * coldTolerance;
     }
     warmthDelta *= 1 + 0.3 * (1 - resilience);
     this.needs.warmth = clamp01(this.needs.warmth + warmthDelta);

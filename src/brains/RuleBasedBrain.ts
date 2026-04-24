@@ -118,12 +118,16 @@ export class RuleBasedBrain implements BrainInterface {
       if (stepToShelter) return this.commit(stepToShelter, available);
     }
 
-    // Rule 2b — in winter, always drift home even if warmth has not dipped
-    // yet. Staying close to shelter is the difference between recoverable and
-    // irrecoverable cold. We only skip this when the agent is already sheltering.
+    // Rule 2b — in winter, drift home when the day is cold enough to be
+    // dangerous. On mild winter days, curious agents (curiosity > 0.7) are
+    // allowed to venture out and gather; everyone else still heads home.
     if (obs.season === 'winter' && !obs.inShelter) {
-      if (available.some((a) => a.kind === 'seek_shelter')) {
-        return this.commit({ kind: 'seek_shelter' }, available);
+      const mildWinter = obs.localWeather.temperatureC > 4;
+      const curious = curiosity > 0.7;
+      if (!(mildWinter && curious)) {
+        if (available.some((a) => a.kind === 'seek_shelter')) {
+          return this.commit({ kind: 'seek_shelter' }, available);
+        }
       }
     }
 

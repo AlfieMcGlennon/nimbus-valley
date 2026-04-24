@@ -317,6 +317,11 @@ export class SimulationEngine {
       };
       this.events.emit(seasonChange);
       this.currentSeason = season;
+      // Winter → spring: every living agent earns a winters-survived tick,
+      // which feeds their cold-tolerance bonus next winter.
+      if (prevSeason === 'winter' && season === 'spring') {
+        for (const agent of this.livingAgents()) agent.wintersSurvived += 1;
+      }
     }
 
     const regional = this.weather.regional();
@@ -384,6 +389,25 @@ export class SimulationEngine {
       const inShelter = this.buildings.shelterAt(agent.x, agent.y);
       const windSpeed = Math.hypot(tile.windU, tile.windV);
       agent.tick(t, tile.temperatureC, tile.precipitation, windSpeed, inShelter);
+      // Winter indoor activity — sheltering agents passively contribute a
+      // smaller amount of research to their community if there is a research
+      // building anywhere in the valley. This makes winter feel productive
+      // rather than empty. No action required.
+      if (
+        season === 'winter' &&
+        inShelter &&
+        this.buildings.byKind('research').length > 0
+      ) {
+        const community = this.communities.get(agent.communityId);
+        if (community && community.research.currentTier < 6) {
+          community.research.contribute(0.5, this.events, t);
+          agent.activityNote = 'studying by the fire';
+        } else {
+          agent.activityNote = 'tending to stores';
+        }
+      } else {
+        agent.activityNote = null;
+      }
       // Learning hook — no-op for RuleBasedBrain, real work in 1C.
       const reward = this.computeReward(agent, obs);
       agent.brain.learn(reward, this.buildObservation(agent, t, season));
