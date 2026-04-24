@@ -183,9 +183,11 @@ export class InstrumentLayer {
     cy: number,
     claimed: ReadonlySet<string>,
   ): { x: number; y: number } | null {
-    // Ring-expanding search — matches the engine's findFreePassable pattern.
-    const MAX_R = 5;
-    for (let r = 1; r <= MAX_R; r++) {
+    // Ring-expanding search — start 2 tiles out from the anchor so the
+    // cluster has breathing room. Playtest saw instruments stacking
+    // shoulder-to-shoulder with the research building.
+    const MAX_R = 7;
+    for (let r = 2; r <= MAX_R; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
@@ -196,6 +198,16 @@ export class InstrumentLayer {
           if (kind === 'water' || kind === 'rock') continue;
           if (this.buildings.at(x, y)) continue;
           if (claimed.has(tileKey(x, y))) continue;
+          // Keep at least one tile of breathing room from any other
+          // instrument already placed in this pass.
+          let tooClose = false;
+          for (let ay = -1; ay <= 1 && !tooClose; ay++) {
+            for (let ax = -1; ax <= 1 && !tooClose; ax++) {
+              if (ax === 0 && ay === 0) continue;
+              if (claimed.has(tileKey(x + ax, y + ay))) tooClose = true;
+            }
+          }
+          if (tooClose) continue;
           return { x, y };
         }
       }

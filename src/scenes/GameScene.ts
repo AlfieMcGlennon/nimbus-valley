@@ -144,6 +144,7 @@ export class GameScene extends Phaser.Scene {
     this.drawWindOverlay();
     this.drawAgents();
     this.drawAutumnLeaves();
+    this.drawWinterBreath();
     this.updateInstrumentTooltip();
     this.frameCount++;
   }
@@ -153,6 +154,31 @@ export class GameScene extends Phaser.Scene {
    * deterministic by slot index so each frame paints the same handful of
    * leaves with an advancing offset. Hidden in other seasons.
    */
+  private drawWinterBreath(): void {
+    // Small white puffs appearing above outdoor agents in winter. One puff
+    // per agent every ~40 frames, fading upward. Hidden in other seasons
+    // and suppressed for sheltering agents.
+    if (this.engine.season !== 'winter') return;
+    const g = this.leafGraphics;
+    // leafGraphics is shared — it's already been cleared by drawAutumnLeaves
+    // in winter (which returns early). We fill on top.
+    const px = this.tilePx;
+    for (const agent of this.engine.livingAgents()) {
+      const sheltered = this.engine.buildings.shelterAt(agent.x, agent.y);
+      if (sheltered) continue;
+      // Per-agent phase so puffs don't all appear at the same tick.
+      const phase = (this.frameCount + agent.id * 13) % 50;
+      if (phase > 14) continue; // puff only visible for 14 frames every 50
+      const cx = agent.x * px + px / 2;
+      const cy = agent.y * px + px * 0.1;
+      const rise = phase * 0.4;
+      const alpha = 0.55 * (1 - phase / 14);
+      g.fillStyle(0xe8ddc7, alpha);
+      g.fillRect(cx - 1, cy - rise, 2, 1);
+      if (phase > 4) g.fillRect(cx, cy - rise - 1, 1, 1);
+    }
+  }
+
   private drawAutumnLeaves(): void {
     const g = this.leafGraphics;
     g.clear();
