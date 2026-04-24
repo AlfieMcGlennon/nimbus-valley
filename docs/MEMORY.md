@@ -6,10 +6,10 @@
 
 ## Current Status
 
-**Phase:** 1C — Brains + Learning. **Starting.**
+**Phase:** 1C — Brains + Learning. **Complete.**
 **Date:** 2026-04-24
-**Last session:** 2026-04-24 — Phase 1B complete; gameplay tuning commit shipped.
-**Build state:** green; 93 unit tests across 14 files.
+**Last session:** 2026-04-24 — Phase 1B + gameplay tuning + Phase 1C end-to-end.
+**Build state:** green; 105 unit tests across 17 files.
 
 ## What Has Been Completed
 
@@ -67,11 +67,22 @@
 
 ## What Is In Progress
 
-Phase 1C — see implementation plan below.
+_Nothing — Phase 1C is complete and tagged._
 
 ## What Is Blocked
 
 _Nothing._
+
+## What To Pick Up Next (Phase 1D preview)
+
+Per spec "Phase 1D":
+1. TechTree module with tier progression and per-tier observation widening.
+2. Research building + research actions.
+3. Multi-settlement support via multiple Community instances.
+4. Agent-to-agent communication (tier 4): structured observation exchange.
+5. HiveMindView dashboard — cross-community convergence.
+6. Endgame detection and summary screen.
+7. Tool unlocks that genuinely widen the Observation vector (barometer, hygrometer, etc.) — exercising the "dynamic observation length" invariant.
 
 ---
 
@@ -231,6 +242,10 @@ Placeholders: small filled circles per agent (archetype colour + health ring). O
 - **Default config now spawns agents.** `loadFullState` rejects snapshots containing agents until 1C's BrainFactory lands. Tests that exercise loadFullState should use a zero-pop config.
 - **Dev-only vulnerabilities:** `npm audit` flags 5 moderate severities in esbuild's dev-server CORS handling. Fix requires vitest 4.x breaking upgrade. Not blocking. Revisit before public deploy.
 - **Weather tests are slow (~30s total):** 1–3 years of simulation at 32×32 tiles per test. Needed for statistical properties.
+- **Rule-based brain needs resource hints to survive.** Without `Observation.nearby`, agents only gather when a gather action is on the current tile. They starve or dehydrate within ~10 in-game days because their random-walk never targets water. The 1C+ engine computes hints via an expanding-ring BFS up to 10 tiles.
+- **Starter buildings are mandatory.** If a community spawns with no houses, agents can't seek_shelter and die of exposure under typical spring weather. The engine now seeds every new community with two houses, a storage, and a well.
+- **MLP shadow buffers.** `Mlp.backwardFromOutputGrad` reads `h1` and `h2` set by the most recent `forward()`. Always `forward(x)` immediately before calling `backwardFromOutputGrad(x, ...)` — otherwise the gradients are wrong for the sample you think you're training on. PPO's inner loop re-runs forward per-sample for this reason.
+- **`agent_action` firing rate.** Every living agent emits one `agent_action` per tick. At 12 agents × 20 ticks/sec at 20x speed that's 240 events/sec. Handlers should be light; expensive work (e.g. per-action statistics) belongs on throttled subscribers or aggregate tick handlers.
 
 ## Session Log
 
@@ -240,3 +255,5 @@ Placeholders: small filled circles per agent (archetype colour + health ring). O
 | 2026-04-24 | 1A | Docs into `docs/`, scaffold, config, EventBus, Season, utils, World, weather, engine, renderer, UI, tests, docs sweep | ~30 files; 44 tests green; build clean |
 | 2026-04-24 | refactor | Configurable grid size (small/medium/large presets) + viewport culling + RenderTexture terrain + camera pan/zoom | GameConfig, defaults, World, GameScene; 47 tests green |
 | 2026-04-24 | 1B | Archetypes, BrainInterface, PredictionTracker, Agent + Memory, Community, Buildings, Crops, RuleBasedBrain, engine integration, agents + buildings rendering, click-select, AgentInspector, tuning, tests, docs | ~25 new files; 91 tests green; v0.1-phase1b tag |
+| 2026-04-24 | gameplay | Resource hints, starter buildings, warmth softening, game_over event, restart overlay, agent visibility, death tally | Observation, SimulationEngine, Agent, EventBus, GameScene, GameOverOverlay; 93 tests green |
+| 2026-04-24 | 1C | Reward + encoder + action canon + MLP + Q-learning + NN + Evolutionary + PPO + BrainFactory + agent round-trip + inspector detail + BrainComparison | ~13 new files; 105 tests green; v0.1-phase1c tag |

@@ -167,4 +167,25 @@ describe('SimulationEngine — agents integration (Phase 1B)', () => {
     // criterion "agents survive longer in mild weather than extreme".
     expect(harshDeaths).toBeGreaterThanOrEqual(mildDeaths);
   });
+
+  it('round-trips agents with learning brains through loadFullState', () => {
+    const base = configWith({
+      world: { ...WORLD_SIZE_PRESETS.small, seed: 31 },
+      population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 3 },
+      brains: { ...DEFAULT_GAME_CONFIG.brains, defaultBrainType: 'q_learning' },
+    });
+    const a = new SimulationEngine(base);
+    a.stepTicks(50);
+    const snap = JSON.parse(JSON.stringify(a.getFullState())) as ReturnType<
+      typeof a.getFullState
+    >;
+    const b = new SimulationEngine(base);
+    b.loadFullState(snap);
+    expect(b.agents.size).toBe(a.agents.size);
+    for (const [id, aAgent] of a.agents) {
+      const bAgent = b.agents.get(id);
+      expect(bAgent).toBeDefined();
+      expect(bAgent!.brain.type).toBe(aAgent.brain.type);
+    }
+  });
 });

@@ -158,6 +158,48 @@
 **Affects:** Agent.ts constants. The 1B integration test verifies that harsh winter kills at least as many agents as mild spring, which is the real spec criterion.
 **Spec ref:** Section 2.4
 
+### 2026-04-24 — Gameplay tuning: resource hints in Observation, starter buildings
+**Decision:** Add `Observation.nearby` carrying direction hints to the nearest visible food / water / shelter / wood / fertile_soil tile within a Tier-0 10-tile radius. Seed every new community with two houses, a storage, and a well. Soften cold-weather warmth drain. Lower base need drain from 0.006 to 0.0035 and raise starting inventory to 3.
+**Alternatives:** Ship a full pathfinding planner for the rule-based brain; leave agents exposed on spawn and rely on a brain that can build houses.
+**Reasoning:** The rule-based brain is meant to be dumb but functional. Without visible resource direction it cannot recover once its first crisis arrives. With resource hints it can step toward food/water on its own; with a couple of starter buildings it has shelter to seek. These three changes together get the 1B+ baseline from "dies in 10 days" to "survives 30+ days in mild spring", which is the floor the 1C learning brains need to beat.
+**Affects:** Observation grows by one nested object — all brain consumers already accept extra fields. Engine constructs a small BuildingLayer at startup per community. 1C reward design can stay survival-focused without fighting a brain that cannot survive.
+**Spec ref:** Sections 2.2, 2.4
+
+### 2026-04-24 — game_over event and engine pause on extinction
+**Decision:** Extinction triggers a one-shot `game_over` event carrying reason, totalDeaths, deathsByCause, and the in-game date. The engine sets `gameOver = true` and pauses itself so the UI can show a restart overlay without racing the tick loop.
+**Alternatives:** Keep ticking forever on an empty world; expose a `paused_by_runtime` flag on the engine; require the UI to poll `livingAgents().length`.
+**Reasoning:** The event matches the existing discriminated union shape and lets UI, exporter, and future teacher dashboards subscribe uniformly. Pausing inside the engine keeps the timing guarantee that `game_over` fires exactly once.
+**Affects:** UI adds a restart overlay; the 1B engine test suite has a zero-pop path that avoids this entirely.
+**Spec ref:** Section 2.11 (event log)
+
+### 2026-04-24 — Hand-rolled MLP instead of TensorFlow.js for PPO and NN
+**Decision:** Implement `Mlp` as ~200 lines of TypeScript (xavier init, tanh hidden, linear output, SGD with MSE or arbitrary output-gradient backward). Use it directly for PPOBrain and NeuralNetBrain. Do not bundle `@tensorflow/tfjs`.
+**Alternatives:** Bundle TF.js (spec 3.1 explicitly mentions it) — about 1 MB gzipped and ~5 MB minified. Lazy-load TF.js via dynamic import so only runs using PPO/NN pay the cost.
+**Reasoning:** The architecture spec calls for is an MLP at (input, 64, 64, output) — modest. The forward and backward pass are straightforward matrix ops and one page of code. Bundling TF.js adds a very large dep for features we implement anyway. The hand-rolled version round-trips through plain number arrays so save/load is trivial, and its `backwardFromOutputGrad` hook is the natural primitive PPO's clipped surrogate needs. If we ever need GPU training or a serious autodiff graph (v3+ ensembles, v4A Python port), swapping in TF.js behind the Mlp class is a contained change.
+**Affects:** Deviation from spec 3.1 logged in ARCHITECTURE.md. Mlp stays in src/brains/nn/ so it can be replaced as one module.
+**Spec ref:** Section 3.1 (stack)
+
+### 2026-04-24 — Canonical action list + available-gated selection
+**Decision:** `CANONICAL_ACTIONS` is a stable 17-entry ordered list. Q-learning, PPO, and Evolutionary all score actions by canonical index, then mask/fallback against the `available` list handed in at decision time. Changing the list invalidates Q-tables and PPO policies — treat as a savefile-breaking change.
+**Alternatives:** Make brains learn "which actions are legal" from experience; vary the action space per brain.
+**Reasoning:** A fixed action dimension is a hard requirement for MLP policy outputs and tabular Q. Policies in real RL do not "learn" action legality, they operate on a fixed action space and the environment filters. The engine's `availableActions` is that filter; the canonical list is the fixed space.
+**Affects:** When 1D adds `build` actions, they become new canonical entries appended to the list; old Q-tables stay valid for the original indices. Brains that try to pick an unavailable canonical action fall through to `pickBestAvailable`.
+**Spec ref:** Section 2.2
+
+### 2026-04-24 — Community-level evolutionary population, per-agent genome
+**Decision:** Each `EvolutionaryBrain` holds its own genome and uses it for action sampling. An `EvolutionaryPopulation` manager per community runs a generation step every N ticks (default 240 = ~2 in-game days): ranks agents by accumulated fitness, keeps the top half, replaces the bottom half's genomes (via in-place `replaceGenome`) with Gaussian-mutated copies of a tournament-selected parent from the top.
+**Alternatives:** Keep a micro-population inside each brain (weird and mostly useless); make evolution a separate `Agent` subclass; run evolution across whole game sessions only.
+**Reasoning:** The spec calls evolutionary brains "a population of weight vectors". In this architecture the natural population is the community of same-brain-type agents. Keeping genomes per-agent means the Agent/Brain ownership pattern stays consistent, and replacing the weight slab in place means the Agent's `brain` reference never changes — the rest of the engine doesn't need to know a generation step happened.
+**Affects:** `EvolutionaryPopulation` is constructed when a community's default brain type is evolutionary. `brain_generation` event fires on every generation step for the UI.
+**Spec ref:** Section 2.2
+
+### 2026-04-24 — Reward shaping is survival-outcome focused (not behaviour)
+**Decision:** `computeReward` credits weighted need deltas, a small per-tick alive bonus, a small 1 − Brier prediction-accuracy bonus, and a −1 death penalty. No direct reward for "used a tool", "built a house", or "sheltered".
+**Alternatives:** Shape rewards for specific behaviours to speed up learning.
+**Reasoning:** Spec 5.3 (OpenAI hide-and-seek) explicitly warns against behaviour-shaped rewards: they short-circuit emergent discovery, which is the whole point of the project. By rewarding outcomes only, tool use must emerge because it improves outcomes — which is also how we detect novel strategies in later phases.
+**Affects:** Learning may be slow at first; the 1C tests use toy-world setups to validate learning mechanics rather than timing dependent convergence on the full sim.
+**Spec ref:** Section 5.3
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.

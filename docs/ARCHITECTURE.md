@@ -4,9 +4,11 @@
 
 ---
 
-## Current State: Phase 1B complete — Agents, Survival, Buildings, Crops
+## Current State: Phase 1C complete — five learning brains behind one interface
 
-The world now has people. A default community of 12 archetype-seeded agents runs on each new game, each driven by a RuleBasedBrain behind the `BrainInterface` seam. Agents have five needs, a memory ring buffer, per-tick weather predictions scored by PredictionTracker, and emit every action through the EventBus. Buildings are a layer over immutable terrain; crops grow, fail, and harvest. Click an agent to inspect its state. 91 unit tests pass.
+Every brain type the project targets is now live behind the stable `BrainInterface`: RuleBasedBrain (1B baseline), QLearningBrain (tabular), NeuralNetBrain (supervised weather forecaster), EvolutionaryBrain (linear-policy genome + community population), and PPOBrain (actor-critic with clipped surrogate). `BrainFactory` centralises construction and deserialisation, closing the agent save/load round-trip. The DOM UI gained a per-brain detail section in the inspector (top Q-values, policy probabilities, forecast preview, fitness/genome summary) and a `BrainComparison` dashboard that ranks live brain types by alive/total, T-MAE, and Brier. 105 tests pass across 17 files.
+
+The Phase 1B baseline was also tuned — agents now survive 30+ days in mild spring with the rule-based brain — after adding Tier-0 resource direction hints to `Observation` and seeding every community with starter houses, a storage, and a well.
 
 ## Module Map
 
@@ -38,20 +40,22 @@ src/
 │   │                                       with per-kind placement rules. COMPLETE (1B)
 │   ├── Crops.ts                          — CropField with bell-curve growth, frost/drought/storm
 │   │                                       failures, yield-on-harvest. COMPLETE (1B)
-│   ├── PredictionTracker.ts              — Scores brain predictions against regional reality,
-│   │                                       emits agent_prediction_scored. COMPLETE (1B)
+│   ├── PredictionTracker.ts              — Scores brain predictions against regional reality. COMPLETE
+│   ├── Reward.ts                         — Survival-outcome reward (spec 5.3). COMPLETE (1C)
 │   ├── TechTree.ts                       — NOT STARTED (Phase 1D)
 │   └── index.ts                          — Barrel.
 ├── brains/
-│   ├── BrainInterface.ts                 — Stable contract: observe/predict/decideAction/learn/
-│   │                                       getInspectionData/serialize. COMPLETE (1B)
-│   ├── RuleBasedBrain.ts                 — Priority-ordered heuristic, persistence forecaster,
-│   │                                       seeded RNG. COMPLETE (1B)
-│   ├── QLearningBrain.ts                 — NOT STARTED (Phase 1C)
-│   ├── PPOBrain.ts                       — NOT STARTED (Phase 1C)
-│   ├── NeuralNetBrain.ts                 — NOT STARTED (Phase 1C)
-│   ├── EvolutionaryBrain.ts              — NOT STARTED (Phase 1C)
-│   ├── BrainFactory.ts                   — NOT STARTED (Phase 1C; enables agent round-trip)
+│   ├── BrainInterface.ts                 — Stable contract (incl. Tier-0 nearby hints). COMPLETE
+│   ├── encoding.ts                       — Observation → Float32Array(OBS_DIM=22). COMPLETE (1C)
+│   ├── actionCanon.ts                    — CANONICAL_ACTIONS(17) + availability helpers. COMPLETE (1C)
+│   ├── RuleBasedBrain.ts                 — Priority-ordered heuristic with goal-seeking. COMPLETE
+│   ├── QLearningBrain.ts                 — Tabular Q, discretised state, epsilon-greedy. COMPLETE (1C)
+│   ├── NeuralNetBrain.ts                 — MLP supervised weather forecaster. COMPLETE (1C)
+│   ├── EvolutionaryBrain.ts              — Linear-policy genome, softmax sampling. COMPLETE (1C)
+│   ├── EvolutionaryPopulation.ts         — Community-level tournament + mutation. COMPLETE (1C)
+│   ├── PPOBrain.ts                       — Actor-critic, clipped surrogate, entropy bonus. COMPLETE (1C)
+│   ├── BrainFactory.ts                   — createBrain / deserializeBrain. COMPLETE (1C)
+│   ├── nn/Mlp.ts                         — Hand-rolled 2-hidden-layer MLP. COMPLETE (1C)
 │   └── index.ts                          — Barrel.
 ├── scenes/
 │   ├── BootScene.ts                      — Forwards to GameScene. COMPLETE
@@ -64,9 +68,11 @@ src/
 ├── ui/                                   — DOM overlay; no Phaser UI.
 │   ├── SpeedControls.ts                  — Pause / 1x / 5x / 20x / Max. COMPLETE
 │   ├── WeatherPanel.ts                   — Live regional readout + sparkline + extremes. COMPLETE
-│   ├── AgentInspector.ts                 — Needs bars, traits, brain type, last action, prediction
-│   │                                       skill, recent memory. COMPLETE (1B)
-│   ├── selection.ts                      — Tiny SelectionStore (subscribe + select). COMPLETE (1B)
+│   ├── AgentInspector.ts                 — Needs bars, traits, brain detail (Q/PPO/NN/Evo),
+│   │                                       recent memory, prediction skill. COMPLETE
+│   ├── BrainComparison.ts                — Live per-brain-type skill + survival table. COMPLETE (1C)
+│   ├── GameOverOverlay.ts                — Extinction summary + Restart. COMPLETE
+│   ├── selection.ts                      — SelectionStore (subscribe + select). COMPLETE
 │   ├── styles.ts                         — Shared panel CSS injected once. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── data/
@@ -79,7 +85,7 @@ src/
     ├── grid.ts                           — Grid<T> + FloatGrid with ReadonlyGrid view. COMPLETE
     └── index.ts                          — Barrel.
 
-tests/                                    — Vitest (91 passing as of 1B).
+tests/                                    — Vitest (105 passing as of 1C).
 ├── EventBus.test.ts
 ├── Season.test.ts
 ├── prng.test.ts
@@ -92,8 +98,11 @@ tests/                                    — Vitest (91 passing as of 1B).
 ├── Buildings.test.ts
 ├── Crops.test.ts
 ├── RuleBasedBrain.test.ts
+├── QLearningBrain.test.ts                — Q-learning converges on toy two-state world.
+├── Mlp.test.ts                           — SGD descent on y = x1 + 2 x2.
+├── BrainFactory.test.ts                  — Every brain type round-trips through JSON.
 ├── PredictionTracker.test.ts
-└── EngineAgentIntegration.test.ts
+└── EngineAgentIntegration.test.ts        — Incl. loadFullState with learning brains.
 ```
 
 ## Key Interfaces
