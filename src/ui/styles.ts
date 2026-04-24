@@ -1232,6 +1232,22 @@ html, body {
   color: var(--nv-ink-soft);
   line-height: 1.7;
 }
+.nv-gameover-bio-heading {
+  grid-column: span 2;
+  font-family: var(--nv-font-body);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--nv-brass);
+  margin-top: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--nv-hair);
+}
+.nv-gameover-bio-heading:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
 .nv-gameover-bio .name { color: var(--nv-ink); }
 .nv-gameover-bio .meta {
   text-align: right;
