@@ -18,3 +18,4 @@ export * from './StartScreen';
 export * from './Chronicle';
 export * from './ChronicleToast';
 export * from './ChronicleLog';
+export * from './TechTreePanel';

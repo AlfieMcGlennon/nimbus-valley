@@ -21,6 +21,7 @@ function mkWeather(tile: TileWeather): WeatherProvider {
     windVView: viewWrap(view),
     humidityView: viewWrap(view),
     cloudCoverView: viewWrap(view),
+    soilMoistureView: viewWrap(view),
     tileAt: () => tile,
     regional: () => ({
       season: 'spring',

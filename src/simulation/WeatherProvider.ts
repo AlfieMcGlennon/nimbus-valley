@@ -45,6 +45,12 @@ export interface WeatherProvider {
   readonly windVView: ReadonlyGrid<number>;
   readonly humidityView: ReadonlyGrid<number>;
   readonly cloudCoverView: ReadonlyGrid<number>;
+  /**
+   * Derived soil moisture in [0, 1]. Accumulates precipitation; loses to
+   * evaporation driven by temperature. Needed for drought mechanics and a
+   * visible dry-soil tile variant in the renderer.
+   */
+  readonly soilMoistureView: ReadonlyGrid<number>;
 
   /** Single-tile convenience accessor. */
   tileAt(x: number, y: number): TileWeather;

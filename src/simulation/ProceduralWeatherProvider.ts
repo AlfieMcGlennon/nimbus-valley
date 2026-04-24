@@ -151,6 +151,7 @@ export class ProceduralWeatherProvider implements WeatherProvider {
   private readonly windV: FloatGrid;
   private readonly humidity: FloatGrid;
   private readonly cloudCover: FloatGrid;
+  private readonly soilMoisture: FloatGrid;
 
   private regionalState: RegionalState;
   private counters: ExtremeCounters;
@@ -194,6 +195,11 @@ export class ProceduralWeatherProvider implements WeatherProvider {
     this.windV = new FloatGrid(init.width, init.height);
     this.humidity = new FloatGrid(init.width, init.height);
     this.cloudCover = new FloatGrid(init.width, init.height);
+    this.soilMoisture = new FloatGrid(init.width, init.height);
+    // Seed with a moderately moist soil so new worlds don't begin in drought.
+    for (let y = 0; y < init.height; y++) {
+      for (let x = 0; x < init.width; x++) this.soilMoisture.set(x, y, 0.5);
+    }
 
     this.counters = {
       heatwaveStreak: 0,
@@ -213,7 +219,26 @@ export class ProceduralWeatherProvider implements WeatherProvider {
 
     this.advanceRegionalState(season, yearFraction);
     this.populatePerTileFields();
+    this.updateSoilMoisture();
     this.updateExtremeEvents();
+  }
+
+  /**
+   * Soil moisture follows a simple bucket model: gains from precipitation,
+   * losses to evaporation scaled by temperature. Saturates at [0, 1].
+   */
+  private updateSoilMoisture(): void {
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const current = this.soilMoisture.get(x, y);
+        const precip = this.precipitation.get(x, y);
+        const temp = this.temperature.get(x, y);
+        // Evaporation rate — more evaporation on hot dry days, negligible in cold.
+        const evap = Math.max(0, (temp - 2) * 0.0005) * (1 + (1 - this.humidity.get(x, y)) * 0.5);
+        const next = Math.max(0, Math.min(1, current + precip * 0.08 - evap));
+        this.soilMoisture.set(x, y, next);
+      }
+    }
   }
 
   get temperatureView() {
@@ -236,6 +261,9 @@ export class ProceduralWeatherProvider implements WeatherProvider {
   }
   get cloudCoverView() {
     return this.cloudCover;
+  }
+  get soilMoistureView() {
+    return this.soilMoisture;
   }
 
   tileAt(x: number, y: number): TileWeather {

@@ -68,17 +68,82 @@ export class RuleBasedBrain implements BrainInterface {
   }
 
   predict(forTick: number): WeatherPrediction {
-    // Persistence forecast: assume the next tick looks like this one.
-    // Confidence is low and constant — we have no sense of uncertainty yet.
+    // Tier-aware forecast. Without instruments the brain has only today's
+    // weather to go on (persistence + tiny seasonal drift). Each tier the
+    // community unlocks gives the brain a new signal, so prediction quality
+    // visibly improves as research advances — the player should see the
+    // skill curve climb at each unlock.
     const obs = this.lastObs;
-    const prediction: WeatherPrediction = obs
-      ? {
-          forTick,
-          temperatureC: obs.localWeather.temperatureC,
-          precipitation: obs.localWeather.precipitation,
-          confidence: 0.2,
-        }
-      : { forTick, temperatureC: 10, precipitation: 0, confidence: 0 };
+    if (!obs) {
+      const empty = { forTick, temperatureC: 10, precipitation: 0, confidence: 0 };
+      this.lastPrediction = empty;
+      return empty;
+    }
+    const tiers = obs.unlockedTiers;
+    const hasTier = (t: number): boolean => tiers.includes(t);
+
+    let tempPredict = obs.localWeather.temperatureC;
+    let precipPredict = obs.localWeather.precipitation;
+    let confidence = 0.2; // Tier 0 — bare-eyes "feels like today"
+
+    // Tier 1 — thermometer. Regress slightly toward seasonal mean (a reading
+    // suggests today might be a spike). Small confidence bump.
+    if (hasTier(1)) {
+      const seasonalMean = seasonalMeanTempC(obs.season);
+      tempPredict = tempPredict * 0.85 + seasonalMean * 0.15;
+      confidence = 0.3;
+    }
+
+    // Tier 2 — rain gauge + anemometer. Rainy days tend to persist; dry days
+    // tend to persist too. Shrink precipitation persistence slightly so rain
+    // "lets up" in the forecast.
+    if (hasTier(2)) {
+      precipPredict = obs.localWeather.precipitation * 0.8;
+      confidence = 0.4;
+    }
+
+    // Tier 3 — BAROMETER. Pressure tendency predicts rain arrival. Falling
+    // pressure → precipitation up; rising → precipitation down and clearer.
+    // This is the big breakthrough the spec calls out.
+    if (hasTier(3)) {
+      const pa = obs.localWeather.pressureAnomalyHpa;
+      if (pa < -4) {
+        precipPredict += 0.25;
+        tempPredict -= 0.5;
+      } else if (pa > 4) {
+        precipPredict *= 0.5;
+        tempPredict += 0.3;
+      }
+      confidence = 0.55;
+    }
+
+    // Tier 4 — humidity + hygrometer refines precipitation likelihood.
+    if (hasTier(4)) {
+      const h = obs.localWeather.humidity;
+      if (h > 0.8) precipPredict = Math.max(precipPredict, 0.2);
+      if (h < 0.35) precipPredict *= 0.5;
+      confidence = 0.68;
+    }
+
+    // Tier 5 — z500 circulation. Positive z500 anomaly = ridging (warmer,
+    // drier); negative = troughing (cooler, wetter). The Observation exposes
+    // z500 at Tier 5 per buildObservation.
+    if (hasTier(5)) {
+      const z = obs.localWeather.z500Anomaly;
+      tempPredict += z * 0.4;
+      if (z < 0) precipPredict += 0.1;
+      confidence = 0.8;
+    }
+
+    // Tier 6 — everything together. Near-perfect forecast signal.
+    if (hasTier(6)) confidence = 0.92;
+
+    const prediction: WeatherPrediction = {
+      forTick,
+      temperatureC: tempPredict,
+      precipitation: Math.max(0, precipPredict),
+      confidence,
+    };
     this.lastPrediction = prediction;
     return prediction;
   }
@@ -340,5 +405,16 @@ export class RuleBasedBrain implements BrainInterface {
   private pickSafe(available: readonly Action[], fallback: Action): Action {
     if (available.length > 0) return available[0]!;
     return fallback;
+  }
+}
+
+/** Rough seasonal mean °C — matches the procedural weather climatology. */
+function seasonalMeanTempC(season: string): number {
+  switch (season) {
+    case 'spring': return 12;
+    case 'summer': return 22;
+    case 'autumn': return 13;
+    case 'winter': return 2;
+    default: return 10;
   }
 }

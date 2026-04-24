@@ -10,6 +10,7 @@
 // log from spamming during a run of frequent events.
 
 import type { SimulationEngine } from '@/simulation';
+import { TIER_META } from '@/simulation';
 
 export type ChronicleSeverity = 'info' | 'celebration' | 'warning' | 'dirge';
 
@@ -127,19 +128,12 @@ export function attachChronicleDetectors(
     );
   }));
 
-  // Tech unlocks — flavour per tier.
-  const TECH_FLAVOUR: Record<number, string> = {
-    1: 'The first instruments are built — the sky begins to speak in numbers.',
-    2: 'Barometer and hygrometer in hand, the villagers read pressure and air.',
-    3: 'Charts and records accumulate — memory of weather becomes communal.',
-    4: 'Word passes between villagers — a network of eyes upon the sky.',
-    5: 'A hilltop observatory opens — the great patterns unveil.',
-    6: 'Omniscience. The weather is no longer a stranger.',
-  };
+  // Tech unlocks — evocative, instrument-named flavour per tier.
   unsubs.push(engine.events.on('tech_unlocked', (ev) => {
+    const meta = TIER_META[ev.tier as 0 | 1 | 2 | 3 | 4 | 5 | 6];
     store.record(
       `tech_${ev.tier}`,
-      TECH_FLAVOUR[ev.tier] ?? `Tier ${ev.tier} research complete.`,
+      meta ? meta.chronicle : `Tier ${ev.tier} research complete.`,
       'celebration',
       ev.tick,
       day(ev.tick),

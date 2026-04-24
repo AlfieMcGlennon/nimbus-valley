@@ -10,6 +10,7 @@ import { mountAnalytics } from './Analytics';
 import { mountBrainComparison } from './BrainComparison';
 import { mountHiveMindView } from './HiveMindView';
 import { mountChronicleLog } from './ChronicleLog';
+import { mountTechTreePanel } from './TechTreePanel';
 import type { ChronicleStore } from './Chronicle';
 import type { SelectionStore } from './selection';
 
@@ -43,6 +44,10 @@ export function mountDashboard(
   compareHandle.setVisible(true);
   container.appendChild(compareSection);
 
+  const techSection = section('Tech tree');
+  const techCleanup = mountTechTreePanel(techSection, engine);
+  container.appendChild(techSection);
+
   const hiveSection = section('Hive mind');
   const hiveCleanup = mountHiveMindView(hiveSection, engine);
   container.appendChild(hiveSection);
@@ -53,6 +58,7 @@ export function mountDashboard(
     inspectorCleanup();
     compareHandle.destroy();
     hiveCleanup();
+    techCleanup();
     chronicleCleanup();
     container.remove();
   };

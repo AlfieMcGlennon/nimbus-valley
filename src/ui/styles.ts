@@ -1498,6 +1498,123 @@ html, body {
   color: var(--nv-brass-bright);
   letter-spacing: 0.01em;
 }
+
+/* =====================================================================
+   Tech Tree panel — vertical ladder of six tiers.
+   ===================================================================== */
+
+.nv-techtree { }
+.nv-techtree-ladder {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+/* Vertical line connecting pips */
+.nv-techtree-ladder::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: var(--nv-hair);
+  z-index: 0;
+}
+.nv-techtree-row {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 10px;
+  align-items: start;
+  position: relative;
+  z-index: 1;
+}
+.nv-techtree-pip {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--nv-hair-warm);
+  background: var(--nv-bg-deep);
+  display: block;
+  margin-top: 2px;
+  transition: background 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+.nv-techtree-row.unlocked .nv-techtree-pip {
+  background: var(--nv-brass-bright);
+  border-color: var(--nv-brass-bright);
+  box-shadow: 0 0 8px rgba(240, 194, 102, 0.55);
+}
+.nv-techtree-row.current .nv-techtree-pip {
+  background: rgba(212, 162, 86, 0.3);
+  border-color: var(--nv-brass);
+  animation: nv-techtree-breathe 2.2s ease-in-out infinite;
+}
+@keyframes nv-techtree-breathe {
+  0%, 100% { box-shadow: 0 0 4px rgba(212, 162, 86, 0.4); }
+  50%      { box-shadow: 0 0 12px rgba(212, 162, 86, 0.7); }
+}
+.nv-techtree-row.locked .nv-techtree-pip { opacity: 0.4; }
+
+.nv-techtree-body { min-width: 0; }
+.nv-techtree-name-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.nv-techtree-name {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 14px;
+  color: var(--nv-ink);
+  letter-spacing: 0.01em;
+}
+.nv-techtree-row.locked .nv-techtree-name { color: var(--nv-ink-dim); }
+.nv-techtree-tag {
+  font-family: var(--nv-font-mono);
+  font-size: 9.5px;
+  color: var(--nv-brass);
+  letter-spacing: 0.12em;
+  border: 1px solid var(--nv-hair-warm);
+  padding: 1px 5px;
+  border-radius: 2px;
+  text-transform: uppercase;
+}
+.nv-techtree-row.unlocked .nv-techtree-tag {
+  color: var(--nv-bg-deep);
+  background: var(--nv-brass);
+  border-color: var(--nv-brass);
+}
+.nv-techtree-desc {
+  font-family: var(--nv-font-display);
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--nv-ink-soft);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+.nv-techtree-row.locked .nv-techtree-desc { color: var(--nv-ink-mute); }
+.nv-techtree-bar {
+  margin-top: 5px;
+  height: 3px;
+  background: rgba(232, 221, 199, 0.08);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.nv-techtree-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--nv-brass), var(--nv-brass-bright));
+  transition: width 260ms ease;
+}
+.nv-techtree-pct {
+  margin-top: 3px;
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-brass);
+  letter-spacing: 0.04em;
+}
 `;
 
 let injected = false;

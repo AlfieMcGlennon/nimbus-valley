@@ -52,8 +52,10 @@ src/
 │   │                                       failures, yield-on-harvest. COMPLETE
 │   ├── PredictionTracker.ts              — Scores brain predictions against regional reality. COMPLETE
 │   ├── Reward.ts                         — Survival-outcome reward (spec 5.3). COMPLETE
-│   ├── TechTree.ts                       — Per-community ResearchLog with six linear tiers,
-│   │                                       tick-cost progression, tech_unlocked emission. COMPLETE (1D)
+│   ├── TechTree.ts                       — Per-community ResearchLog with six exponential
+│   │                                       tiers (1800/2700/4000/6000/9000/14000), TIER_META
+│   │                                       with instrument-named flavour, tech_unlocked
+│   │                                       emission. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── brains/
 │   ├── BrainInterface.ts                 — Stable contract. Observation carries unlockedTiers +
@@ -105,6 +107,9 @@ src/
 │   ├── BrainComparison.ts                — Per-brain-type skill + survival table. COMPLETE
 │   ├── HiveMindView.ts                   — Per-community skill curves + tech tier + strategy
 │   │                                       snapshot. Cross-settlement convergence view. COMPLETE (1D)
+│   ├── TechTreePanel.ts                  — Vertical tier ladder (6 pips) with current-tier
+│   │                                       breathing animation + progress bar + percentage.
+│   │                                       Shows the "lead" community's research state. COMPLETE
 │   ├── Toolbar.ts                        — Toggles + End & Summarise button (calls forceEnd). COMPLETE
 │   ├── SpeedControls.ts                  — Pause / 1x / 5x / 20x / Max. COMPLETE
 │   ├── WeatherPanel.ts                   — Live regional readout + sparkline + extremes. COMPLETE

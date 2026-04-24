@@ -469,7 +469,8 @@ export class SimulationEngine {
       // Winter indoor activity — sheltering agents passively contribute a
       // smaller amount of research to their community if there is a research
       // building anywhere in the valley. This makes winter feel productive
-      // rather than empty. No action required.
+      // rather than empty. 0.2/tick (was 0.5) so winter alone can't carry
+      // tier progress past the exponential cost curve.
       if (
         season === 'winter' &&
         inShelter &&
@@ -477,7 +478,7 @@ export class SimulationEngine {
       ) {
         const community = this.communities.get(agent.communityId);
         if (community && community.research.currentTier < 6) {
-          community.research.contribute(0.5, this.events, t);
+          community.research.contribute(0.2, this.events, t);
           agent.activityNote = 'studying by the fire';
         } else {
           agent.activityNote = 'tending to stores';
