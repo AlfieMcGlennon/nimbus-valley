@@ -3,3 +3,5 @@
 
 export * from './Season';
 export * from './EventBus';
+export * from './Terrain';
+export * from './World';
