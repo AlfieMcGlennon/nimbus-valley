@@ -47,8 +47,9 @@ describe('Phase 1D — multi-settlement + tech tree', () => {
     // fires `tech_unlocked` with tier 1 exactly, given the exponential cost
     // curve introduced in the post-1D polish pass.
     community.research.contribute(
-      // Enough to cross the Tier 1 boundary but not the Tier 2 one.
-      1800,
+      // Enough to cross Tier 1 (cost 500) but not Tier 2 (cost 400 additional
+      // — the remainder after T1 unlock is ~50, well short).
+      550,
       engine.events,
       0,
     );

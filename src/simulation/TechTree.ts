@@ -29,29 +29,34 @@ import type { EventBus } from './EventBus';
 export type TechTier = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /**
- * Exponential progression — each step roughly 1.4× the previous, so late
- * tiers feel earned. Numbers calibrated against a 12-agent community with
- * 2–3 agents researching dedicated and modest winter-shelter study:
+ * Exponential progression, rebalanced after playtest.
  *
- *   Tier 1 unlocks around year 1       (1800 ticks ≈ 1.25 years)
- *   Tier 2 unlocks around year 3       (2700 additional)
- *   Tier 3 unlocks around year 6       (4000 additional)
- *   Tier 4 unlocks around year 10      (6000 additional)
- *   Tier 5 unlocks around year 16      (9000 additional)
- *   Tier 6 unlocks around year 26      (14000 additional)
+ * Previous curve (1800/2700/4000/6000/9000/14000) produced a Tier 1 unlock
+ * at Day 932 and a full game well past 100 years — the tech tree effectively
+ * never progressed. Agents only research opportunistically (needs must be
+ * met first), so the effective rate is ~2 research/day for a 12-agent
+ * village rather than the theoretical 12-48/day.
  *
- * Tunable — playtesting can reduce the top bands if victory feels too
- * distant. The curve keeps the first two tiers reachable in-run while
- * making Tier 6 a genuine long-term commitment.
+ * New targets (cumulative in-game days under a typical Quick Play mix):
+ *   Tier 1 (thermometer):        ~250 days      (2-3 years)
+ *   Tier 2 (rain gauge + anem):  ~450 days      (~4 years)
+ *   Tier 3 (BAROMETER — mid):    ~900 days      (~7-8 years)
+ *   Tier 4 (weather station):    ~1400 days     (~12 years)
+ *   Tier 5 (z500 / circulation): ~2000 days     (~17 years)
+ *   Tier 6 (omniscience):        ~2800 days     (~23 years)
+ *
+ * Full game ≈ 20-30 in-game years per spec brief. The Tier 3 barometer is
+ * pitched as the mid-game breakthrough — prediction accuracy should jump
+ * measurably there.
  */
 export const TIER_COST_TICKS: Record<TechTier, number> = {
   0: 0,
-  1: 1800,
-  2: 2700,
-  3: 4000,
-  4: 6000,
-  5: 9000,
-  6: 14000,
+  1: 500,
+  2: 400,
+  3: 900,
+  4: 1000,
+  5: 1400,
+  6: 1600,
 };
 
 /** Static metadata describing what each tier gives the village. */
