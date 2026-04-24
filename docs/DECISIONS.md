@@ -249,6 +249,13 @@
 **Affects:** WeatherEffects mounts in shell.mapHost; styles.ts ships the effect class rules and animations.
 **Spec ref:** Sections 2.3 (extreme events), 2.11 (narrative / event log)
 
+### 2026-04-24 — Phase 1D — tech tree, communication, multi-settlement, endgame
+**Decision:** Introduce `ResearchLog` per Community with linear tier costs; wire the existing `research` action to contribute one research-tick per agent-tick spent on a research-building tile; tier unlocks widen the agent's `Observation.unlockedTiers`, z500 anomaly becomes visible at Tier 5, and a shared-observation pool populates Observation.extensions at Tier 4. `GameConfig.settlements` is optional; when present the engine spawns one Community per settlement with its own centre and brainMix. Victory = every community at Tier 6 + population mean Brier ≤ 0.1.
+**Alternatives:** Research as a free-standing 'research points per tick' global counter (loses per-community signal); tech-tree mutates simulation state (breaks the immutable-terrain principle).
+**Reasoning:** The spec calls for per-community tech trees and a HiveMind convergence view. Keeping ResearchLog on each Community object makes both natural; the engine simply iterates communities and lets each progress independently. Observations remain a plain record — we extend them via the reserved `extensions` bag and `unlockedTiers`, so learning brains can start reading the new signals without an interface churn.
+**Affects:** simulation/TechTree.ts, Community now carries a ResearchLog and a sharedObservations pool, BuildingLayer gains 'research' kind, EventBus gets tech_unlocked + observation_shared + victory reason.
+**Spec ref:** Sections 2.5 (tech tree), 2.8 (hive mind), 2.9 (endgame), "Architecture Implications for v1" items 5 and 7.
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.

@@ -394,6 +394,42 @@ export class SimulationEngine {
     // at tick t-1, so resolve here.
     this.predictions.resolve(t, regional);
 
+    // Victory check — fires when every community has Tier 6 AND mean Brier
+    // over the living population is low enough (rough proxy for "accurate
+    // predictions across the board").
+    if (!this.gameOver && this.communities.size > 0 && this.livingAgents().length > 0) {
+      let allOmniscient = true;
+      for (const c of this.communities.values()) {
+        if (c.research.currentTier < 6) { allOmniscient = false; break; }
+      }
+      if (allOmniscient) {
+        let brierSum = 0;
+        let brierN = 0;
+        for (const a of this.livingAgents()) {
+          const s = this.predictions.agentSkill(a.id);
+          if (s.samples >= 10) {
+            brierSum += s.brierMean;
+            brierN++;
+          }
+        }
+        if (brierN > 0 && brierSum / brierN < 0.1) {
+          this.gameOver = true;
+          let total = 0;
+          for (const v of Object.values(this.deathsByCause)) total += v ?? 0;
+          this.events.emit({
+            type: 'game_over',
+            tick: t,
+            reason: 'victory',
+            deathsByCause: { ...this.deathsByCause },
+            totalDeaths: total,
+            gameDay: gameDayAtTick(t, this.config.time.ticksPerDay),
+            year: yearAtTick(t, this.config.time.ticksPerDay, this.config.time.daysPerSeason),
+          });
+          this.setSpeed('paused');
+        }
+      }
+    }
+
     // Extinction check — only if this run ever had living agents.
     if (!this.gameOver && this.agents.size > 0 && this.livingAgents().length === 0) {
       this.gameOver = true;
@@ -419,7 +455,10 @@ export class SimulationEngine {
     const terrain = this.world.terrainAt(agent.x, agent.y);
     const inShelter = this.buildings.shelterAt(agent.x, agent.y);
     const nearby = this.computeNearbyResources(agent.x, agent.y);
-    return agent.toObservation(t, season, terrain, {
+    const community = this.communities.get(agent.communityId);
+    const tier = community?.research.currentTier ?? 0;
+    const z500 = tier >= 5 ? this.weather.regional().z500Anomaly : 0;
+    const obs = agent.toObservation(t, season, terrain, {
       temperatureC: tile.temperatureC,
       precipitation: tile.precipitation,
       pressureAnomalyHpa: tile.pressureAnomalyHpa,
@@ -427,8 +466,32 @@ export class SimulationEngine {
       windDirection: Math.atan2(tile.windV, tile.windU),
       humidity: tile.humidity,
       cloudCover: tile.cloudCover,
-      z500Anomaly: 0,
+      z500Anomaly: z500,
     }, inShelter, nearby);
+    // Dynamic tiers: replace the default [0] with the community's actual
+    // unlocked tiers. Learning brains read this to decide which senses
+    // they're allowed to rely on.
+    const tiers: number[] = [];
+    for (let i = 0; i <= tier; i++) tiers.push(i);
+    (obs as { unlockedTiers: readonly number[] }).unlockedTiers = tiers;
+    // Tier 4+: expose a brief summary of the community's shared-observation
+    // pool through the reserved extensions bag. Brains that know to look for
+    // these keys get a rudimentary ensemble signal.
+    if (tier >= 4 && community && community.sharedObservations.length > 0) {
+      let tempSum = 0;
+      let precipSum = 0;
+      for (const s of community.sharedObservations) {
+        tempSum += s.temperatureC;
+        precipSum += s.precipitation;
+      }
+      const n = community.sharedObservations.length;
+      (obs as { extensions?: Readonly<Record<string, number>> }).extensions = {
+        communityMeanTempC: tempSum / n,
+        communityMeanPrecip: precipSum / n,
+        communitySharedCount: n,
+      };
+    }
+    return obs;
   }
 
   /**
@@ -558,6 +621,18 @@ export class SimulationEngine {
       actions.push({ kind: 'build', building: 'house' });
     }
 
+    // Research — available when standing at a research building (tier < 6).
+    const research = this.buildings.researchAt(agent.x, agent.y);
+    const community = this.communities.get(agent.communityId);
+    if (research && community && community.research.currentTier < 6) {
+      actions.push({ kind: 'research' });
+    }
+
+    // Share observation — available once the community has unlocked Tier 4.
+    if (community && community.research.currentTier >= 4) {
+      actions.push({ kind: 'share_observation', targetAgentId: 0 });
+    }
+
     return actions;
   }
 
@@ -598,6 +673,38 @@ export class SimulationEngine {
         if (res.ok) {
           agent.inventory.wood -= HOUSE_WOOD_COST;
         }
+        break;
+      }
+      case 'research': {
+        const community = this.communities.get(agent.communityId);
+        if (!community) break;
+        if (!this.buildings.researchAt(agent.x, agent.y)) break;
+        // One research-tick per agent-tick at the building.
+        community.research.contribute(1, this.events, t);
+        break;
+      }
+      case 'share_observation': {
+        const community = this.communities.get(agent.communityId);
+        if (!community || community.research.currentTier < 4) break;
+        const tile = this.weather.tileAt(agent.x, agent.y);
+        community.sharedObservations.push({
+          agentId: agent.id,
+          temperatureC: tile.temperatureC,
+          precipitation: tile.precipitation,
+          tick: t,
+        });
+        // Bound the pool so it doesn't grow forever — keep last 32 observations.
+        while (community.sharedObservations.length > 32) {
+          community.sharedObservations.shift();
+        }
+        this.events.emit({
+          type: 'observation_shared',
+          tick: t,
+          fromAgentId: agent.id,
+          communityId: community.id,
+          temperatureC: tile.temperatureC,
+          precipitation: tile.precipitation,
+        });
         break;
       }
       default:
@@ -652,10 +759,16 @@ export class SimulationEngine {
   // Spawn
 
   private spawnInitialCommunity(): void {
+    // Multi-settlement mode — iterate config.settlements.
+    if (this.config.settlements && this.config.settlements.length > 0) {
+      const takenNames = new Set<string>();
+      this.config.settlements.forEach((s, idx) => this.spawnSettlement(s, idx, takenNames));
+      return;
+    }
+    // Single-community fallback.
     const size = this.config.population.startingPopulation;
     if (size <= 0) return;
 
-    // Centre the community around a passable tile near the map centre.
     const cx = Math.floor(this.world.width / 2);
     const cy = Math.floor(this.world.height / 2);
     const centre = this.findNearestPassable(cx, cy) ?? { x: cx, y: cy };
@@ -669,8 +782,6 @@ export class SimulationEngine {
 
     this.placeStarterBuildings(centre, community.id);
 
-    // Evolutionary population runs generation steps for this community if
-    // the default brain is evolutionary. Per-community overrides in 1D.
     if (this.config.brains.defaultBrainType === 'evolutionary') {
       this.evolutionaryPops.set(
         community.id,
@@ -684,10 +795,7 @@ export class SimulationEngine {
     }
 
     const takenNames = new Set<string>();
-    // Build an explicit brain-assignment queue from config.brains.mix. Agents
-    // are assigned in the order they spawn. If the mix is missing or does
-    // not sum to size, the remainder falls back to defaultBrainType.
-    const brainQueue = this.buildBrainQueue(size);
+    const brainQueue = this.buildBrainQueue(size, this.config.brains.mix);
     for (let i = 0; i < size; i++) {
       const archetype = ARCHETYPE_IDS[i % ARCHETYPE_IDS.length]!;
       const traits =
@@ -727,11 +835,13 @@ export class SimulationEngine {
 
   /**
    * Build a deterministic, shuffled list of brain types — one per agent —
-   * from the config.brains.mix map. Slots beyond the allocated sum get the
-   * default brain type.
+   * from a mix map. Slots beyond the allocated sum fall back to
+   * config.brains.defaultBrainType.
    */
-  private buildBrainQueue(size: number): import('@/config').BrainType[] {
-    const mix = this.config.brains.mix ?? {};
+  private buildBrainQueue(
+    size: number,
+    mix: Readonly<Partial<Record<import('@/config').BrainType, number>>> = {},
+  ): import('@/config').BrainType[] {
     const queue: import('@/config').BrainType[] = [];
     for (const [kind, count] of Object.entries(mix) as [
       import('@/config').BrainType,
@@ -741,7 +851,6 @@ export class SimulationEngine {
     }
     while (queue.length < size) queue.push(this.config.brains.defaultBrainType);
     if (queue.length > size) queue.length = size;
-    // Shuffle with the spawn RNG so brain types interleave across the village.
     for (let i = queue.length - 1; i > 0; i--) {
       const j = this.rng.nextInt(0, i);
       const tmp = queue[i]!;
@@ -749,6 +858,66 @@ export class SimulationEngine {
       queue[j] = tmp;
     }
     return queue;
+  }
+
+  /** Multi-settlement spawn. Each settlement lands in its own region. */
+  private spawnSettlement(
+    spec: import('@/config').SettlementConfig,
+    index: number,
+    takenNames: Set<string>,
+  ): void {
+    const size = spec.populationSize;
+    if (size <= 0) return;
+    const cx = Math.max(1, Math.min(this.world.width - 2, Math.round(spec.location.x * this.world.width)));
+    const cy = Math.max(1, Math.min(this.world.height - 2, Math.round(spec.location.y * this.world.height)));
+    const centre = this.findNearestPassable(cx, cy) ?? { x: cx, y: cy };
+    const id = spec.id ?? `community-${index}`;
+    const name = spec.name ?? `Settlement ${index + 1}`;
+    const community = new Community({ id, name, centre });
+    this.communities.set(id, community);
+    this.placeStarterBuildings(centre, id);
+
+    if (this.config.brains.defaultBrainType === 'evolutionary') {
+      this.evolutionaryPops.set(
+        id,
+        new EvolutionaryPopulation({
+          communityId: id,
+          rng: mulberry32(combineSeeds(this.config.world.seed, 0xe0_10_a1_09, index)),
+          generationTicks: () => 240,
+          onEvent: (ev) => this.events.emit(ev),
+        }),
+      );
+    }
+
+    const brainQueue = this.buildBrainQueue(size, spec.brainMix ?? {});
+    for (let i = 0; i < size; i++) {
+      const archetype = ARCHETYPE_IDS[i % ARCHETYPE_IDS.length]!;
+      const traits =
+        this.config.population.traitMode === 'active'
+          ? rollTraits(archetype, this.rng)
+          : neutralTraits();
+      const spawn =
+        this.findNearestPassable(
+          centre.x + this.rng.nextInt(-3, 3),
+          centre.y + this.rng.nextInt(-3, 3),
+        ) ?? centre;
+      const nm = pickName(this.rng, takenNames);
+      takenNames.add(nm);
+      const brainType = brainQueue[i] ?? this.config.brains.defaultBrainType;
+      const agent = this.buildAgent(archetype, traits, spawn.x, spawn.y, id, nm, brainType);
+      community.addAgent(agent);
+      this.agents.set(agent.id, agent);
+      this.events.emit({
+        type: 'agent_spawned',
+        tick: 0,
+        agentId: agent.id,
+        communityId: id,
+        archetype,
+        brainType: agent.brain.type,
+        x: agent.x,
+        y: agent.y,
+      });
+    }
   }
 
   /**
@@ -788,10 +957,23 @@ export class SimulationEngine {
       this.buildings.place('storage', storageSpot.x, storageSpot.y, communityId, 0);
       placedTiles.add(key(storageSpot.x, storageSpot.y));
     }
+    // Research building — enables the tech tree for this community.
+    const researchSpot = this.findFreePassable(centre.x + 2, centre.y - 1, placedTiles);
+    if (researchSpot) {
+      this.buildings.place('research', researchSpot.x, researchSpot.y, communityId, 0);
+      placedTiles.add(key(researchSpot.x, researchSpot.y));
+    }
     const wellSpot = this.findNearestWaterAdjacent(centre.x, centre.y, 30);
     if (wellSpot && !placedTiles.has(key(wellSpot.x, wellSpot.y))) {
       this.buildings.place('well', wellSpot.x, wellSpot.y, communityId, 0);
     }
+  }
+
+  /** Returns the Community an agent belongs to (or undefined if orphaned). */
+  communityOf(agentId: number): Community | undefined {
+    const agent = this.agents.get(agentId);
+    if (!agent) return undefined;
+    return this.communities.get(agent.communityId);
   }
 
   private findFreePassable(

@@ -150,8 +150,14 @@ export class BuildingLayer {
         return isPassable(terrainKind) && this.hasWaterNeighbour(x, y);
       case 'house':
       case 'storage':
+      case 'research':
         return isPassable(terrainKind);
     }
+  }
+
+  researchAt(x: number, y: number): Building | undefined {
+    const b = this.at(x, y);
+    return b?.kind === 'research' ? b : undefined;
   }
 
   toSnapshot(): BuildingsSnapshot {

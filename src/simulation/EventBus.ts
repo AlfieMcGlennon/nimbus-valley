@@ -63,7 +63,7 @@ export interface SpeedChangeEvent extends BaseEvent {
 export type AgentDeathCause = 'starvation' | 'exposure' | 'dehydration' | 'health';
 export type AgentNeedName = 'food' | 'warmth' | 'health' | 'water' | 'energy';
 export type CropLossReason = 'frost' | 'drought' | 'storm' | 'out_of_season';
-export type BuildingKind = 'house' | 'farm' | 'storage' | 'well';
+export type BuildingKind = 'house' | 'farm' | 'storage' | 'well' | 'research';
 
 export interface AgentSpawnedEvent extends BaseEvent {
   type: 'agent_spawned';
@@ -146,7 +146,7 @@ export interface BuildingDemolishedEvent extends BaseEvent {
 
 export interface GameOverEvent extends BaseEvent {
   type: 'game_over';
-  reason: 'extinction' | 'player_ended';
+  reason: 'extinction' | 'player_ended' | 'victory';
   /** Per-cause death tally across the run — useful for a summary screen. */
   deathsByCause: Readonly<Partial<Record<AgentDeathCause, number>>>;
   totalDeaths: number;
@@ -173,6 +173,22 @@ export interface BrainGenerationEvent extends BaseEvent {
   bestFitness: number;
 }
 
+// ---- Phase 1D events ----
+
+export interface TechUnlockedEvent extends BaseEvent {
+  type: 'tech_unlocked';
+  communityId: string;
+  tier: number;
+}
+
+export interface ObservationSharedEvent extends BaseEvent {
+  type: 'observation_shared';
+  fromAgentId: number;
+  communityId: string;
+  temperatureC: number;
+  precipitation: number;
+}
+
 /** Discriminated union of every emittable event. Extend as phases land. */
 export type SimEvent =
   | TickEvent
@@ -192,7 +208,9 @@ export type SimEvent =
   | BuildingDemolishedEvent
   | GameOverEvent
   | BrainLearnedEvent
-  | BrainGenerationEvent;
+  | BrainGenerationEvent
+  | TechUnlockedEvent
+  | ObservationSharedEvent;
 
 export type SimEventType = SimEvent['type'];
 

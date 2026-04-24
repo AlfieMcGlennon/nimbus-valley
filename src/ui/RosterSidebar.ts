@@ -265,5 +265,7 @@ function buildingGlyph(kind: Building['kind']): string {
       return `<svg width="14" height="14" viewBox="0 0 14 14"><rect x="1.5" y="1.5" width="11" height="11" fill="#a0733c" stroke="#4b3a1f" stroke-width="0.8"/><line x1="1.5" y1="1.5" x2="12.5" y2="12.5" stroke="#4b3a1f" stroke-width="0.8"/><line x1="12.5" y1="1.5" x2="1.5" y2="12.5" stroke="#4b3a1f" stroke-width="0.8"/></svg>`;
     case 'well':
       return `<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="8" r="4.5" fill="#8a8a8a" stroke="#3a3a3a" stroke-width="0.8"/><circle cx="7" cy="8" r="2.4" fill="#2f5aa8"/><line x1="2" y1="3" x2="12" y2="3" stroke="#4b3a1f" stroke-width="0.8"/></svg>`;
+    case 'research':
+      return `<svg width="14" height="14" viewBox="0 0 14 14"><rect x="1" y="4" width="12" height="9" fill="#2a3550" stroke="#d4a256" stroke-width="0.8"/><path d="M5,4 L7,1 L9,4 Z" fill="#d4a256"/><circle cx="7" cy="9" r="2" fill="#f0c266"/></svg>`;
   }
 }

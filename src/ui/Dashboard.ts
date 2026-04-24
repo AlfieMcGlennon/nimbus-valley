@@ -8,6 +8,7 @@ import { ensureStyles } from './styles';
 import { mountAgentInspector } from './AgentInspector';
 import { mountAnalytics } from './Analytics';
 import { mountBrainComparison } from './BrainComparison';
+import { mountHiveMindView } from './HiveMindView';
 import type { SelectionStore } from './selection';
 
 export function mountDashboard(
@@ -35,11 +36,16 @@ export function mountDashboard(
   compareHandle.setVisible(true);
   container.appendChild(compareSection);
 
+  const hiveSection = section('Hive mind');
+  const hiveCleanup = mountHiveMindView(hiveSection, engine);
+  container.appendChild(hiveSection);
+
   return () => {
     analyticsDetach();
     analyticsHandle.destroy();
     inspectorCleanup();
     compareHandle.destroy();
+    hiveCleanup();
     container.remove();
   };
 }

@@ -122,7 +122,7 @@ export function mountGameOverOverlay(
 
   // ---- Rendering ----
   const renderSummary = (ev: {
-    reason: 'extinction' | 'player_ended';
+    reason: 'extinction' | 'player_ended' | 'victory';
     totalDeaths: number;
     gameDay: number;
     year: number;
@@ -137,15 +137,21 @@ export function mountGameOverOverlay(
     const eyebrow = document.createElement('div');
     eyebrow.className = 'nv-gameover-eyebrow';
     eyebrow.textContent =
-      ev.reason === 'player_ended' ? 'Season concluded' : 'The village has fallen';
+      ev.reason === 'victory'
+        ? 'The sky is known'
+        : ev.reason === 'player_ended'
+          ? 'Season concluded'
+          : 'The village has fallen';
     panel.appendChild(eyebrow);
 
     const title = document.createElement('h1');
     title.className = 'nv-gameover-title';
     title.textContent =
-      ev.reason === 'player_ended'
-        ? 'A report from the field'
-        : 'And the sky remained';
+      ev.reason === 'victory'
+        ? 'Weather, measured.'
+        : ev.reason === 'player_ended'
+          ? 'A report from the field'
+          : 'And the sky remained';
     panel.appendChild(title);
 
     const sub = document.createElement('div');

@@ -127,6 +127,24 @@ export class RuleBasedBrain implements BrainInterface {
       }
     }
 
+    // Rule 2c — research when safe. If needs are fine, warmth is OK, and the
+    // agent is standing at a research building, spend a tick on research.
+    if (
+      needs.food > LOW && needs.water > LOW && needs.warmth > LOW && needs.energy > CRIT &&
+      available.some((a) => a.kind === 'research')
+    ) {
+      return this.commit({ kind: 'research' }, available);
+    }
+
+    // Rule 2d — if the community has tier-4 communication unlocked and we're
+    // nowhere near a crisis, contribute an observation to the pool sometimes.
+    if (
+      available.some((a) => a.kind === 'share_observation') &&
+      needs.food > 0.5 && needs.water > 0.5 && this.rng.chance(0.08)
+    ) {
+      return this.commit({ kind: 'share_observation', targetAgentId: 0 }, available);
+    }
+
     // Rule 3 — seasonal farming.
     if (obs.season === 'spring' && obs.terrain === 'fertile_soil' &&
         available.some((a) => a.kind === 'plant')) {

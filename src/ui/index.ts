@@ -10,6 +10,7 @@ export * from './Dashboard';
 export * from './AgentInspector';
 export * from './Analytics';
 export * from './BrainComparison';
+export * from './HiveMindView';
 export * from './Toolbar';
 export * from './WeatherEffects';
 export * from './GameOverOverlay';

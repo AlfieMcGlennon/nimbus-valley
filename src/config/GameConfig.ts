@@ -80,6 +80,20 @@ export interface PopulationConfig {
   traitMode: TraitMode;
 }
 
+/**
+ * Phase 1D multi-settlement specification. If absent, the engine spawns a
+ * single default community using `population` + `brains`. If provided, each
+ * entry spawns its own community in a quadrant of the map.
+ */
+export interface SettlementConfig {
+  id?: string;
+  name?: string;
+  /** Relative position on the map, 0..1 in each axis. */
+  location: { x: number; y: number };
+  populationSize: number;
+  brainMix?: Readonly<Partial<Record<BrainType, number>>>;
+}
+
 /** Phase 1C brain assignment — default brain plus optional per-kind mix. */
 export interface BrainAssignmentConfig {
   /** Default brain type. Used for any agent not covered by mix allocation. */
@@ -122,4 +136,6 @@ export interface GameConfig {
   research: ResearchConfig;
   player: PlayerConfig;
   render: RenderConfig;
+  /** Optional multi-settlement layout. If omitted, a single community spawns. */
+  settlements?: readonly SettlementConfig[];
 }

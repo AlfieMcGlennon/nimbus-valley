@@ -280,8 +280,37 @@ export class GameScene extends Phaser.Scene {
         case 'well':
           this.drawWellIcon(g, cx, cy, size, stroke);
           break;
+        case 'research':
+          this.drawResearchIcon(g, cx, cy, size, stroke);
+          break;
       }
     }
+  }
+
+  private drawResearchIcon(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    size: number,
+    stroke: number,
+  ): void {
+    const half = size / 2;
+    // Observatory tower — dark base with a brass dome.
+    g.fillStyle(0x2a3550, 1);
+    g.fillRect(cx - half, cy - half * 0.5, size, half * 1.5);
+    g.lineStyle(stroke, 0xd4a256, 1);
+    g.strokeRect(cx - half, cy - half * 0.5, size, half * 1.5);
+    // Dome.
+    g.fillStyle(0xd4a256, 1);
+    g.beginPath();
+    g.moveTo(cx - half * 0.7, cy - half * 0.5);
+    g.lineTo(cx, cy - half);
+    g.lineTo(cx + half * 0.7, cy - half * 0.5);
+    g.closePath();
+    g.fillPath();
+    // Lens.
+    g.fillStyle(0xf0c266, 1);
+    g.fillCircle(cx, cy + half * 0.2, Math.max(2, size * 0.15));
   }
 
   private drawHouseIcon(

@@ -6,10 +6,42 @@
 
 ## Current Status
 
-**Phase:** 1D — Tech Tree + Multi-settlement. **Not started.**
-**Last milestone:** v0.1-ux-pass — UX overhaul (start screen, HUD, roster, analytics, game-over summary, seasonal rule brain, bigger buildings and agents).
+**Phase:** 1D — Tech Tree + Multi-settlement. **Complete.**
+**Last milestone:** v0.1-phase1d — research building, tech tree, dynamic observation tiers, inter-agent communication, multi-settlement support, HiveMind view, victory condition.
 **Date:** 2026-04-24
-**Build state:** green; 106 unit tests across 17 files.
+**Build state:** green; 115 unit tests across 19 files.
+
+---
+
+## Phase 1D Implementation Plan
+
+### Goal
+
+Research, tool unlocks, inter-agent communication, multi-settlement support, HiveMind convergence view, and an endgame trigger. The player should see independent communities converge (or not) on similar prediction strategies as they progress the tech tree.
+
+### Test criteria (spec)
+
+1. Prediction accuracy measurably improves as agents unlock new tools.
+2. Inter-settlement communication improves both communities.
+3. The game reaches a natural endpoint (victory via omniscience).
+
+### Architectural invariants (new to 1D)
+
+- **`TechTree` is per-community.** 1D introduces multiple communities; each has its own tier progress. The shared knowledge base of v3C is deliberately deferred.
+- **Dynamic Observation.** The `Observation` shape already has `unlockedTiers` and an `extensions` bag. 1D fills these in so learning brains (especially PPO and NN, which use the flat encoder) actually consume new senses. The encoder grows a few dims per tier but stays deterministic given the set of unlocked tiers.
+- **Community as spawn unit.** `SimulationEngine` already iterates `this.communities`. Multi-settlement = just more Community instances at construction. Per-community brain-mix is a config extension that the engine maps to the existing spawn path.
+- **Endgame is an engine concern.** Victory fires the existing `game_over` event with a new `reason: 'victory'`. The summary UI paints it with a different headline.
+
+### Execution order
+
+1. `Research.ts` — TechTree model and `ResearchLog` (per-community tier + tier-progress map). Pure data + per-tick progress accumulator. Tests.
+2. Engine integration: research action side-effect (requires being on a research-building tile OR a new "camp" for early tiers) accrues progress; on threshold → tier unlock + event.
+3. Tier → Observation widening: `encodeObservation` varies output length by agent's community's unlocked tiers; a `communityOf(agent)` helper lives on the engine.
+4. `share_observation` action. ObservationRelay at community level. Tier 4 unlock enables it.
+5. Multi-settlement: `GameConfig` grows `settlements: SettlementConfig[]` (optional; if absent, 1 default community). Engine iterates and spawns each with its own brain mix + centre.
+6. HiveMindView: dashboard section rendering per-community skill curves + tech tier + strategy snapshot.
+7. Endgame: victory predicate = every community has Tier 6 + brier-mean ≤ threshold. Fires game_over.
+8. Tests, docs, tag `v0.1-phase1d`.
 
 ## What Has Been Completed
 
@@ -259,3 +291,4 @@ Placeholders: small filled circles per agent (archetype colour + health ring). O
 | 2026-04-24 | 1C | Reward + encoder + action canon + MLP + Q-learning + NN + Evolutionary + PPO + BrainFactory + agent round-trip + inspector detail + BrainComparison | ~13 new files; 105 tests green; v0.1-phase1c tag |
 | 2026-04-24 | UX pass | Start screen + persistent HUD + roster sidebar + analytics + toolbar + improved game-over. Seasonal rule brain with autumn build + winter drift-home. Bigger buildings with kind-specific icons; archetype-shaped agents. Agent names. 4 starter houses. | ~8 new UI modules; 106 tests green; v0.1-ux-pass tag |
 | 2026-04-24 | UX 2 | Full design redesign: dock-grid shell with collapsible rails + Phaser canvas resize bridge. Observatory aesthetic (Cormorant / Manrope / IBM Plex Mono, brass/ink palette). Atmospheric start screen with drifting clouds + brain-mix sliders. Rich game-over report with biographies, brain table, population & skill curves, JSON export. Weather screen effects (rain streaks, heatwave wash, frost vignette) + narrative banners. Sortable compact roster with archetype glyphs. `engine.forceEnd()` + End & Summarise toolbar button. Brain-mix allocation supported at engine spawn. | ~6 new/rewritten UI modules; styles.ts fully rewritten; 106 tests still green; v0.1-ux2 tag |
+| 2026-04-24 | 1D | TechTree per-community with linear tier costs; research action + research building; dynamic Observation tiers + z500 unlock; Tier-4 shared-observation pool via extensions; multi-settlement support via `config.settlements`; HiveMindView dashboard section; victory condition (all communities Tier 6 + low Brier). | simulation/TechTree.ts, HiveMindView, engine wiring; 115 tests; v0.1-phase1d tag |

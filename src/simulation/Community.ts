@@ -11,6 +11,7 @@
 // then, this class is intentionally slim.
 
 import type { Agent, AgentId } from './Agent';
+import { ResearchLog } from './TechTree';
 
 export type CommunityId = string;
 
@@ -39,15 +40,20 @@ export class Community {
   readonly id: CommunityId;
   readonly name: string;
   readonly centre: Readonly<{ x: number; y: number }>;
+  readonly research: ResearchLog;
 
   private readonly agents: Map<AgentId, Agent> = new Map();
 
   shared: CommunityShared = { food: 0, wood: 0, stone: 0, water: 0 };
 
+  /** Most recent shared observations — Tier-4 communication pool. */
+  sharedObservations: { agentId: number; temperatureC: number; precipitation: number; tick: number }[] = [];
+
   constructor(init: CommunityInit) {
     this.id = init.id;
     this.name = init.name;
     this.centre = init.centre;
+    this.research = new ResearchLog(init.id);
   }
 
   addAgent(agent: Agent): void {

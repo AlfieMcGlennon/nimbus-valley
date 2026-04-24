@@ -15,4 +15,5 @@ export * from './Community';
 export * from './Buildings';
 export * from './Crops';
 export * from './Reward';
+export * from './TechTree';
 export * from './SimulationEngine';
