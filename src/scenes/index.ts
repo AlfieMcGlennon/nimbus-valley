@@ -1,2 +1,4 @@
-// Barrel for src/scenes/. Populated as Phaser scenes land.
-export {};
+// Barrel for src/scenes/.
+export * from './BootScene';
+export * from './MenuScene';
+export * from './GameScene';
