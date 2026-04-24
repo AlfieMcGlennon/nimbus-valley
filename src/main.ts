@@ -10,7 +10,10 @@ import type { BrainType, GameConfig } from '@/config';
 import { SimulationEngine } from '@/simulation';
 import { BootScene, GameScene, MenuScene } from '@/scenes';
 import {
+  ChronicleStore,
   SelectionStore,
+  attachChronicleDetectors,
+  mountChronicleToast,
   mountDashboard,
   mountGameOverOverlay,
   mountHud,
@@ -70,6 +73,7 @@ function startSession(result: StartResult): void {
 
   const engine = new SimulationEngine(config);
   const selection = new SelectionStore();
+  const chronicle = new ChronicleStore();
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -105,8 +109,10 @@ function startSession(result: StartResult): void {
       },
     }),
   );
-  cleanups.push(mountDashboard(shell.dashboard, engine, selection));
+  cleanups.push(attachChronicleDetectors(chronicle, engine));
+  cleanups.push(mountDashboard(shell.dashboard, engine, selection, chronicle));
   cleanups.push(mountWeatherEffects(shell.mapHost, engine));
+  cleanups.push(mountChronicleToast(shell.mapHost, chronicle));
   cleanups.push(
     mountToolbar(shell.mapHost, [
       {

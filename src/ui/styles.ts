@@ -1245,6 +1245,89 @@ html, body {
    Misc helpers.
    ===================================================================== */
 
+/* =====================================================================
+   Chronicle
+   ===================================================================== */
+
+.nv-chronicle-toast {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  max-width: 560px;
+  padding: 10px 18px;
+  background: rgba(10, 13, 23, 0.88);
+  border: 1px solid var(--nv-hair-warm);
+  border-left: 2px solid var(--nv-brass);
+  border-radius: 2px;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--nv-ink);
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 500ms ease, transform 500ms ease;
+  pointer-events: none;
+  z-index: 30;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.nv-chronicle-toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.nv-chronicle-toast[data-severity='warning'] { border-left-color: var(--nv-heat); color: #f0d4a8; }
+.nv-chronicle-toast[data-severity='celebration'] { border-left-color: var(--nv-brass-bright); }
+.nv-chronicle-toast[data-severity='dirge'] { border-left-color: var(--nv-storm); color: #e8c0c0; }
+
+.nv-chronicle-log {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px 0;
+  font-family: var(--nv-font-display);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--nv-ink-soft);
+}
+
+.nv-chronicle-row {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 8px;
+  padding: 6px 2px;
+  border-bottom: 1px dashed var(--nv-hair);
+}
+
+.nv-chronicle-row:last-child { border-bottom: none; }
+
+.nv-chronicle-day {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.04em;
+  padding-top: 2px;
+}
+
+.nv-chronicle-text {
+  font-style: italic;
+  color: var(--nv-ink);
+}
+
+.nv-chronicle-row[data-severity='warning'] .nv-chronicle-text { color: var(--nv-heat); }
+.nv-chronicle-row[data-severity='celebration'] .nv-chronicle-text { color: var(--nv-brass-bright); }
+.nv-chronicle-row[data-severity='dirge'] .nv-chronicle-text { color: #d8a8a8; }
+
+.nv-chronicle-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  color: var(--nv-ink-dim);
+}
+
 .nv-chip {
   display: inline-flex;
   align-items: center;

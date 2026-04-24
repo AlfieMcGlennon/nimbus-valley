@@ -9,18 +9,25 @@ import { mountAgentInspector } from './AgentInspector';
 import { mountAnalytics } from './Analytics';
 import { mountBrainComparison } from './BrainComparison';
 import { mountHiveMindView } from './HiveMindView';
+import { mountChronicleLog } from './ChronicleLog';
+import type { ChronicleStore } from './Chronicle';
 import type { SelectionStore } from './selection';
 
 export function mountDashboard(
   host: HTMLElement,
   engine: SimulationEngine,
   selection: SelectionStore,
+  chronicle: ChronicleStore,
 ): () => void {
   ensureStyles();
 
   const container = document.createElement('div');
   container.className = 'nv-dashboard';
   host.appendChild(container);
+
+  const chronicleSection = section('Valley Chronicle');
+  const chronicleCleanup = mountChronicleLog(chronicleSection, chronicle);
+  container.appendChild(chronicleSection);
 
   const analyticsSection = section('Signals');
   const analyticsHandle = mountAnalytics(analyticsSection);
@@ -46,6 +53,7 @@ export function mountDashboard(
     inspectorCleanup();
     compareHandle.destroy();
     hiveCleanup();
+    chronicleCleanup();
     container.remove();
   };
 }
