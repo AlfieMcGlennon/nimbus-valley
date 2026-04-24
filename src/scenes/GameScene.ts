@@ -18,10 +18,7 @@
 
 import Phaser from 'phaser';
 
-import {
-  ARCHETYPES,
-  type ArchetypeId,
-} from '@/data';
+import type { ArchetypeId } from '@/data';
 import type { SimulationEngine, Agent, Building, Season } from '@/simulation';
 import type { SelectionStore } from '@/ui';
 
@@ -33,7 +30,7 @@ import {
   TEMP_TINT_COOL,
   TEMP_TINT_WARM,
 } from './palette';
-import { bakeTerrainCanvas, buildingSprite } from './pixelArt';
+import { bakeTerrainCanvas, buildingSprite, villagerSprite } from './pixelArt';
 
 const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 3;
@@ -54,6 +51,8 @@ export class GameScene extends Phaser.Scene {
   /** Keyed by building.id — lets us create and destroy sprites with the event
    *  stream instead of rebuilding every frame. */
   private readonly buildingSprites: Map<number, Phaser.GameObjects.Image> = new Map();
+  /** Keyed by agent.id — one sprite per living villager. */
+  private readonly agentSprites: Map<number, Phaser.GameObjects.Image> = new Map();
   private terrainImage: Phaser.GameObjects.Image | null = null;
   private currentBakedSeason: Season | null = null;
 
@@ -322,37 +321,69 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     const px = this.tilePx;
     const zoom = this.cameras.main.zoom || 1;
-    // Agents should feel like characters on a scaled board: slightly
-    // smaller than the tile so they don't visually overlap neighbours at
-    // mid-zoom, but with a screen-space floor so they never disappear.
-    const baseWorldRadius = Math.max(px * 0.48, 3);
-    const minScreenRadius = 5;
-    const radius = Math.max(baseWorldRadius, minScreenRadius / zoom);
     const selectedId = this.selection.selectedAgentId;
 
+    // Sync sprite instances with current living agents.
+    const livingIds = new Set<number>();
     for (const agent of this.engine.livingAgents()) {
-      const archetype = agent.archetype as ArchetypeId;
-      const colour = ARCHETYPES[archetype]?.colour ?? 0xffffff;
+      livingIds.add(agent.id);
+      let sprite = this.agentSprites.get(agent.id);
+      if (!sprite) {
+        sprite = this.createAgentSprite(agent);
+        this.agentSprites.set(agent.id, sprite);
+      }
+      // Scale the sprite so it reads at the current tile size. Villager
+      // sprites are authored at 12×16px; scale up/down to match tilePx.
+      const scale = Math.max(0.6, (px / 10));
+      sprite.setScale(scale);
+      sprite.x = agent.x * px + px / 2;
+      sprite.y = agent.y * px + px * 0.9;
+      // Walk cycle swap — slow enough to read at 1x, faster feels manic.
+      const frame = (Math.floor(this.frameCount / 16) + agent.id) & 1;
+      const key = `villager-${agent.archetype}-${frame}`;
+      if (sprite.texture.key !== key && this.textures.exists(key)) {
+        sprite.setTexture(key);
+      }
+
+      // Overlays — critical-need halo and selection ring — still drawn via
+      // Graphics because they're cheap and don't need a texture.
       const cx = agent.x * px + px / 2;
       const cy = agent.y * px + px / 2;
-
-      // Outer body — archetype-specific shape.
-      g.fillStyle(colour, 1);
-      g.lineStyle(Math.max(1, 1.5 / zoom), 0x1a1a1a, 0.9);
-      drawArchetypeShape(g, archetype, cx, cy, radius);
-
-      // Health ring — shown as an inner dot whose size scales with health.
-      // When any need is critical, swap the colour to a strong warning hue.
-      const critical = anyNeedCritical(agent);
-      const innerR = radius * 0.35 * Math.max(0.3, agent.needs.health);
-      g.fillStyle(critical ? CRITICAL_RING_COLOUR : 0xffffff, 0.9);
-      g.fillCircle(cx, cy, innerR);
-
+      if (anyNeedCritical(agent)) {
+        const pulse = 0.5 + 0.35 * Math.sin(this.frameCount * 0.15);
+        g.lineStyle(Math.max(1, 1.5 / zoom), CRITICAL_RING_COLOUR, pulse);
+        g.strokeCircle(cx, cy - px * 0.35, px * 0.45);
+      }
       if (agent.id === selectedId) {
         g.lineStyle(Math.max(2, 2 / zoom), SELECTION_RING_COLOUR, 0.95);
-        g.strokeCircle(cx, cy, radius + 4 / zoom);
+        g.strokeCircle(cx, cy - px * 0.1, Math.max(px * 0.7, 8 / zoom));
       }
     }
+
+    // Destroy sprites for agents that died or were removed.
+    for (const [id, sprite] of this.agentSprites) {
+      if (!livingIds.has(id)) {
+        sprite.destroy();
+        this.agentSprites.delete(id);
+      }
+    }
+  }
+
+  private createAgentSprite(agent: Agent): Phaser.GameObjects.Image {
+    const archetype = agent.archetype as ArchetypeId;
+    // Lazy-register two frames per archetype.
+    for (const frame of [0, 1] as const) {
+      const key = `villager-${archetype}-${frame}`;
+      if (this.textures.exists(key)) continue;
+      const canvas = villagerSprite(archetype, frame);
+      this.textures.addCanvas(key, canvas);
+    }
+    const sprite = this.add.image(0, 0, `villager-${archetype}-0`);
+    sprite.setOrigin(0.5, 0.95); // feet align to the tile
+    // Place agents above buildings so you can see them outside their houses,
+    // but below weather effects (which live in the shell, not the canvas).
+    sprite.setDepth(1);
+    return sprite;
   }
 
   // --------------------------------------------------------------------
@@ -467,73 +498,3 @@ function anyNeedCritical(agent: Agent): boolean {
   return n.food < 0.25 || n.water < 0.25 || n.warmth < 0.25 || n.health < 0.4;
 }
 
-/**
- * Draw a shape silhouette keyed on the agent's archetype. The colour and
- * stroke are set by the caller via `fillStyle` and `lineStyle` before this
- * function runs. Shapes are sized by `r` and centred on (cx, cy).
- */
-function drawArchetypeShape(
-  g: Phaser.GameObjects.Graphics,
-  archetype: ArchetypeId,
-  cx: number,
-  cy: number,
-  r: number,
-): void {
-  const poly = (points: { x: number; y: number }[]): void => {
-    g.beginPath();
-    g.moveTo(points[0]!.x, points[0]!.y);
-    for (let i = 1; i < points.length; i++) g.lineTo(points[i]!.x, points[i]!.y);
-    g.closePath();
-    g.fillPath();
-    g.strokePath();
-  };
-  switch (archetype) {
-    case 'cautious':
-      // Rounded shield — wide top, tapered bottom.
-      poly([
-        { x: cx - r, y: cy - r * 0.8 },
-        { x: cx + r, y: cy - r * 0.8 },
-        { x: cx + r * 0.8, y: cy + r * 0.4 },
-        { x: cx, y: cy + r },
-        { x: cx - r * 0.8, y: cy + r * 0.4 },
-      ]);
-      break;
-    case 'explorer':
-      // Diamond.
-      poly([
-        { x: cx, y: cy - r },
-        { x: cx + r, y: cy },
-        { x: cx, y: cy + r },
-        { x: cx - r, y: cy },
-      ]);
-      break;
-    case 'social':
-      // Hexagon.
-      poly([
-        { x: cx - r, y: cy - r * 0.55 },
-        { x: cx, y: cy - r },
-        { x: cx + r, y: cy - r * 0.55 },
-        { x: cx + r, y: cy + r * 0.55 },
-        { x: cx, y: cy + r },
-        { x: cx - r, y: cy + r * 0.55 },
-      ]);
-      break;
-    case 'industrious':
-      // Solid square.
-      poly([
-        { x: cx - r * 0.9, y: cy - r * 0.9 },
-        { x: cx + r * 0.9, y: cy - r * 0.9 },
-        { x: cx + r * 0.9, y: cy + r * 0.9 },
-        { x: cx - r * 0.9, y: cy + r * 0.9 },
-      ]);
-      break;
-    case 'analytical':
-      // Triangle pointing up.
-      poly([
-        { x: cx, y: cy - r },
-        { x: cx + r, y: cy + r * 0.75 },
-        { x: cx - r, y: cy + r * 0.75 },
-      ]);
-      break;
-  }
-}

@@ -568,6 +568,130 @@ function addRoofSnow(
 }
 
 // =====================================================================
+// Villagers
+// =====================================================================
+
+/**
+ * Generate a tiny humanoid pixel-art villager sprite. Each archetype has a
+ * distinct body colour. Two frames per archetype produce a subtle walk cycle.
+ *
+ * Canvas size: 12 × 16 pixels. Sprite is centred horizontally; feet at the
+ * bottom so setOrigin(0.5, 0.85) on the Image aligns the feet to the tile
+ * the agent is currently on.
+ */
+export type ArchetypeKey =
+  | 'cautious' | 'explorer' | 'social' | 'industrious' | 'analytical';
+
+export function villagerSprite(
+  archetype: ArchetypeKey,
+  frame: 0 | 1,
+): HTMLCanvasElement {
+  const w = 12;
+  const h = 16;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  const body = ARCHETYPE_BODY[archetype];
+  const bodyShadow = shadeColour(body, 0.7);
+  const bodyHi = shadeColour(body, 1.2);
+  const hair = ARCHETYPE_HAIR[archetype];
+  const skin = '#e8c08a';
+  const skinShadow = '#c08a5a';
+  const darkPx = '#1f1510';
+  const shoes = '#3a2818';
+  const trousers = '#4a3525';
+
+  const bob = frame === 1 ? 0 : -1; // frame 1 = planted, frame 0 = lifted by 1px
+
+  // Head (rows 1-4). 4 wide.
+  ctx.fillStyle = hair;
+  ctx.fillRect(4, 1 + bob, 4, 2);   // hair cap
+  ctx.fillStyle = skin;
+  ctx.fillRect(4, 3 + bob, 4, 3);   // face
+  ctx.fillStyle = skinShadow;
+  ctx.fillRect(7, 3 + bob, 1, 3);   // face shadow
+  ctx.fillStyle = darkPx;
+  ctx.fillRect(5, 4 + bob, 1, 1);   // eye L
+  ctx.fillRect(6, 4 + bob, 1, 1);   // eye R — close-set for pixel cuteness
+
+  // Neck (1 row)
+  ctx.fillStyle = skinShadow;
+  ctx.fillRect(5, 6 + bob, 2, 1);
+
+  // Torso (rows 7-10, 6 wide)
+  ctx.fillStyle = body;
+  ctx.fillRect(3, 7 + bob, 6, 4);
+  ctx.fillStyle = bodyShadow;
+  ctx.fillRect(7, 7 + bob, 2, 4);   // right-side shadow
+  ctx.fillStyle = bodyHi;
+  ctx.fillRect(3, 7 + bob, 1, 1);   // small highlight pixel
+
+  // Arms (rows 7-9 at cols 2 and 9)
+  ctx.fillStyle = body;
+  ctx.fillRect(2, 8 + bob, 1, 2);
+  ctx.fillRect(9, 8 + bob, 1, 2);
+  ctx.fillStyle = skin;
+  ctx.fillRect(2, 10 + bob, 1, 1);  // left hand
+  ctx.fillRect(9, 10 + bob, 1, 1);  // right hand
+
+  // Belt — a 1-pixel darker row at the waist
+  ctx.fillStyle = darkPx;
+  ctx.fillRect(3, 11 + bob, 6, 1);
+
+  // Legs — two separate "trouser" blocks; walk cycle shifts which foot is down
+  ctx.fillStyle = trousers;
+  if (frame === 0) {
+    ctx.fillRect(3, 12, 2, 3);  // left leg forward
+    ctx.fillRect(7, 12, 2, 4);  // right leg planted
+  } else {
+    ctx.fillRect(3, 12, 2, 4);
+    ctx.fillRect(7, 12, 2, 3);
+  }
+  // Shoes — bottom row of each leg
+  ctx.fillStyle = shoes;
+  if (frame === 0) {
+    ctx.fillRect(3, 15, 2, 1);
+    ctx.fillRect(7, 15, 3, 1);
+  } else {
+    ctx.fillRect(3, 15, 3, 1);
+    ctx.fillRect(7, 15, 2, 1);
+  }
+  return canvas;
+}
+
+const ARCHETYPE_BODY: Record<ArchetypeKey, string> = {
+  cautious:    '#6dcaff',
+  explorer:    '#ffd96d',
+  social:      '#ff8fd1',
+  industrious: '#b28c59',
+  analytical:  '#9d7bff',
+};
+
+const ARCHETYPE_HAIR: Record<ArchetypeKey, string> = {
+  cautious:    '#2a4a6a',
+  explorer:    '#8a5a20',
+  social:      '#9a3a6a',
+  industrious: '#3a2818',
+  analytical:  '#3a2a6a',
+};
+
+function shadeColour(hex: string, factor: number): string {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const rr = clampByte(r * factor);
+  const gg = clampByte(g * factor);
+  const bb = clampByte(b * factor);
+  return `#${rr.toString(16).padStart(2, '0')}${gg.toString(16).padStart(2, '0')}${bb.toString(16).padStart(2, '0')}`;
+}
+function clampByte(v: number): number {
+  return Math.min(255, Math.max(0, Math.round(v)));
+}
+
+// =====================================================================
 // World baker
 // =====================================================================
 
