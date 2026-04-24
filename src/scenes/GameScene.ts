@@ -3,28 +3,34 @@
 // Renderer reads only. It never writes to simulation state.
 //
 // Rendering strategy:
-// - Terrain is painted once into an offscreen Graphics, then baked into a
-//   RenderTexture that is drawn as a single image every frame. Going from
-//   ~64k fillRect calls per frame to one draw call is a large win at the
-//   128x128 (default) and 256x256 (large) presets.
-// - The weather overlay runs every frame but is viewport-culled: we read
-//   `cameras.main.worldView` and only iterate visible tiles. Each overlay
-//   pass (warm tint, cool tint, cloud shadow, rain dot) is a single batched
-//   draw by reusing one fill style per pass.
-// - Wind arrows are drawn with a stride that scales with world size so the
-//   arrow count stays bounded.
-// - Camera supports click-drag panning and wheel zoom, constrained to the
-//   world bounds. This is essential at 128x128+ where the world does not
-//   fit on screen at 1:1.
+// - Terrain is painted once into an offscreen Graphics and snapshotted as a
+//   single RenderTexture-backed Image.
+// - Weather overlay is viewport-culled and split into single-fillStyle passes
+//   (warm tint, cool tint, cloud shadow, rain dots) that batch to one draw
+//   call each.
+// - Buildings are redrawn each frame into a shared Graphics — there are few
+//   of them relative to tiles.
+// - Agents are drawn as small circles tinted by archetype, with a red ring
+//   when any need is critical and a yellow ring when selected. Agents are
+//   few so drawing them as Graphics primitives each frame is fine.
+// - Camera supports click-drag pan and wheel zoom. Click without drag tries
+//   to select the agent nearest the click; off-target clicks clear selection.
 
 import Phaser from 'phaser';
 
-import type { SimulationEngine } from '@/simulation';
-import { isFarmable } from '@/simulation';
+import {
+  ARCHETYPES,
+  type ArchetypeId,
+} from '@/data';
+import type { SimulationEngine, Agent } from '@/simulation';
+import type { SelectionStore } from '@/ui';
 
 import {
+  BUILDING_COLOURS,
   CLOUD_SHADOW_COLOUR,
+  CRITICAL_RING_COLOUR,
   RAIN_COLOUR,
+  SELECTION_RING_COLOUR,
   TEMP_TINT_COOL,
   TEMP_TINT_WARM,
   TERRAIN_COLOURS,
@@ -33,17 +39,23 @@ import {
 const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.15;
+/** Pointer movement (in screen pixels) above which a press counts as a drag. */
+const DRAG_THRESHOLD_PX = 4;
 
 export class GameScene extends Phaser.Scene {
   private engine!: SimulationEngine;
+  private selection!: SelectionStore;
   private tilePx = 8;
 
   private weatherGraphics!: Phaser.GameObjects.Graphics;
   private windGraphics!: Phaser.GameObjects.Graphics;
+  private buildingGraphics!: Phaser.GameObjects.Graphics;
+  private agentGraphics!: Phaser.GameObjects.Graphics;
   private overlayText!: Phaser.GameObjects.Text;
 
   private frameCount = 0;
   private isDragging = false;
+  private pointerMoved = 0;
   private dragStart = { x: 0, y: 0, camX: 0, camY: 0 };
 
   constructor() {
@@ -53,7 +65,11 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     const engine = this.game.registry.get('engine') as SimulationEngine | undefined;
     if (!engine) throw new Error('GameScene requires `engine` in the Phaser registry');
+    const selection = this.game.registry.get('selection') as SelectionStore | undefined;
+    if (!selection) throw new Error('GameScene requires `selection` in the Phaser registry');
+
     this.engine = engine;
+    this.selection = selection;
     this.tilePx = engine.config.render.tilePixelSize;
 
     const gridWidthPx = this.engine.world.width * this.tilePx;
@@ -72,6 +88,8 @@ export class GameScene extends Phaser.Scene {
     this.bakeTerrain(gridWidthPx, gridHeightPx);
     this.weatherGraphics = this.add.graphics();
     this.windGraphics = this.add.graphics();
+    this.buildingGraphics = this.add.graphics();
+    this.agentGraphics = this.add.graphics();
 
     this.installCameraControls();
 
@@ -88,6 +106,8 @@ export class GameScene extends Phaser.Scene {
     this.engine.advance(deltaMs);
     this.drawWeatherOverlay();
     this.drawWindOverlay();
+    this.drawBuildings();
+    this.drawAgents();
     this.frameCount++;
     if (this.frameCount % 10 === 0) this.updateHud();
   }
@@ -95,10 +115,6 @@ export class GameScene extends Phaser.Scene {
   // --------------------------------------------------------------------
   // Rendering
 
-  /**
-   * Paint terrain into a Graphics object once, snapshot it as a texture, and
-   * place that texture in the scene as a single Image.
-   */
   private bakeTerrain(gridWidthPx: number, gridHeightPx: number): void {
     const world = this.engine.world;
     const px = this.tilePx;
@@ -111,17 +127,6 @@ export class GameScene extends Phaser.Scene {
         baker.fillRect(x * px, y * px, px, px);
       }
     }
-    if (this.engine.config.render.showWeatherOverlay) {
-      // A tiny inner mark on farmable soil helps playtesting spot arable land.
-      baker.fillStyle(0xc48b4f, 0.6);
-      for (let y = 0; y < world.height; y++) {
-        for (let x = 0; x < world.width; x++) {
-          if (isFarmable(world.terrainAt(x, y))) {
-            baker.fillRect(x * px + px * 0.25, y * px + px * 0.25, px * 0.5, px * 0.5);
-          }
-        }
-      }
-    }
 
     const textureKey = `terrain-${world.seed}-${world.width}x${world.height}`;
     if (this.textures.exists(textureKey)) this.textures.remove(textureKey);
@@ -131,10 +136,6 @@ export class GameScene extends Phaser.Scene {
     this.add.image(0, 0, textureKey).setOrigin(0, 0);
   }
 
-  /**
-   * Compute the visible tile range from the camera viewport. Clamps to world
-   * bounds and widens by one tile on each side to avoid popping at the edge.
-   */
   private visibleTileRange(): { x0: number; y0: number; x1: number; y1: number } {
     const cam = this.cameras.main.worldView;
     const px = this.tilePx;
@@ -158,9 +159,6 @@ export class GameScene extends Phaser.Scene {
     const { x0, y0, x1, y1 } = this.visibleTileRange();
     const px = this.tilePx;
 
-    // Pass 1: warm tint on visibly-hot tiles. One fill style → batched.
-    // Binary threshold trades a little smoothness for a ~10x speedup at
-    // 256x256 — fillStyle changes are not batched in Phaser.Graphics.
     g.fillStyle(TEMP_TINT_WARM, 0.35);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
@@ -168,16 +166,13 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Pass 2: cool tint on cold tiles.
     g.fillStyle(TEMP_TINT_COOL, 0.35);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        const t = temperatureView.get(x, y);
-        if (t < 6) g.fillRect(x * px, y * px, px, px);
+        if (temperatureView.get(x, y) < 6) g.fillRect(x * px, y * px, px, px);
       }
     }
 
-    // Pass 3: cloud shadow. Binary threshold at 0.45 so we can batch.
     g.fillStyle(CLOUD_SHADOW_COLOUR, 0.3);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
@@ -185,7 +180,6 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Pass 4: rain dots at wet tiles.
     g.fillStyle(RAIN_COLOUR, 0.75);
     const dotSize = Math.max(1, px * 0.25);
     const dotOffset = (px - dotSize) / 2;
@@ -205,7 +199,6 @@ export class GameScene extends Phaser.Scene {
     const weather = this.engine.weather;
     const world = this.engine.world;
     const px = this.tilePx;
-    // Scale stride with world size so the arrow count stays bounded.
     const stride = Math.max(6, Math.floor(Math.max(world.width, world.height) / 16));
     const { x0, y0, x1, y1 } = this.visibleTileRange();
     g.lineStyle(1, 0xffffff, 0.55);
@@ -242,24 +235,78 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private drawBuildings(): void {
+    const g = this.buildingGraphics;
+    g.clear();
+    const px = this.tilePx;
+    const buildings = this.engine.buildings.allBuildings();
+    if (buildings.length === 0) return;
+    // One pass per kind so fillStyle does not thrash.
+    for (const kind of ['house', 'farm', 'storage', 'well'] as const) {
+      const colour = BUILDING_COLOURS[kind];
+      g.lineStyle(2, colour, 0.9);
+      g.fillStyle(colour, 0.25);
+      for (const b of buildings) {
+        if (b.kind !== kind) continue;
+        g.fillRect(b.x * px, b.y * px, px, px);
+        g.strokeRect(b.x * px + 0.5, b.y * px + 0.5, px - 1, px - 1);
+      }
+    }
+  }
+
+  private drawAgents(): void {
+    const g = this.agentGraphics;
+    g.clear();
+    const px = this.tilePx;
+    const radius = Math.max(2, px * 0.35);
+    const selectedId = this.selection.selectedAgentId;
+
+    for (const agent of this.engine.livingAgents()) {
+      const archetype = agent.archetype as ArchetypeId;
+      const colour = ARCHETYPES[archetype]?.colour ?? 0xffffff;
+      const cx = agent.x * px + px / 2;
+      const cy = agent.y * px + px / 2;
+
+      g.fillStyle(colour, 1);
+      g.fillCircle(cx, cy, radius);
+      g.lineStyle(1, 0x000000, 0.6);
+      g.strokeCircle(cx, cy, radius);
+
+      // Health ring inside the body.
+      const healthRingRadius = radius * 0.55;
+      const health = agent.needs.health;
+      const ringColour = anyNeedCritical(agent) ? CRITICAL_RING_COLOUR : 0xffffff;
+      g.lineStyle(1, ringColour, 0.5 + 0.5 * health);
+      g.strokeCircle(cx, cy, healthRingRadius);
+
+      if (agent.id === selectedId) {
+        g.lineStyle(2, SELECTION_RING_COLOUR, 0.9);
+        g.strokeCircle(cx, cy, radius + 3);
+      }
+    }
+  }
+
   private updateHud(): void {
     const r = this.engine.weather.regional();
     const active = this.engine.weather.activeExtremeEvents();
     const activeText = active.length ? ` • ${active.map((e) => e.kind).join(', ')}` : '';
     const season = this.engine.season;
     const world = this.engine.world;
+    const living = this.engine.livingAgents().length;
+    const total = this.engine.agents.size;
     this.overlayText.setText(
-      `Tick ${this.engine.tick} • Year ${this.engine.year} • Day ${this.engine.gameDay} • ${season} • ${world.width}×${world.height}\n` +
+      `Tick ${this.engine.tick} • Year ${this.engine.year} • Day ${this.engine.gameDay} • ${season} • ${world.width}×${world.height} • pop ${living}/${total}\n` +
         `T ${r.temperatureC.toFixed(1)}°C  Precip ${r.precipitation.toFixed(2)}  Wind ${r.windSpeed.toFixed(1)} m/s  Humidity ${r.humidity.toFixed(2)}  Cloud ${r.cloudCover.toFixed(2)}  Pressure ${r.pressureAnomalyHpa.toFixed(1)} hPa${activeText}`,
     );
   }
 
   // --------------------------------------------------------------------
-  // Camera controls
+  // Camera / selection input
 
   private installCameraControls(): void {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.isDragging = true;
+      this.pointerMoved = 0;
       this.dragStart = {
         x: pointer.x,
         y: pointer.y,
@@ -267,14 +314,20 @@ export class GameScene extends Phaser.Scene {
         camY: this.cameras.main.scrollY,
       };
     });
-    this.input.on('pointerup', () => {
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      const wasDrag = this.pointerMoved > DRAG_THRESHOLD_PX;
       this.isDragging = false;
+      if (!wasDrag) this.handleClickSelect(pointer);
     });
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       if (!this.isDragging) return;
-      const zoom = this.cameras.main.zoom;
-      this.cameras.main.scrollX = this.dragStart.camX - (pointer.x - this.dragStart.x) / zoom;
-      this.cameras.main.scrollY = this.dragStart.camY - (pointer.y - this.dragStart.y) / zoom;
+      const moved = Math.hypot(pointer.x - this.dragStart.x, pointer.y - this.dragStart.y);
+      this.pointerMoved = moved;
+      if (moved > DRAG_THRESHOLD_PX) {
+        const zoom = this.cameras.main.zoom;
+        this.cameras.main.scrollX = this.dragStart.camX - (pointer.x - this.dragStart.x) / zoom;
+        this.cameras.main.scrollY = this.dragStart.camY - (pointer.y - this.dragStart.y) / zoom;
+      }
     });
     this.input.on('wheel', (
       _pointer: Phaser.Input.Pointer,
@@ -292,12 +345,32 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  private handleClickSelect(pointer: Phaser.Input.Pointer): void {
+    const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const px = this.tilePx;
+    let best: { agent: Agent; d2: number } | null = null;
+    const selectionRadiusPx = Math.max(10, px * 0.6);
+    const selectionR2 = selectionRadiusPx * selectionRadiusPx;
+    for (const agent of this.engine.livingAgents()) {
+      const cx = agent.x * px + px / 2;
+      const cy = agent.y * px + px / 2;
+      const d2 = (cx - world.x) ** 2 + (cy - world.y) ** 2;
+      if (d2 > selectionR2) continue;
+      if (!best || d2 < best.d2) best = { agent, d2 };
+    }
+    this.selection.select(best ? best.agent.id : null);
+  }
+
   private zoomToFitInitial(gridWidthPx: number, gridHeightPx: number): number {
-    // Fit the whole grid into the viewport with a small margin.
     const vw = this.scale.width || window.innerWidth;
     const vh = this.scale.height || window.innerHeight;
     const zx = (vw * 0.95) / gridWidthPx;
     const zy = (vh * 0.95) / gridHeightPx;
     return Phaser.Math.Clamp(Math.min(zx, zy), MIN_ZOOM, MAX_ZOOM);
   }
+}
+
+function anyNeedCritical(agent: Agent): boolean {
+  const n = agent.needs;
+  return n.food < 0.25 || n.water < 0.25 || n.warmth < 0.25 || n.health < 0.4;
 }

@@ -7,10 +7,16 @@ import Phaser from 'phaser';
 import { DEFAULT_GAME_CONFIG } from '@/config';
 import { SimulationEngine } from '@/simulation';
 import { BootScene, GameScene, MenuScene } from '@/scenes';
-import { mountSpeedControls, mountWeatherPanel } from '@/ui';
+import {
+  SelectionStore,
+  mountAgentInspector,
+  mountSpeedControls,
+  mountWeatherPanel,
+} from '@/ui';
 
 function boot(): void {
   const engine = new SimulationEngine(DEFAULT_GAME_CONFIG);
+  const selection = new SelectionStore();
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -26,6 +32,7 @@ function boot(): void {
     callbacks: {
       preBoot: (g) => {
         g.registry.set('engine', engine);
+        g.registry.set('selection', selection);
       },
     },
   });
@@ -34,13 +41,13 @@ function boot(): void {
   if (uiRoot) {
     mountSpeedControls(uiRoot, engine);
     mountWeatherPanel(uiRoot, engine);
+    mountAgentInspector(uiRoot, engine, selection);
   }
 
-  // Debug handle for the browser console. Named property on globalThis.
-  (globalThis as unknown as { nv: { engine: SimulationEngine; game: Phaser.Game } }).nv = {
-    engine,
-    game,
-  };
+  // Debug handle for the browser console.
+  (globalThis as unknown as {
+    nv: { engine: SimulationEngine; game: Phaser.Game; selection: SelectionStore };
+  }).nv = { engine, game, selection };
 }
 
 boot();

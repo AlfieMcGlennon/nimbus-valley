@@ -86,6 +86,95 @@ const PANEL_STYLES = `
   color: #ffb35c;
   min-height: 16px;
 }
+
+.nv-inspector {
+  bottom: 10px;
+  right: 10px;
+  min-width: 280px;
+  max-width: 360px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.nv-inspector h1 {
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+
+.nv-inspector .subtitle {
+  opacity: 0.7;
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+
+.nv-need-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 44px;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+  font-size: 11px;
+}
+
+.nv-need-row .bar {
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.nv-need-row .bar-fill {
+  height: 100%;
+  transition: width 150ms ease;
+}
+
+.nv-trait-grid {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 12px;
+  row-gap: 2px;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.nv-trait-grid .label {
+  opacity: 0.65;
+}
+
+.nv-memory-list {
+  margin-top: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.4;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+
+.nv-memory-list .entry {
+  opacity: 0.85;
+}
+
+.nv-skill-row {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.nv-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  cursor: pointer;
+  opacity: 0.6;
+  font-size: 14px;
+  background: none;
+  border: none;
+  color: inherit;
+}
+.nv-close:hover { opacity: 1; }
 `;
 
 let injected = false;
