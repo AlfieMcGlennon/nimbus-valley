@@ -8,3 +8,4 @@ export * from './World';
 export * from './WeatherTypes';
 export * from './WeatherProvider';
 export * from './ProceduralWeatherProvider';
+export * from './SimulationEngine';
