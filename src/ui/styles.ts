@@ -175,6 +175,71 @@ const PANEL_STYLES = `
   color: inherit;
 }
 .nv-close:hover { opacity: 1; }
+
+.nv-gameover-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.nv-gameover-panel {
+  position: static;
+  min-width: 320px;
+  max-width: 480px;
+  padding: 20px 24px;
+  text-align: center;
+}
+
+.nv-gameover-panel h1 {
+  font-size: 18px;
+  margin-bottom: 6px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.nv-gameover-causes {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0;
+  font-size: 12px;
+  opacity: 0.9;
+  line-height: 1.8;
+}
+
+.nv-gameover-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.nv-gameover-buttons button {
+  background: rgba(120, 160, 255, 0.25);
+  color: inherit;
+  border: 1px solid rgba(150, 190, 255, 0.6);
+  border-radius: 4px;
+  padding: 8px 18px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.nv-gameover-buttons button:hover {
+  background: rgba(140, 180, 255, 0.4);
+}
+
+.nv-gameover-buttons button + button {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.nv-gameover-buttons button + button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
 `;
 
 let injected = false;

@@ -10,6 +10,7 @@ import { BootScene, GameScene, MenuScene } from '@/scenes';
 import {
   SelectionStore,
   mountAgentInspector,
+  mountGameOverOverlay,
   mountSpeedControls,
   mountWeatherPanel,
 } from '@/ui';
@@ -42,6 +43,7 @@ function boot(): void {
     mountSpeedControls(uiRoot, engine);
     mountWeatherPanel(uiRoot, engine);
     mountAgentInspector(uiRoot, engine, selection);
+    mountGameOverOverlay(uiRoot, engine);
   }
 
   // Debug handle for the browser console.

@@ -114,6 +114,11 @@ export class SimulationEngine {
   private readonly rng: Rng;
   private nextAgentId = 1;
 
+  /** Running tally of deaths by cause. Emitted with the game_over event. */
+  readonly deathsByCause: Partial<Record<'starvation' | 'exposure' | 'dehydration' | 'health', number>> = {};
+  /** True once `game_over` has fired. The engine stays paused after this. */
+  gameOver = false;
+
   constructor(config: GameConfig = DEFAULT_GAME_CONFIG) {
     this.config = config;
     this.events = new EventBus();
@@ -155,6 +160,11 @@ export class SimulationEngine {
     );
 
     this.rng = mulberry32(combineSeeds(config.world.seed, AGENT_SPAWN_SEED_SALT));
+
+    // Track death causes through the run so we can summarise on game_over.
+    this.events.on('agent_died', (ev) => {
+      this.deathsByCause[ev.cause] = (this.deathsByCause[ev.cause] ?? 0) + 1;
+    });
 
     this.spawnInitialCommunity();
   }
@@ -342,6 +352,23 @@ export class SimulationEngine {
     // at tick t-1, so resolve here.
     this.predictions.resolve(t, regional);
 
+    // Extinction check — only if this run ever had living agents.
+    if (!this.gameOver && this.agents.size > 0 && this.livingAgents().length === 0) {
+      this.gameOver = true;
+      let total = 0;
+      for (const v of Object.values(this.deathsByCause)) total += v ?? 0;
+      this.events.emit({
+        type: 'game_over',
+        tick: t,
+        reason: 'extinction',
+        deathsByCause: { ...this.deathsByCause },
+        totalDeaths: total,
+        gameDay: gameDayAtTick(t, this.config.time.ticksPerDay),
+        year: yearAtTick(t, this.config.time.ticksPerDay, this.config.time.daysPerSeason),
+      });
+      this.setSpeed('paused');
+    }
+
     this.currentTick = t + 1;
   }
 
@@ -349,6 +376,7 @@ export class SimulationEngine {
     const tile = this.weather.tileAt(agent.x, agent.y);
     const terrain = this.world.terrainAt(agent.x, agent.y);
     const inShelter = this.buildings.shelterAt(agent.x, agent.y);
+    const nearby = this.computeNearbyResources(agent.x, agent.y);
     return agent.toObservation(t, season, terrain, {
       temperatureC: tile.temperatureC,
       precipitation: tile.precipitation,
@@ -358,7 +386,76 @@ export class SimulationEngine {
       humidity: tile.humidity,
       cloudCover: tile.cloudCover,
       z500Anomaly: 0,
-    }, inShelter);
+    }, inShelter, nearby);
+  }
+
+  /**
+   * Tier-0 sense radius: agents can see resources within this many tiles.
+   * Expansions arrive with tech tree unlocks (Phase 1D).
+   */
+  private static readonly SENSE_RADIUS = 10;
+
+  /**
+   * BFS outward from (x, y) and return, for each resource kind, the direction
+   * and distance to the nearest tile that satisfies it. Water/food/wood are
+   * terrain-derived; shelter is a building query.
+   *
+   * The search caps at SENSE_RADIUS tiles. For a 12-agent community on a
+   * 128×128 world this is a few thousand tile checks per agent per tick in
+   * the worst case — cheap enough to leave uncached.
+   */
+  private computeNearbyResources(
+    sx: number,
+    sy: number,
+  ): import('@/brains').ResourceHints {
+    const R = SimulationEngine.SENSE_RADIUS;
+    const world = this.world;
+    const hints: import('@/brains').ResourceHints = {
+      food: null,
+      water: null,
+      shelter: null,
+      wood: null,
+      fertileSoil: null,
+    };
+    // Expand in rings of increasing radius so the first match per kind is
+    // guaranteed to be the closest.
+    for (let r = 0; r <= R; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          // Only touch the outer ring each pass — tiles inside have already been scanned.
+          if (r > 0 && Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = sx + dx;
+          const y = sy + dy;
+          if (x < 0 || y < 0 || x >= world.width || y >= world.height) continue;
+          const kind = world.terrainAt(x, y);
+          const distance = Math.hypot(dx, dy);
+
+          if (!hints.water && (kind === 'water' || this.buildings.wellAt(x, y))) {
+            hints.water = { dx, dy, distance };
+          }
+          if (!hints.food && (kind === 'forest' || kind === 'grassland')) {
+            hints.food = { dx, dy, distance };
+          }
+          if (!hints.wood && kind === 'forest') {
+            hints.wood = { dx, dy, distance };
+          }
+          if (!hints.fertileSoil && kind === 'fertile_soil') {
+            hints.fertileSoil = { dx, dy, distance };
+          }
+          if (!hints.shelter && this.buildings.shelterAt(x, y)) {
+            hints.shelter = { dx, dy, distance };
+          }
+          if (
+            hints.water &&
+            hints.food &&
+            hints.wood &&
+            hints.fertileSoil &&
+            hints.shelter
+          ) return hints;
+        }
+      }
+    }
+    return hints;
   }
 
   private availableActions(agent: Agent): readonly Action[] {
@@ -501,6 +598,8 @@ export class SimulationEngine {
     });
     this.communities.set(community.id, community);
 
+    this.placeStarterBuildings(centre, community.id);
+
     for (let i = 0; i < size; i++) {
       const archetype = ARCHETYPE_IDS[i % ARCHETYPE_IDS.length]!;
       const traits =
@@ -525,6 +624,61 @@ export class SimulationEngine {
         y: agent.y,
       });
     }
+  }
+
+  /**
+   * Place a handful of starter buildings so the community begins as a real
+   * settlement rather than a huddle of exposed strangers. Spec 2.4 names the
+   * four building kinds; we spawn two houses, one well, and one storage.
+   * Farms come from agents planting crops, not from the engine.
+   */
+  private placeStarterBuildings(
+    centre: { x: number; y: number },
+    communityId: string,
+  ): void {
+    // Two houses close to the centre — shelter from spawn.
+    const houseOffsets: { dx: number; dy: number }[] = [
+      { dx: 0, dy: 0 },
+      { dx: 1, dy: 0 },
+    ];
+    for (const off of houseOffsets) {
+      const spot = this.findNearestPassable(centre.x + off.dx, centre.y + off.dy);
+      if (spot) this.buildings.place('house', spot.x, spot.y, communityId, 0);
+    }
+    // One storage building a couple of tiles over.
+    const storageSpot = this.findNearestPassable(centre.x + 2, centre.y + 1);
+    if (storageSpot) this.buildings.place('storage', storageSpot.x, storageSpot.y, communityId, 0);
+    // One well placed on the nearest water-adjacent passable tile so agents
+    // have a reliable drink source close to home.
+    const wellSpot = this.findNearestWaterAdjacent(centre.x, centre.y, 30);
+    if (wellSpot) this.buildings.place('well', wellSpot.x, wellSpot.y, communityId, 0);
+  }
+
+  private findNearestWaterAdjacent(
+    cx: number,
+    cy: number,
+    maxR: number,
+  ): { x: number; y: number } | null {
+    for (let r = 1; r <= maxR; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x < 0 || y < 0 || x >= this.world.width || y >= this.world.height) continue;
+          const kind = this.world.terrainAt(x, y);
+          if (kind === 'water' || kind === 'rock') continue;
+          // Check adjacency to water manually (BuildingLayer enforces this too).
+          for (let ny = y - 1; ny <= y + 1; ny++) {
+            for (let nx = x - 1; nx <= x + 1; nx++) {
+              if (nx < 0 || ny < 0 || nx >= this.world.width || ny >= this.world.height) continue;
+              if (this.world.terrainAt(nx, ny) === 'water') return { x, y };
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 
   private buildAgent(

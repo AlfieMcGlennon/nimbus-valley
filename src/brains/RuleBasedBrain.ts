@@ -88,16 +88,20 @@ export class RuleBasedBrain implements BrainInterface {
     const needs = obs.self.needs;
     const inv = obs.self.carrying;
     const { curiosity } = obs.self.traits;
+    const nearby = obs.nearby;
 
-    // Rule 1 — critical needs with an immediate fix.
+    // Rule 1 — critical needs with an immediate fix from inventory.
     if (needs.food < CRIT && inv.food > 0) return this.commit({ kind: 'eat' }, available);
     if (needs.water < CRIT && inv.water > 0) return this.commit({ kind: 'drink' }, available);
     if (needs.energy < CRIT) return this.commit({ kind: 'rest' }, available);
 
-    // Rule 2 — warmth management.
-    if (needs.warmth < LOW && !obs.inShelter &&
-        available.some((a) => a.kind === 'seek_shelter')) {
-      return this.commit({ kind: 'seek_shelter' }, available);
+    // Rule 2 — warmth management. Prefer seek_shelter if a house is known.
+    if (needs.warmth < LOW && !obs.inShelter) {
+      if (available.some((a) => a.kind === 'seek_shelter')) {
+        return this.commit({ kind: 'seek_shelter' }, available);
+      }
+      const stepToShelter = this.stepToward(nearby.shelter);
+      if (stepToShelter) return this.commit(stepToShelter, available);
     }
 
     // Rule 3 — seasonal farming.
@@ -110,12 +114,22 @@ export class RuleBasedBrain implements BrainInterface {
       return this.commit({ kind: 'harvest' }, available);
     }
 
-    // Rule 4 — foraging.
-    if (needs.food < LOW && available.some((a) => a.kind === 'gather' && a.resource === 'food')) {
-      return this.commit({ kind: 'gather', resource: 'food' }, available);
+    // Rule 4 — foraging. If the right gather is on this tile, gather. Otherwise
+    // step toward the nearest visible source. This is the key goal-seeking
+    // behaviour that lets the baseline survive multiple seasons.
+    if (this.needsGather('food', needs, inv)) {
+      if (available.some((a) => a.kind === 'gather' && a.resource === 'food')) {
+        return this.commit({ kind: 'gather', resource: 'food' }, available);
+      }
+      const step = this.stepToward(nearby.food);
+      if (step) return this.commit(step, available);
     }
-    if (needs.water < LOW && available.some((a) => a.kind === 'gather' && a.resource === 'water')) {
-      return this.commit({ kind: 'gather', resource: 'water' }, available);
+    if (this.needsGather('water', needs, inv)) {
+      if (available.some((a) => a.kind === 'gather' && a.resource === 'water')) {
+        return this.commit({ kind: 'gather', resource: 'water' }, available);
+      }
+      const step = this.stepToward(nearby.water);
+      if (step) return this.commit(step, available);
     }
 
     // Rule 5 — wander biased by curiosity. Cautious agents stay put more often.
@@ -136,6 +150,31 @@ export class RuleBasedBrain implements BrainInterface {
     }
 
     return this.commit({ kind: 'rest' }, available);
+  }
+
+  /**
+   * Consume an inventory resource now, or gather to refill it if the need is
+   * approaching low. Triggers gather when either the need is low OR the
+   * inventory is nearly empty (so we top up before the next crisis).
+   */
+  private needsGather(
+    resource: 'food' | 'water',
+    needs: Observation['self']['needs'],
+    inv: Observation['self']['carrying'],
+  ): boolean {
+    return needs[resource] < LOW || inv[resource] < 0.5;
+  }
+
+  /**
+   * Turn a directional resource hint into a 1-step move in the best diagonal
+   * direction. Returns null if there is no visible resource.
+   */
+  private stepToward(hint: Observation['nearby']['food']): Action | null {
+    if (!hint) return null;
+    const dx = (Math.sign(hint.dx) | 0) as -1 | 0 | 1;
+    const dy = (Math.sign(hint.dy) | 0) as -1 | 0 | 1;
+    if (dx === 0 && dy === 0) return null;
+    return { kind: 'move', dx, dy };
   }
 
   learn(_reward: number, _next: Observation): void {

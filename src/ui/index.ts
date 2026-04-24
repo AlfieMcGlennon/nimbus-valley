@@ -5,3 +5,4 @@ export * from './selection';
 export * from './SpeedControls';
 export * from './WeatherPanel';
 export * from './AgentInspector';
+export * from './GameOverOverlay';

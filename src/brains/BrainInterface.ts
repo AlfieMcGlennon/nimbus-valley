@@ -62,9 +62,32 @@ export interface Observation {
   tick: number;
   /** Tech tiers unlocked so far — 1B is 0, 1D adds more. Reserved. */
   unlockedTiers: readonly number[];
+  /**
+   * Tier-0 spatial senses: direction to the nearest visible resource of each
+   * kind within a fixed sense radius. `null` when nothing is visible. These
+   * let even the rule-based brain be goal-seeking, and they form part of the
+   * observation vector for learning brains later. The fields are also what
+   * Tier 2+ tech tree unlocks will widen (longer radius, more kinds).
+   */
+  nearby: ResourceHints;
   /** Room for future extensions. Keeping this field keeps brains
    *  tolerant to observation growth without an interface churn. */
   extensions?: Readonly<Record<string, number>>;
+}
+
+/** Direction vector (in tile units) to a nearby resource, plus its distance. */
+export interface ResourceHint {
+  dx: number;
+  dy: number;
+  distance: number;
+}
+
+export interface ResourceHints {
+  food: ResourceHint | null;
+  water: ResourceHint | null;
+  shelter: ResourceHint | null;
+  wood: ResourceHint | null;
+  fertileSoil: ResourceHint | null;
 }
 
 /** Snapshot for inspector UI / exporter. Content varies per brain type. */

@@ -58,6 +58,12 @@ export class GameScene extends Phaser.Scene {
   private pointerMoved = 0;
   private dragStart = { x: 0, y: 0, camX: 0, camY: 0 };
 
+  /** Agent id the camera is following on double-click; null = free camera. */
+  private followAgentId: number | null = null;
+
+  /** Running per-cause tally displayed in the HUD. Populated from events. */
+  private readonly deathTally: Partial<Record<string, number>> = {};
+
   constructor() {
     super('Game');
   }
@@ -93,6 +99,11 @@ export class GameScene extends Phaser.Scene {
 
     this.installCameraControls();
 
+    // Mirror engine death events into a scene-local tally for the HUD.
+    this.engine.events.on('agent_died', (ev) => {
+      this.deathTally[ev.cause] = (this.deathTally[ev.cause] ?? 0) + 1;
+    });
+
     this.overlayText = this.add
       .text(8, 8, '', {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -104,12 +115,24 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     this.engine.advance(deltaMs);
+    this.followUpdate();
     this.drawWeatherOverlay();
     this.drawWindOverlay();
     this.drawBuildings();
     this.drawAgents();
     this.frameCount++;
     if (this.frameCount % 10 === 0) this.updateHud();
+  }
+
+  private followUpdate(): void {
+    if (this.followAgentId === null) return;
+    const agent = this.engine.agents.get(this.followAgentId);
+    if (!agent || !agent.alive) {
+      this.followAgentId = null;
+      return;
+    }
+    const px = this.tilePx;
+    this.cameras.main.centerOn(agent.x * px + px / 2, agent.y * px + px / 2);
   }
 
   // --------------------------------------------------------------------
@@ -258,7 +281,13 @@ export class GameScene extends Phaser.Scene {
     const g = this.agentGraphics;
     g.clear();
     const px = this.tilePx;
-    const radius = Math.max(2, px * 0.35);
+    // Screen-space minimum: keep the agent at least MIN_SCREEN_RADIUS pixels
+    // after the camera zoom so they stay visible at low zoom / large maps.
+    // Base radius is a bigger fraction of the tile than before for readability.
+    const zoom = this.cameras.main.zoom || 1;
+    const baseWorldRadius = Math.max(px * 0.5, 3);
+    const minScreenRadius = 4;
+    const radius = Math.max(baseWorldRadius, minScreenRadius / zoom);
     const selectedId = this.selection.selectedAgentId;
 
     for (const agent of this.engine.livingAgents()) {
@@ -269,19 +298,19 @@ export class GameScene extends Phaser.Scene {
 
       g.fillStyle(colour, 1);
       g.fillCircle(cx, cy, radius);
-      g.lineStyle(1, 0x000000, 0.6);
+      g.lineStyle(Math.max(1, 1 / zoom), 0x000000, 0.7);
       g.strokeCircle(cx, cy, radius);
 
       // Health ring inside the body.
       const healthRingRadius = radius * 0.55;
       const health = agent.needs.health;
       const ringColour = anyNeedCritical(agent) ? CRITICAL_RING_COLOUR : 0xffffff;
-      g.lineStyle(1, ringColour, 0.5 + 0.5 * health);
+      g.lineStyle(Math.max(1, 1 / zoom), ringColour, 0.5 + 0.5 * health);
       g.strokeCircle(cx, cy, healthRingRadius);
 
       if (agent.id === selectedId) {
-        g.lineStyle(2, SELECTION_RING_COLOUR, 0.9);
-        g.strokeCircle(cx, cy, radius + 3);
+        g.lineStyle(Math.max(2, 2 / zoom), SELECTION_RING_COLOUR, 0.9);
+        g.strokeCircle(cx, cy, radius + 3 / zoom);
       }
     }
   }
@@ -294,9 +323,16 @@ export class GameScene extends Phaser.Scene {
     const world = this.engine.world;
     const living = this.engine.livingAgents().length;
     const total = this.engine.agents.size;
+    const followText = this.followAgentId !== null ? ` • following #${this.followAgentId}` : '';
+
+    const lost = Object.entries(this.deathTally).filter(([, n]) => (n ?? 0) > 0);
+    const lostText = lost.length
+      ? `\nLost: ${lost.map(([cause, n]) => `${n} ${cause}`).join(', ')}`
+      : '';
+
     this.overlayText.setText(
-      `Tick ${this.engine.tick} • Year ${this.engine.year} • Day ${this.engine.gameDay} • ${season} • ${world.width}×${world.height} • pop ${living}/${total}\n` +
-        `T ${r.temperatureC.toFixed(1)}°C  Precip ${r.precipitation.toFixed(2)}  Wind ${r.windSpeed.toFixed(1)} m/s  Humidity ${r.humidity.toFixed(2)}  Cloud ${r.cloudCover.toFixed(2)}  Pressure ${r.pressureAnomalyHpa.toFixed(1)} hPa${activeText}`,
+      `Tick ${this.engine.tick} • Year ${this.engine.year} • Day ${this.engine.gameDay} • ${season} • ${world.width}×${world.height} • pop ${living}/${total}${followText}\n` +
+        `T ${r.temperatureC.toFixed(1)}°C  Precip ${r.precipitation.toFixed(2)}  Wind ${r.windSpeed.toFixed(1)} m/s  Humidity ${r.humidity.toFixed(2)}  Cloud ${r.cloudCover.toFixed(2)}  Pressure ${r.pressureAnomalyHpa.toFixed(1)} hPa${activeText}${lostText}`,
     );
   }
 
@@ -324,6 +360,8 @@ export class GameScene extends Phaser.Scene {
       const moved = Math.hypot(pointer.x - this.dragStart.x, pointer.y - this.dragStart.y);
       this.pointerMoved = moved;
       if (moved > DRAG_THRESHOLD_PX) {
+        // Manual pan cancels follow mode.
+        this.followAgentId = null;
         const zoom = this.cameras.main.zoom;
         this.cameras.main.scrollX = this.dragStart.camX - (pointer.x - this.dragStart.x) / zoom;
         this.cameras.main.scrollY = this.dragStart.camY - (pointer.y - this.dragStart.y) / zoom;
@@ -343,6 +381,41 @@ export class GameScene extends Phaser.Scene {
       );
       cam.setZoom(next);
     });
+
+    // Double-click on an agent to follow it. Phaser's Pointer.event is the
+    // underlying DOM event, which exposes detail===2 for a double-click.
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      const native = pointer.event as MouseEvent | undefined;
+      if (native && native.detail >= 2) {
+        const picked = this.pickAgentNear(pointer);
+        if (picked) {
+          this.followAgentId = picked.id;
+          this.selection.select(picked.id);
+        }
+      }
+    });
+
+    // Escape clears selection and stops following.
+    this.input.keyboard?.on('keydown-ESC', () => {
+      this.followAgentId = null;
+      this.selection.select(null);
+    });
+  }
+
+  private pickAgentNear(pointer: Phaser.Input.Pointer): Agent | null {
+    const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const px = this.tilePx;
+    let best: { agent: Agent; d2: number } | null = null;
+    const selectionRadiusPx = Math.max(10, px * 0.8);
+    const selectionR2 = selectionRadiusPx * selectionRadiusPx;
+    for (const agent of this.engine.livingAgents()) {
+      const cx = agent.x * px + px / 2;
+      const cy = agent.y * px + px / 2;
+      const d2 = (cx - world.x) ** 2 + (cy - world.y) ** 2;
+      if (d2 > selectionR2) continue;
+      if (!best || d2 < best.d2) best = { agent, d2 };
+    }
+    return best?.agent ?? null;
   }
 
   private handleClickSelect(pointer: Phaser.Input.Pointer): void {

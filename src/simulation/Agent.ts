@@ -204,18 +204,19 @@ export class Agent {
     this.needs.energy = clamp01(this.needs.energy - baseDrain * 0.8);
 
     // Weather effects on warmth.
+    // Shelter sets a strong warmth-positive floor regardless of outside temp.
+    // Outside, cold and exposure drain warmth; mild days recover it slowly.
     let warmthDelta = 0;
     if (inShelter) {
-      warmthDelta += 0.03;
+      warmthDelta += 0.05;
     } else {
-      // Cold stresses warmth, heat depletes water faster.
-      if (tempC < 5) warmthDelta -= 0.03 + (5 - tempC) * 0.003;
-      else if (tempC > 26) this.needs.water = clamp01(this.needs.water - 0.015);
-      else warmthDelta += 0.01; // mild weather recovers warmth slowly
-      if (precipitation > 0.4) warmthDelta -= 0.02;
-      if (windSpeed > 8) warmthDelta -= 0.015;
+      if (tempC < 5) warmthDelta -= 0.012 + (5 - tempC) * 0.002;
+      else if (tempC > 26) this.needs.water = clamp01(this.needs.water - 0.01);
+      else warmthDelta += 0.015;
+      if (precipitation > 0.5) warmthDelta -= 0.01;
+      if (windSpeed > 10) warmthDelta -= 0.008;
     }
-    warmthDelta *= 1 + 0.4 * (1 - resilience); // low resilience agents feel it more
+    warmthDelta *= 1 + 0.3 * (1 - resilience);
     this.needs.warmth = clamp01(this.needs.warmth + warmthDelta);
 
     // Health feedback. Multiple low needs compound.
@@ -241,6 +242,7 @@ export class Agent {
     terrain: string,
     localWeather: Observation['localWeather'],
     inShelter: boolean,
+    nearby: Observation['nearby'],
   ): Observation {
     return {
       self: {
@@ -256,6 +258,7 @@ export class Agent {
       season,
       tick,
       unlockedTiers: [0],
+      nearby,
     };
   }
 

@@ -144,6 +144,17 @@ export interface BuildingDemolishedEvent extends BaseEvent {
   buildingId: number;
 }
 
+export interface GameOverEvent extends BaseEvent {
+  type: 'game_over';
+  reason: 'extinction';
+  /** Per-cause death tally across the run — useful for a summary screen. */
+  deathsByCause: Readonly<Partial<Record<AgentDeathCause, number>>>;
+  totalDeaths: number;
+  /** Game days elapsed when extinction hit, for display. */
+  gameDay: number;
+  year: number;
+}
+
 /** Discriminated union of every emittable event. Extend as phases land. */
 export type SimEvent =
   | TickEvent
@@ -160,7 +171,8 @@ export type SimEvent =
   | CropHarvestedEvent
   | CropLostEvent
   | BuildingPlacedEvent
-  | BuildingDemolishedEvent;
+  | BuildingDemolishedEvent
+  | GameOverEvent;
 
 export type SimEventType = SimEvent['type'];
 

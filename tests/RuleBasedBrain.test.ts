@@ -28,6 +28,13 @@ function mkObs(overrides: Partial<Observation> = {}): Observation {
     season: 'summer',
     tick: 0,
     unlockedTiers: [0],
+    nearby: {
+      food: null,
+      water: null,
+      shelter: null,
+      wood: null,
+      fertileSoil: null,
+    },
   };
   return { ...base, ...overrides };
 }

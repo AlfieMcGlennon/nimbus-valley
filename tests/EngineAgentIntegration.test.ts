@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import {
   DEFAULT_GAME_CONFIG,
@@ -84,6 +84,51 @@ describe('SimulationEngine — agents integration (Phase 1B)', () => {
     // Each of 2 agents predicts for t+1 each tick. After 10 ticks we expect
     // ~ 2 agents * (10 - 1) = 18 scored predictions.
     expect(scored.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('most agents survive at least 30 days in mild spring/summer', () => {
+    const ticksPerDay = DEFAULT_GAME_CONFIG.time.ticksPerDay;
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 21 },
+        population: {
+          ...DEFAULT_GAME_CONFIG.population,
+          startingPopulation: 10,
+        },
+        seasons: { mode: 'fixed', startSeasonIndex: 0 }, // spring
+      }),
+    );
+    const runTicks = ticksPerDay * 30; // 30 days
+    engine.stepTicks(runTicks);
+    const alive = engine.livingAgents().length;
+    expect(alive).toBeGreaterThanOrEqual(5);
+  });
+
+  it('emits game_over with death tally and pauses when everyone is dead', () => {
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 1 },
+        population: {
+          ...DEFAULT_GAME_CONFIG.population,
+          startingPopulation: 2,
+        },
+      }),
+    );
+    const captured = vi.fn();
+    engine.events.on('game_over', captured);
+    // Drain every agent instantly. Zero inventory too so eat() cannot refill.
+    for (const agent of engine.agents.values()) {
+      agent.needs.food = 0;
+      agent.inventory.food = 0;
+    }
+    engine.stepTicks(1);
+    expect(captured).toHaveBeenCalledOnce();
+    const ev = captured.mock.calls[0]![0];
+    expect(ev.reason).toBe('extinction');
+    expect(ev.totalDeaths).toBe(2);
+    expect(ev.deathsByCause.starvation).toBe(2);
+    expect(engine.getSpeed()).toBe('paused');
+    expect(engine.gameOver).toBe(true);
   });
 
   it('population survives longer in mild weather than in sustained winter', () => {
