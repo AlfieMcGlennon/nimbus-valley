@@ -211,6 +211,7 @@ export class Agent {
       case 'seek_shelter':
       case 'share_observation':
       case 'research':
+      case 'read_instrument':
       case 'use_tool':
         // 1B leaves these as state transitions handled by surrounding systems
         // (Crops.plantAt, BuildingLayer.buildAt, etc.). The Agent records the

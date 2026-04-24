@@ -218,6 +218,16 @@ export class RuleBasedBrain implements BrainInterface {
       return this.commit({ kind: 'research' }, available);
     }
 
+    // Rule 2c′ — take an instrument reading if we're on one. Quicker than
+    // sitting at the research building (~0.3 research ticks contributed)
+    // and still informative.
+    if (
+      needs.food > LOW && needs.water > LOW && needs.warmth > LOW && needs.energy > CRIT &&
+      available.some((a) => a.kind === 'read_instrument')
+    ) {
+      return this.commit({ kind: 'read_instrument' }, available);
+    }
+
     // Rule 2d — if the community has tier-4 communication unlocked and we're
     // nowhere near a crisis, contribute an observation to the pool sometimes.
     if (

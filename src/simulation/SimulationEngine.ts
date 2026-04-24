@@ -493,20 +493,21 @@ export class SimulationEngine {
       const inShelter = this.buildings.shelterAt(agent.x, agent.y);
       const windSpeed = Math.hypot(tile.windU, tile.windV);
       agent.tick(t, tile.temperatureC, tile.precipitation, windSpeed, inShelter);
-      // Winter indoor activity — sheltering agents passively contribute a
-      // smaller amount of research to their community if there is a research
-      // building anywhere in the valley. This makes winter feel productive
-      // rather than empty. 0.2/tick (was 0.5) so winter alone can't carry
-      // tier progress past the exponential cost curve.
-      if (
-        season === 'winter' &&
-        inShelter &&
-        this.buildings.byKind('research').length > 0
-      ) {
+      // Indoor activity — sheltering agents passively contribute research
+      // to their community whenever a research building exists somewhere in
+      // the valley. Year-round, at a reduced rate compared to agents
+      // actually at the research building. Winter bumps the rate because
+      // more agents are indoors and have time to think. Removing the
+      // winter-only gate fixes a playtest bug where research stalled during
+      // summer unless agents happened to walk to the research tile.
+      if (inShelter && this.buildings.byKind('research').length > 0) {
         const community = this.communities.get(agent.communityId);
         if (community && community.research.currentTier < 6) {
-          community.research.contribute(0.2, this.events, t);
-          agent.activityNote = 'studying by the fire';
+          const indoorRate = season === 'winter' ? 0.3 : 0.15;
+          community.research.contribute(indoorRate, this.events, t);
+          agent.activityNote = season === 'winter'
+            ? 'studying by the fire'
+            : 'poring over notes indoors';
         } else {
           agent.activityNote = 'tending to stores';
         }
@@ -801,6 +802,16 @@ export class SimulationEngine {
       actions.push({ kind: 'research' });
     }
 
+    // Reading an instrument — available when standing on an instrument tile
+    // owned by this community. The act of taking a reading contributes a
+    // small amount of research (using the tool teaches you about it).
+    const onInstrument = this.instruments
+      .forCommunity(agent.communityId)
+      .some((i) => i.x === agent.x && i.y === agent.y);
+    if (onInstrument && community && community.research.currentTier < 6) {
+      actions.push({ kind: 'read_instrument' });
+    }
+
     // Share observation — available once the community has unlocked Tier 4.
     if (community && community.research.currentTier >= 4) {
       actions.push({ kind: 'share_observation', targetAgentId: 0 });
@@ -854,6 +865,19 @@ export class SimulationEngine {
         if (!this.buildings.researchAt(agent.x, agent.y)) break;
         // One research-tick per agent-tick at the building.
         community.research.contribute(1, this.events, t);
+        break;
+      }
+      case 'read_instrument': {
+        const community = this.communities.get(agent.communityId);
+        if (!community) break;
+        const inst = this.instruments
+          .forCommunity(agent.communityId)
+          .find((i) => i.x === agent.x && i.y === agent.y);
+        if (!inst) break;
+        // Taking a reading is a slower-rate research contribution than
+        // dedicated desk work, but still valuable — "using the tools
+        // teaches you about them".
+        community.research.contribute(0.3, this.events, t);
         break;
       }
       case 'share_observation': {
