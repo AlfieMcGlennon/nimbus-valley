@@ -21,14 +21,16 @@ import type { Agent, SimulationEngine } from '@/simulation';
 import { TIER_META } from '@/simulation';
 import type { SelectionStore } from '@/ui';
 
-import { villagerSprite, weatherGlyph } from './pixelArt';
+import { instrumentSprite, villagerSprite, weatherGlyph } from './pixelArt';
 
 // -------------------------------------------------------------------------
-// Layout — top-down floor plan, 400×260 pixels displayed at 2× scale.
+// Layout — top-down floor plan. After sweep3/5 the canvas is wider so the
+// hub fills the map area on typical widescreen viewports and there's less
+// dark letterboxing around the room.
 // -------------------------------------------------------------------------
 
-const HUB_WIDTH = 400;
-const HUB_HEIGHT = 260;
+const HUB_WIDTH = 560;
+const HUB_HEIGHT = 320;
 const DISPLAY_SCALE = 2;
 
 /**
@@ -52,66 +54,66 @@ const STATIONS: readonly StationSpec[] = [
   {
     key: 'research',
     label: 'Study',
-    centre: { x: 74, y: 60 },
-    hitbox: { x: 38, y: 34, w: 72, h: 52 },
+    centre: { x: 110, y: 80 },
+    hitbox: { x: 60, y: 50, w: 100, h: 68 },
     slots: [
-      { x: 58, y: 92 },
-      { x: 80, y: 92 },
-      { x: 100, y: 92 },
+      { x: 80,  y: 122 },
+      { x: 110, y: 122 },
+      { x: 140, y: 122 },
     ],
   },
   {
     key: 'notice',
     label: 'Chronicle',
-    centre: { x: 200, y: 34 },
-    hitbox: { x: 168, y: 22, w: 64, h: 30 },
+    centre: { x: 280, y: 44 },
+    hitbox: { x: 232, y: 28, w: 96, h: 34 },
     slots: [
-      { x: 188, y: 62 },
-      { x: 212, y: 62 },
+      { x: 262, y: 74 },
+      { x: 298, y: 74 },
     ],
   },
   {
     key: 'workbench',
     label: 'Workshop',
-    centre: { x: 326, y: 60 },
-    hitbox: { x: 290, y: 34, w: 72, h: 52 },
+    centre: { x: 450, y: 80 },
+    hitbox: { x: 400, y: 50, w: 100, h: 68 },
     slots: [
-      { x: 300, y: 92 },
-      { x: 322, y: 92 },
-      { x: 344, y: 92 },
+      { x: 420, y: 122 },
+      { x: 450, y: 122 },
+      { x: 480, y: 122 },
     ],
   },
   {
     key: 'hearth',
     label: 'Hearth',
-    centre: { x: 200, y: 138 },
-    hitbox: { x: 168, y: 108, w: 64, h: 60 },
+    centre: { x: 280, y: 172 },
+    hitbox: { x: 232, y: 138, w: 96, h: 72 },
     slots: [
-      { x: 172, y: 176 },
-      { x: 200, y: 180 },
-      { x: 228, y: 176 },
+      { x: 246, y: 218 },
+      { x: 280, y: 222 },
+      { x: 314, y: 218 },
     ],
   },
   {
     key: 'food',
     label: 'Stores',
-    centre: { x: 74, y: 200 },
-    hitbox: { x: 38, y: 176, w: 72, h: 52 },
+    centre: { x: 110, y: 250 },
+    hitbox: { x: 60, y: 220, w: 100, h: 64 },
     slots: [
-      { x: 58, y: 232 },
-      { x: 82, y: 232 },
-      { x: 102, y: 232 },
+      { x: 80,  y: 288 },
+      { x: 110, y: 288 },
+      { x: 140, y: 288 },
     ],
   },
   {
     key: 'bench',
     label: 'Bench',
-    centre: { x: 326, y: 200 },
-    hitbox: { x: 290, y: 176, w: 72, h: 52 },
+    centre: { x: 450, y: 250 },
+    hitbox: { x: 400, y: 220, w: 100, h: 64 },
     slots: [
-      { x: 300, y: 232 },
-      { x: 326, y: 232 },
-      { x: 352, y: 232 },
+      { x: 420, y: 288 },
+      { x: 450, y: 288 },
+      { x: 480, y: 288 },
     ],
   },
 ];
@@ -140,6 +142,8 @@ export class IndoorHubScene extends Phaser.Scene {
   private overlayGraphics!: Phaser.GameObjects.Graphics;
   private hoverGraphics!: Phaser.GameObjects.Graphics;
   private hearthGlow!: Phaser.GameObjects.Graphics;
+  /** Wall instruments — shown as tech nodes unlock. */
+  private wallInstrumentLayer!: Phaser.GameObjects.Container;
 
   /** Per-agent walker state (position + target). */
   private readonly walkers: Map<number, AgentWalker> = new Map();
@@ -172,16 +176,25 @@ export class IndoorHubScene extends Phaser.Scene {
     this.engine = engine;
     this.selection = selection;
 
-    this.cameras.main.setBackgroundColor('#0a0d17');
+    // Blend letterboxing with the room's stone-wall colour so the hub
+    // doesn't float in dark ink when the viewport aspect doesn't match.
+    this.cameras.main.setBackgroundColor('#2c2a22');
 
     this.bakeBackground();
     this.hearthGlow = this.add.graphics().setDepth(2);
     this.overlayGraphics = this.add.graphics().setDepth(3);
+    this.wallInstrumentLayer = this.add.container().setDepth(3.5);
     this.interactiveLayer = this.add.container().setDepth(4);
     this.hoverGraphics = this.add.graphics().setDepth(5);
     this.agentLayer = this.add.container().setDepth(6);
+    this.rebuildWallInstruments();
+    this.engine.events.on('tech_unlocked', () => this.rebuildWallInstruments());
 
-    // Station hit zones + labels.
+    // Station hit zones. Wall-mounted wooden plaques (drawn directly into
+    // the baked canvas) replace the Phaser floating text for most stations.
+    // Hearth and Chronicle sit away from walls and keep a small brass
+    // label via Phaser text so players can orient quickly.
+    const FLOATING_LABEL_STATIONS = new Set(['hearth', 'notice']);
     for (const s of STATIONS) {
       const zone = this.add.zone(
         s.hitbox.x + s.hitbox.w / 2,
@@ -196,15 +209,17 @@ export class IndoorHubScene extends Phaser.Scene {
       });
       zone.on('pointerdown', () => this.openStationPanel(s.key));
       this.interactiveLayer.add(zone);
-      const label = this.add.text(s.centre.x, s.hitbox.y - 10, s.label, {
-        fontFamily: '"Cormorant Garamond", Georgia, serif',
-        fontStyle: 'italic',
-        fontSize: '14px',
-        color: '#d4a256',
-      });
-      label.setOrigin(0.5, 1);
-      label.setAlpha(0.8);
-      this.interactiveLayer.add(label);
+      if (FLOATING_LABEL_STATIONS.has(s.key)) {
+        const label = this.add.text(s.centre.x, s.hitbox.y - 14, s.label, {
+          fontFamily: '"Cormorant Garamond", Georgia, serif',
+          fontStyle: 'italic',
+          fontSize: '14px',
+          color: '#d4a256',
+        });
+        label.setOrigin(0.5, 1);
+        label.setAlpha(0.8);
+        this.interactiveLayer.add(label);
+      }
     }
 
     this.setViewVisible(false);
@@ -274,8 +289,9 @@ export class IndoorHubScene extends Phaser.Scene {
     const base = season === 'winter' ? 0.55 : 0.35;
     const pulse = 0.1 * Math.sin(this.frameCount * 0.10);
     const alpha = Math.max(0.15, Math.min(0.85, base + warmth * 0.5 + pulse));
-    const cx = 200;
-    const cy = 138;
+    // Hearth centre matches the STATIONS[hearth].centre and the bake above.
+    const cx = 280;
+    const cy = 172;
     g.fillStyle(0xf08a4a, alpha * 0.35);
     g.fillCircle(cx, cy, 64);
     g.fillStyle(0xf0c266, alpha * 0.55);
@@ -393,7 +409,6 @@ export class IndoorHubScene extends Phaser.Scene {
       const dy = w.ty - w.y;
       const dist = Math.hypot(dx, dy);
       if (dist > 0.5) {
-        // Move ~1 pixel/frame in hub coords.
         const step = Math.min(1.2, dist);
         w.x += (dx / dist) * step;
         w.y += (dy / dist) * step;
@@ -401,10 +416,32 @@ export class IndoorHubScene extends Phaser.Scene {
         w.frameCount++;
       }
       w.sprite.x = w.x;
-      w.sprite.y = w.y;
+      // Once a walker has arrived at their station slot, apply a small
+      // activity bob that varies by station kind. Reading = gentle head
+      // nod (vertical sin). Hammering at the workshop = sharper 2-frame
+      // bob. Warming hands at the hearth = slow sway. All amplitudes are
+      // ≤ 1.5 px so the sprite still sits on the slot.
+      const station = this.stationOf.get(id) ?? 'bench';
+      const arrived = dist < 0.8;
+      let bob = 0;
+      if (arrived) {
+        const t = this.frameCount * 0.16 + id;
+        switch (station) {
+          case 'research': bob = Math.sin(t * 0.7) * 0.6; break;
+          case 'workbench': bob = Math.abs(Math.sin(t * 1.2)) * 1.2; break;
+          case 'hearth':   bob = Math.sin(t * 0.4) * 0.8; break;
+          case 'food':     bob = Math.sin(t * 0.9) * 0.7; break;
+          case 'bench':    bob = Math.sin(t * 0.35) * 0.4; break;
+          case 'notice':   bob = Math.sin(t * 0.6) * 0.5; break;
+        }
+      }
+      w.sprite.y = w.y + bob;
       w.sprite.setFlipX(w.facing === -1);
-      // Walk-cycle swap every 10 frames while moving.
-      const frame = dist > 0.5 ? (Math.floor(w.frameCount / 10) + id) & 1 : 0;
+      // Walk-cycle swap every 10 frames while moving; arrived agents
+      // alternate frames on a slow 24-frame cadence so they look alive.
+      const frame = dist > 0.5
+        ? ((Math.floor(w.frameCount / 10) + id) & 1)
+        : ((Math.floor(this.frameCount / 24) + id) & 1);
       const agent = this.engine.agents.get(id);
       if (agent) {
         const key = `villager-${agent.archetype}-${frame}`;
@@ -441,6 +478,67 @@ export class IndoorHubScene extends Phaser.Scene {
     const scale = Math.max(1, Math.min(vw / contentW, vh / contentH));
     this.cameras.main.setZoom(scale);
     this.cameras.main.centerOn(HUB_WIDTH / 2, HUB_HEIGHT / 2);
+  }
+
+  /**
+   * Rebuild the strip of wall-mounted instrument icons along the top of the
+   * hub. Each unlocked tech node contributes one or more instrument sprites,
+   * arranged in unlock order. The icons are cheaper than full instrument
+   * sprites on the map — they're the community's study collection.
+   */
+  private rebuildWallInstruments(): void {
+    this.wallInstrumentLayer.removeAll(true);
+    // Walk every community's unlocked nodes (union). Each node maps to one
+    // or two indicator instrument kinds.
+    const ICON_FOR_NODE: Record<string, readonly ('thermometer' | 'rain_gauge' | 'anemometer' | 'wind_vane' | 'barometer' | 'hygrometer' | 'stevenson_screen' | 'signal_tower' | 'observatory' | 'radar')[]> = {
+      innate: [],
+      thermometer: ['thermometer'],
+      precipwind: ['rain_gauge', 'anemometer'],
+      barometer: ['barometer'],
+      station: ['stevenson_screen', 'hygrometer'],
+      communication: ['signal_tower'],
+      circulation: ['observatory'],
+      omniscience: ['radar'],
+    };
+    const unlockedNodes = new Set<string>();
+    for (const c of this.engine.communities.values()) {
+      for (const node of c.research.unlocked) unlockedNodes.add(node);
+    }
+    const ORDER: string[] = [
+      'thermometer', 'precipwind', 'barometer', 'station',
+      'communication', 'circulation', 'omniscience',
+    ];
+    const picks: string[] = [];
+    for (const node of ORDER) {
+      if (!unlockedNodes.has(node)) continue;
+      for (const kind of ICON_FOR_NODE[node] ?? []) picks.push(kind);
+    }
+    if (picks.length === 0) return;
+    // Arrange along the top wall, avoiding the centre where the Chronicle
+    // board sits (columns ~232..328).
+    const NORTH_Y = 18;
+    const LEFT_START = 200;
+    const LEFT_END = 226;     // last left-side icon before the chronicle board
+    const RIGHT_START = 334;
+    const RIGHT_END = 540;
+    const leftSlots: number[] = [];
+    for (let x = LEFT_START; x <= LEFT_END; x -= -14) leftSlots.push(x);
+    const rightSlots: number[] = [];
+    for (let x = RIGHT_START; x <= RIGHT_END; x += 14) rightSlots.push(x);
+    type IconKind = Parameters<typeof instrumentSprite>[0];
+    for (let i = 0; i < picks.length; i++) {
+      const kind = picks[i]! as IconKind;
+      const key = `instrument-hub-${kind}`;
+      if (!this.textures.exists(key)) {
+        this.textures.addCanvas(key, instrumentSprite(kind));
+      }
+      const slot = i < rightSlots.length ? rightSlots[i]! : leftSlots[i - rightSlots.length] ?? (LEFT_START - 16);
+      const sprite = this.add.image(slot, NORTH_Y, key);
+      sprite.setOrigin(0.5, 0.5);
+      sprite.setScale(0.9);
+      sprite.setAlpha(0.95);
+      this.wallInstrumentLayer.add(sprite);
+    }
   }
 
   // --------------------------------------------------------------------
@@ -841,15 +939,102 @@ function createHubCanvas(): HTMLCanvasElement {
   ctx.fillRect(WALL - 2, WALL, 2, HUB_HEIGHT - WALL * 2);
   ctx.fillRect(HUB_WIDTH - WALL, WALL, 2, HUB_HEIGHT - WALL * 2);
 
-  // Furniture — drawn at each station's centre.
-  drawResearchDeskTopDown(ctx, 74, 60);
-  drawNoticeBoard(ctx, 200, 34);
-  drawWorkbenchTopDown(ctx, 326, 60);
-  drawFireplaceTopDown(ctx, 200, 138);
-  drawFoodStoresTopDown(ctx, 74, 200);
-  drawRestBenchTopDown(ctx, 326, 200);
+  // Furniture — drawn at each station's centre (matching STATIONS above).
+  drawResearchDeskTopDown(ctx, 110, 80);
+  drawNoticeBoard(ctx, 280, 44);
+  drawWorkbenchTopDown(ctx, 450, 80);
+  drawFireplaceTopDown(ctx, 280, 172);
+  drawFoodStoresTopDown(ctx, 110, 250);
+  drawRestBenchTopDown(ctx, 450, 250);
+
+  // Pixel-art station signs hung on the walls (or floating above stations
+  // when there's no adjacent wall). Small wooden plaques with the station
+  // name burned in via a darker pixel pattern. These replace the plain
+  // Phaser text labels that used to float above each station.
+  drawStationSign(ctx, 110, 36, 'STUDY');
+  drawStationSign(ctx, 450, 36, 'WORKSHOP');
+  drawStationSign(ctx, 110, 300, 'STORES');
+  drawStationSign(ctx, 450, 300, 'BENCH');
+  // Hearth + chronicle get small brass labels since they sit away from walls.
 
   return c;
+}
+
+/**
+ * Draw a tiny wooden plaque with pixel lettering. Coordinates refer to the
+ * plaque's centre. Letters drawn as 3×5 pixel blocks (minimal glyph set —
+ * each character just plots a recognisable shape, not a full typeface).
+ */
+function drawStationSign(ctx: CanvasRenderingContext2D, cx: number, cy: number, text: string): void {
+  const glyphW = 4;
+  const glyphGap = 1;
+  const padding = 6;
+  const width = text.length * (glyphW + glyphGap) - glyphGap + padding * 2;
+  const height = 12;
+  const x0 = cx - width / 2;
+  const y0 = cy - height / 2;
+  // Plaque background
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(x0, y0, width, height);
+  ctx.fillStyle = '#8a6a45';
+  ctx.fillRect(x0, y0, width, 2);
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(x0, y0 + height - 2, width, 2);
+  // Brass corners
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(x0 + 1, y0 + 1, 1, 1);
+  ctx.fillRect(x0 + width - 2, y0 + 1, 1, 1);
+  ctx.fillRect(x0 + 1, y0 + height - 2, 1, 1);
+  ctx.fillRect(x0 + width - 2, y0 + height - 2, 1, 1);
+  // Glyphs — highly stylised 3x5 per-character "bars" that read as lettering
+  // without a full typeface. Burned look = brass-yellow on dark wood.
+  ctx.fillStyle = '#f0c266';
+  for (let i = 0; i < text.length; i++) {
+    const gx = x0 + padding + i * (glyphW + glyphGap);
+    const gy = y0 + 3;
+    drawSignGlyph(ctx, gx, gy, text.charCodeAt(i));
+  }
+}
+
+/** Minimal 3×5 pixel-art glyph renderer for station signs — just enough
+ *  character silhouettes that words read at a glance. */
+function drawSignGlyph(ctx: CanvasRenderingContext2D, x: number, y: number, code: number): void {
+  // Each glyph is encoded as 5 rows of 3 bits (MSB = leftmost pixel).
+  const GLYPHS: Record<number, number[]> = {
+    65: [0b010, 0b101, 0b111, 0b101, 0b101], // A
+    66: [0b110, 0b101, 0b110, 0b101, 0b110], // B
+    67: [0b011, 0b100, 0b100, 0b100, 0b011], // C
+    68: [0b110, 0b101, 0b101, 0b101, 0b110], // D
+    69: [0b111, 0b100, 0b110, 0b100, 0b111], // E
+    70: [0b111, 0b100, 0b110, 0b100, 0b100], // F
+    71: [0b011, 0b100, 0b101, 0b101, 0b011], // G
+    72: [0b101, 0b101, 0b111, 0b101, 0b101], // H
+    73: [0b111, 0b010, 0b010, 0b010, 0b111], // I
+    74: [0b111, 0b001, 0b001, 0b101, 0b010], // J
+    75: [0b101, 0b110, 0b100, 0b110, 0b101], // K
+    76: [0b100, 0b100, 0b100, 0b100, 0b111], // L
+    77: [0b101, 0b111, 0b111, 0b101, 0b101], // M
+    78: [0b101, 0b111, 0b111, 0b111, 0b101], // N
+    79: [0b010, 0b101, 0b101, 0b101, 0b010], // O
+    80: [0b110, 0b101, 0b110, 0b100, 0b100], // P
+    81: [0b010, 0b101, 0b101, 0b111, 0b011], // Q
+    82: [0b110, 0b101, 0b110, 0b101, 0b101], // R
+    83: [0b011, 0b100, 0b010, 0b001, 0b110], // S
+    84: [0b111, 0b010, 0b010, 0b010, 0b010], // T
+    85: [0b101, 0b101, 0b101, 0b101, 0b010], // U
+    86: [0b101, 0b101, 0b101, 0b010, 0b010], // V
+    87: [0b101, 0b101, 0b111, 0b111, 0b101], // W
+    88: [0b101, 0b010, 0b010, 0b010, 0b101], // X
+    89: [0b101, 0b101, 0b010, 0b010, 0b010], // Y
+    90: [0b111, 0b001, 0b010, 0b100, 0b111], // Z
+  };
+  const rows = GLYPHS[code] ?? [0b111, 0b111, 0b111, 0b111, 0b111];
+  for (let row = 0; row < 5; row++) {
+    const bits = rows[row]!;
+    if (bits & 0b100) ctx.fillRect(x, y + row, 1, 1);
+    if (bits & 0b010) ctx.fillRect(x + 1, y + row, 1, 1);
+    if (bits & 0b001) ctx.fillRect(x + 2, y + row, 1, 1);
+  }
 }
 
 function drawResearchDeskTopDown(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
