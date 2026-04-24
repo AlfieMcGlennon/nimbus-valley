@@ -256,6 +256,27 @@
 **Affects:** simulation/TechTree.ts, Community now carries a ResearchLog and a sharedObservations pool, BuildingLayer gains 'research' kind, EventBus gets tech_unlocked + observation_shared + victory reason.
 **Spec ref:** Sections 2.5 (tech tree), 2.8 (hive mind), 2.9 (endgame), "Architecture Implications for v1" items 5 and 7.
 
+### 2026-04-24 — Pixel-art world via procedural CanvasTexture (no asset pipeline)
+**Decision:** All world imagery — terrain tiles, building sprites, villager sprites, and the start-screen hero scene — is drawn at boot via Canvas 2D into offscreen canvases and handed to Phaser as CanvasTextures. No PNG/sprite-sheet assets. Generation is deterministic from (worldSeed, tile-x, tile-y) so the same seed reproduces the same village.
+**Alternatives:** Ship hand-drawn pixel-art sprite sheets (introduces an asset pipeline, slows iteration, locks visual style). Use a tile-sprite plugin for Phaser with a physical tileset (same downside).
+**Reasoning:** The project's simulation values are deterministic seeding and zero external deps — both fit naturally with procedural art. A 22-colour palette with per-terrain shadow/mid/highlight shades keeps visual cohesion without curating sprite sheets. Seasonal tile variants and building roof-snow overlays ship as palette shifts + additive passes, not as separate asset files.
+**Affects:** scenes/pixelArt.ts owns all drawing primitives. GameScene bakes the world canvas once per season (rebakes on season_change) and maintains per-building + per-agent Phaser Image instances keyed by id. The Graphics-based building/agent drawing path is gone.
+**Spec ref:** Section 3.1 (stack), Section 2.1 (world).
+
+### 2026-04-24 — Building.condition and storm structural damage
+**Decision:** Every building carries a condition field in [0, 1]. New structures start at 1; storms grind it down; houses below SHELTER_CONDITION_THRESHOLD (0.25) stop granting shelter; buildings at 0 are demolished. Storms also sap exposed agents' health and warmth. Heatwaves and droughts drain water from every agent (sheltered or not), making water management a whole-community concern rather than a solved problem.
+**Alternatives:** Keep buildings indestructible (cheapens storms). Only damage on direct "hits" with flagged tiles (breaks the emergent-simulation principle).
+**Reasoning:** Weather must actually pose a survival threat for the game's forecasting loop to matter. Building condition gives players a visible signal (houses degrade in storms, shelter can fail) and creates a repair loop to layer on in a later pass. Heatwave/drought water drain makes those two extremes mechanically distinct rather than identical narrative flavour.
+**Affects:** Buildings.ts (Building.condition, damageAll, repair, shelterAt threshold). SimulationEngine extreme-weather pass.
+**Spec ref:** Section 2.3 (extreme events).
+
+### 2026-04-24 — Narrative events live in a UI store, not the sim EventBus
+**Decision:** The Valley Chronicle is a `ChronicleStore` living in the UI layer. Detectors subscribe to engine events and convert a curated subset into narrative lines. Global 20-tick throttle plus per-kind 60-tick cooldown prevent spam. Rendered two ways: a transient Cormorant-italic toast above the map and a scrollable log in the dashboard rail.
+**Alternatives:** Emit narrative events as first-class engine events (couples narrative copy to the simulation, forces savefile to carry UX strings). Render narratives only on end screen (loses the in-play flavour).
+**Reasoning:** Narrative copy is a UI concern — different UIs (teacher dashboard, researcher export) may want different wording. Keeping the store UI-side lets us rewrite copy without re-running the simulation. Detectors read the engine's existing EventBus so no coupling is added.
+**Affects:** ui/Chronicle.ts + ChronicleToast + ChronicleLog. main.ts constructs a store per session; Dashboard consumes it.
+**Spec ref:** Sections 2.11 (event log), 4B (climate playbook).
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.
