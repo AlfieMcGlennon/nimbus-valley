@@ -223,7 +223,12 @@ html, body {
    ===================================================================== */
 
 .nv-rail {
-  position: relative;
+  /* Absolute-fill the grid area so the inner flex column has a bounded
+     height for .nv-rail-body's flex:1 + overflow-y:auto to kick in.
+     Without this the rail collapsed to content height and the scroll
+     never activated. */
+  position: absolute;
+  inset: 0;
   background: var(--nv-bg-panel);
   border-right: 1px solid var(--nv-hair);
   display: flex;
