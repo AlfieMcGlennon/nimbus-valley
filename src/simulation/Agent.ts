@@ -1,0 +1,319 @@
+// Agent — a single simulated person.
+//
+// Spec 2.2 + 2.4: five needs (food, warmth, health, water, energy), archetype
+// traits, a brain that implements BrainInterface, and behaviour driven by the
+// brain's action choice. Needs deplete from activity and weather, replenish
+// from actions (eat, drink, rest, shelter).
+//
+// Phase 1B scope:
+// - Needs depletion is outcome-linked: e.g. low food lowers health over time.
+// - Shelter is detected by the BuildingLayer (the building layer checks the
+//   agent's tile against placed houses). Agent only holds a boolean each tick.
+// - Carrying inventory is tracked per agent so gather/eat/drink make sense.
+// - Every agent action emits through the EventBus.
+// - Every tick the agent asks its brain for a weather prediction, forwarded
+//   to PredictionTracker by SimulationEngine for scoring.
+//
+// Deliberately not in 1B:
+// - Pathfinding beyond step-by-step 8-neighbour movement.
+// - Tech tree usage.
+// - Inter-agent communication (cooperation trait exists but is inert until 1D).
+// - Reflection / memory importance scoring (v2A).
+
+import type { BrainInterface, Action, Observation } from '@/brains';
+import type { Traits } from '@/data';
+
+import { clamp01 } from '@/utils';
+
+import type { EventBus, AgentNeedName } from './EventBus';
+import { MemoryStore, type MemoryEntry } from './Memory';
+
+export type AgentId = number;
+
+export interface AgentNeeds {
+  food: number;
+  warmth: number;
+  health: number;
+  water: number;
+  energy: number;
+}
+
+export interface AgentInventory {
+  food: number;
+  wood: number;
+  stone: number;
+  water: number;
+}
+
+export interface AgentInit {
+  id: AgentId;
+  communityId: string;
+  archetype: string;
+  traits: Traits;
+  brain: BrainInterface;
+  x: number;
+  y: number;
+  events: EventBus;
+}
+
+export interface AgentSnapshot {
+  id: AgentId;
+  communityId: string;
+  archetype: string;
+  traits: Traits;
+  x: number;
+  y: number;
+  needs: AgentNeeds;
+  inventory: AgentInventory;
+  alive: boolean;
+  lastActionKind: string;
+  brain: ReturnType<BrainInterface['serialize']>;
+  memory: readonly MemoryEntry[];
+}
+
+/** Thresholds for critical-need events. */
+const CRITICAL_THRESHOLD = 0.2;
+const RECOVERED_THRESHOLD = 0.5;
+
+export class Agent {
+  readonly id: AgentId;
+  readonly communityId: string;
+  readonly archetype: string;
+  readonly traits: Traits;
+  readonly memory: MemoryStore = new MemoryStore();
+  brain: BrainInterface;
+
+  x: number;
+  y: number;
+  alive = true;
+  deathCause: 'starvation' | 'exposure' | 'dehydration' | 'health' | null = null;
+
+  needs: AgentNeeds = {
+    food: 0.85,
+    warmth: 0.8,
+    health: 1,
+    water: 0.85,
+    energy: 0.9,
+  };
+
+  inventory: AgentInventory = { food: 1, wood: 0, stone: 0, water: 1 };
+
+  /** Last-committed action — rendered in the inspector. */
+  lastAction: Action = { kind: 'rest' };
+
+  /** Per-need 'is in critical state' latch so we only emit on transitions. */
+  private criticalLatch: Record<AgentNeedName, boolean> = {
+    food: false,
+    warmth: false,
+    health: false,
+    water: false,
+    energy: false,
+  };
+
+  private readonly events: EventBus;
+
+  constructor(init: AgentInit) {
+    this.id = init.id;
+    this.communityId = init.communityId;
+    this.archetype = init.archetype;
+    this.traits = init.traits;
+    this.brain = init.brain;
+    this.x = init.x;
+    this.y = init.y;
+    this.events = init.events;
+  }
+
+  /**
+   * Apply the action chosen by the brain. This is the only code path that
+   * mutates needs and inventory. Emits agent_action through the bus.
+   */
+  applyAction(action: Action, tick: number, worldWidth: number, worldHeight: number): void {
+    this.lastAction = action;
+    switch (action.kind) {
+      case 'rest':
+        this.needs.energy = clamp01(this.needs.energy + 0.06);
+        break;
+      case 'move': {
+        const nx = Math.max(0, Math.min(worldWidth - 1, this.x + action.dx));
+        const ny = Math.max(0, Math.min(worldHeight - 1, this.y + action.dy));
+        this.x = nx;
+        this.y = ny;
+        break;
+      }
+      case 'gather':
+        // Placeholder: each gather yields 0.2 of the target resource. Terrain
+        // restrictions are enforced upstream — if the agent is not on a
+        // valid tile, decideAction will have chosen something else.
+        this.inventory[action.resource] += 0.2;
+        break;
+      case 'drink':
+        if (this.inventory.water > 0) {
+          this.needs.water = clamp01(this.needs.water + 0.3);
+          this.inventory.water = Math.max(0, this.inventory.water - 0.2);
+        }
+        break;
+      case 'eat':
+        if (this.inventory.food > 0) {
+          this.needs.food = clamp01(this.needs.food + 0.3);
+          this.inventory.food = Math.max(0, this.inventory.food - 0.2);
+        }
+        break;
+      case 'plant':
+      case 'harvest':
+      case 'build':
+      case 'seek_shelter':
+      case 'share_observation':
+      case 'research':
+      case 'use_tool':
+        // 1B leaves these as state transitions handled by surrounding systems
+        // (Crops.plantAt, BuildingLayer.buildAt, etc.). The Agent records the
+        // intent; the systems apply the effect.
+        break;
+    }
+    this.memory.append({ tick, type: 'action', action });
+    this.events.emit({
+      type: 'agent_action',
+      tick,
+      agentId: this.id,
+      action: action.kind,
+      x: this.x,
+      y: this.y,
+    });
+  }
+
+  /**
+   * Apply per-tick passive effects: needs drain, weather damage, health
+   * feedback from other needs, death checks.
+   * Call this once per tick after applyAction.
+   */
+  tick(tick: number, tempC: number, precipitation: number, windSpeed: number, inShelter: boolean): void {
+    if (!this.alive) return;
+
+    const stamina = this.traits.stamina;
+    const resilience = this.traits.resilience;
+
+    // Base drains — modulated by stamina so high-stamina agents last longer.
+    const baseDrain = 0.006 * (1.3 - 0.6 * stamina);
+    this.needs.food = clamp01(this.needs.food - baseDrain);
+    this.needs.water = clamp01(this.needs.water - baseDrain * 1.1);
+    this.needs.energy = clamp01(this.needs.energy - baseDrain * 0.8);
+
+    // Weather effects on warmth.
+    let warmthDelta = 0;
+    if (inShelter) {
+      warmthDelta += 0.03;
+    } else {
+      // Cold stresses warmth, heat depletes water faster.
+      if (tempC < 5) warmthDelta -= 0.03 + (5 - tempC) * 0.003;
+      else if (tempC > 26) this.needs.water = clamp01(this.needs.water - 0.015);
+      else warmthDelta += 0.01; // mild weather recovers warmth slowly
+      if (precipitation > 0.4) warmthDelta -= 0.02;
+      if (windSpeed > 8) warmthDelta -= 0.015;
+    }
+    warmthDelta *= 1 + 0.4 * (1 - resilience); // low resilience agents feel it more
+    this.needs.warmth = clamp01(this.needs.warmth + warmthDelta);
+
+    // Health feedback. Multiple low needs compound.
+    let healthDelta = 0;
+    const low = (v: number) => (v < CRITICAL_THRESHOLD ? CRITICAL_THRESHOLD - v : 0);
+    const stress =
+      low(this.needs.food) * 2 +
+      low(this.needs.water) * 2 +
+      low(this.needs.warmth) * 1.5 +
+      low(this.needs.energy) * 0.5;
+    if (stress > 0) healthDelta -= 0.15 * stress;
+    else healthDelta += 0.01; // slow recovery when everything's fine
+    healthDelta *= 1 - 0.5 * (resilience - 0.5); // resilient agents heal faster / decay slower
+    this.needs.health = clamp01(this.needs.health + healthDelta);
+
+    this.checkNeedCrossings(tick);
+    this.checkDeath(tick);
+  }
+
+  toObservation(
+    tick: number,
+    season: string,
+    terrain: string,
+    localWeather: Observation['localWeather'],
+    inShelter: boolean,
+  ): Observation {
+    return {
+      self: {
+        needs: { ...this.needs },
+        traits: this.traits,
+        x: this.x,
+        y: this.y,
+        carrying: { ...this.inventory },
+      },
+      localWeather,
+      inShelter,
+      terrain,
+      season,
+      tick,
+      unlockedTiers: [0],
+    };
+  }
+
+  toSnapshot(): AgentSnapshot {
+    return {
+      id: this.id,
+      communityId: this.communityId,
+      archetype: this.archetype,
+      traits: this.traits,
+      x: this.x,
+      y: this.y,
+      needs: { ...this.needs },
+      inventory: { ...this.inventory },
+      alive: this.alive,
+      lastActionKind: this.lastAction.kind,
+      brain: this.brain.serialize(),
+      memory: this.memory.toSnapshot(),
+    };
+  }
+
+  private checkNeedCrossings(tick: number): void {
+    const needs: AgentNeedName[] = ['food', 'warmth', 'health', 'water', 'energy'];
+    for (const need of needs) {
+      const level = this.needs[need];
+      const wasCritical = this.criticalLatch[need];
+      if (!wasCritical && level < CRITICAL_THRESHOLD) {
+        this.criticalLatch[need] = true;
+        this.events.emit({
+          type: 'agent_need_crossed',
+          tick,
+          agentId: this.id,
+          need,
+          direction: 'critical',
+        });
+      } else if (wasCritical && level > RECOVERED_THRESHOLD) {
+        this.criticalLatch[need] = false;
+        this.events.emit({
+          type: 'agent_need_crossed',
+          tick,
+          agentId: this.id,
+          need,
+          direction: 'recovered',
+        });
+      }
+    }
+  }
+
+  private checkDeath(tick: number): void {
+    if (!this.alive) return;
+    if (this.needs.health <= 0) {
+      this.die('health', tick);
+    } else if (this.needs.food <= 0) {
+      this.die('starvation', tick);
+    } else if (this.needs.water <= 0) {
+      this.die('dehydration', tick);
+    } else if (this.needs.warmth <= 0) {
+      this.die('exposure', tick);
+    }
+  }
+
+  private die(cause: 'starvation' | 'exposure' | 'dehydration' | 'health', tick: number): void {
+    this.alive = false;
+    this.deathCause = cause;
+    this.events.emit({ type: 'agent_died', tick, agentId: this.id, cause });
+  }
+}

@@ -9,4 +9,6 @@ export * from './WeatherTypes';
 export * from './WeatherProvider';
 export * from './ProceduralWeatherProvider';
 export * from './PredictionTracker';
+export * from './Memory';
+export * from './Agent';
 export * from './SimulationEngine';
