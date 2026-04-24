@@ -30,7 +30,8 @@ import {
   TEMP_TINT_COOL,
   TEMP_TINT_WARM,
 } from './palette';
-import { bakeTerrainCanvas, buildingSprite, villagerSprite } from './pixelArt';
+import { bakeTerrainCanvas, buildingSprite, villagerSprite, instrumentSprite } from './pixelArt';
+import type { Instrument } from '@/simulation';
 
 const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 3;
@@ -54,6 +55,11 @@ export class GameScene extends Phaser.Scene {
   private readonly buildingSprites: Map<number, Phaser.GameObjects.Image> = new Map();
   /** Keyed by agent.id — one sprite per living villager. */
   private readonly agentSprites: Map<number, Phaser.GameObjects.Image> = new Map();
+  /** Keyed by instrument.id — sprite per placed instrument. */
+  private readonly instrumentSprites: Map<number, Phaser.GameObjects.Image> = new Map();
+  /** DOM tooltip for hovered instruments. */
+  private instrumentTooltip: HTMLDivElement | null = null;
+  private hoveredInstrumentId: number | null = null;
   private terrainImage: Phaser.GameObjects.Image | null = null;
   private currentBakedSeason: Season | null = null;
 
@@ -106,8 +112,13 @@ export class GameScene extends Phaser.Scene {
     // player toggles "Indoors" from the toolbar or Tab key.
     if (!this.scene.isActive('IndoorHub')) this.scene.launch('IndoorHub');
 
-    // Mount existing buildings.
+    // Mount existing buildings and instruments.
     for (const b of this.engine.buildings.allBuildings()) this.addBuildingSprite(b);
+    for (const i of this.engine.instruments.all()) this.addInstrumentSprite(i);
+    this.engine.events.on('instrument_placed', (ev) => {
+      const inst = this.engine.instruments.all().find((x) => x.id === ev.instrumentId);
+      if (inst) this.addInstrumentSprite(inst);
+    });
 
     // Rebuild when buildings are added / removed / season changes.
     this.engine.events.on('building_placed', (ev) => {
@@ -133,6 +144,7 @@ export class GameScene extends Phaser.Scene {
     this.drawWindOverlay();
     this.drawAgents();
     this.drawAutumnLeaves();
+    this.updateInstrumentTooltip();
     this.frameCount++;
   }
 
@@ -264,6 +276,101 @@ export class GameScene extends Phaser.Scene {
     sprite.setOrigin(0.5, 0.6);
     this.buildingLayer.add(sprite);
     this.buildingSprites.set(b.id, sprite);
+  }
+
+  /**
+   * Add a physical instrument sprite at its tile. The instrument is hover-
+   * interactive — moving the pointer over it surfaces a DOM tooltip with
+   * the current reading (if any).
+   */
+  private addInstrumentSprite(inst: Instrument): void {
+    const key = `instrument-${inst.kind}-0`;
+    if (!this.textures.exists(key)) {
+      this.textures.addCanvas(key, instrumentSprite(inst.kind, 0));
+    }
+    const px = this.tilePx;
+    const sprite = this.add.image(
+      inst.x * px + px / 2,
+      inst.y * px + px / 2,
+      key,
+    );
+    sprite.setOrigin(0.5, 0.75);
+    // Scale so the 18px sprite lands at ~1.6× tile size — instruments read
+    // as prominent on the map without crowding the grid.
+    const scale = Math.max(0.7, px / 10);
+    sprite.setScale(scale);
+    sprite.setDepth(0.5);
+    sprite.setInteractive({ useHandCursor: true });
+    sprite.on('pointerover', () => {
+      this.hoveredInstrumentId = inst.id;
+    });
+    sprite.on('pointerout', () => {
+      if (this.hoveredInstrumentId === inst.id) {
+        this.hoveredInstrumentId = null;
+        this.clearInstrumentTooltip();
+      }
+    });
+    this.instrumentSprites.set(inst.id, sprite);
+  }
+
+  /** Render or hide the instrument tooltip each frame based on hover state. */
+  private updateInstrumentTooltip(): void {
+    if (this.hoveredInstrumentId == null) return;
+    const inst = this.engine.instruments.all().find((i) => i.id === this.hoveredInstrumentId);
+    if (!inst) return;
+    const sprite = this.instrumentSprites.get(inst.id);
+    if (!sprite) return;
+    const reading = this.readInstrument(inst);
+    const tt = this.ensureInstrumentTooltip();
+    tt.innerHTML = `<strong>${prettyInstrumentName(inst.kind)}</strong><br>${reading}`;
+    // Position in screen space above the sprite.
+    const camera = this.cameras.main;
+    const screenX = (sprite.x - camera.worldView.x) * camera.zoom;
+    const screenY = (sprite.y - camera.worldView.y) * camera.zoom;
+    tt.style.left = `${screenX}px`;
+    tt.style.top = `${screenY - 48}px`;
+    tt.style.display = 'block';
+  }
+
+  private ensureInstrumentTooltip(): HTMLDivElement {
+    if (this.instrumentTooltip) return this.instrumentTooltip;
+    const host = document.querySelector('.nv-shell-area-map') as HTMLElement | null;
+    const root = host ?? document.body;
+    const tt = document.createElement('div');
+    tt.className = 'nv-instrument-tip';
+    tt.style.display = 'none';
+    root.appendChild(tt);
+    this.instrumentTooltip = tt;
+    return tt;
+  }
+
+  private clearInstrumentTooltip(): void {
+    if (this.instrumentTooltip) {
+      this.instrumentTooltip.style.display = 'none';
+    }
+  }
+
+  /** Current reading a villager would see at an instrument. Only returns
+   *  meaningful values if the instrument's tier is unlocked for its
+   *  community; otherwise reports a qualitative "not yet calibrated". */
+  private readInstrument(inst: Instrument): string {
+    const community = this.engine.communities.get(inst.communityId);
+    const tier = community?.research.currentTier ?? 0;
+    if (tier < inst.tier) return '<em>Not yet calibrated.</em>';
+    const tile = this.engine.weather.tileAt(inst.x, inst.y);
+    const regional = this.engine.weather.regional();
+    switch (inst.kind) {
+      case 'thermometer':       return `Reads ${tile.temperatureC.toFixed(1)}°C`;
+      case 'rain_gauge':        return `Precipitation: ${tile.precipitation.toFixed(2)}`;
+      case 'anemometer':        return `Wind: ${Math.hypot(tile.windU, tile.windV).toFixed(1)} m/s`;
+      case 'wind_vane':         return `From the ${compassFromRad(Math.atan2(tile.windV, tile.windU))}`;
+      case 'barometer':         return `${(1013 + tile.pressureAnomalyHpa).toFixed(0)} hPa (${tile.pressureAnomalyHpa >= 0 ? '+' : ''}${tile.pressureAnomalyHpa.toFixed(1)})`;
+      case 'hygrometer':        return `Humidity: ${Math.round(tile.humidity * 100)}%`;
+      case 'stevenson_screen':  return `Sheltered: ${tile.temperatureC.toFixed(1)}°C / ${Math.round(tile.humidity * 100)}%`;
+      case 'signal_tower':      return `Signals ready — awaiting news from other villages.`;
+      case 'observatory':       return `z500 anomaly: ${regional.z500Anomaly.toFixed(2)}`;
+      case 'radar':             return `Cloud: ${Math.round(tile.cloudCover * 100)}% · regional rain ${regional.precipitation.toFixed(2)}`;
+    }
   }
 
   private visibleTileRange(): { x0: number; y0: number; x1: number; y1: number } {
@@ -574,5 +681,35 @@ export class GameScene extends Phaser.Scene {
 function anyNeedCritical(agent: Agent): boolean {
   const n = agent.needs;
   return n.food < 0.25 || n.water < 0.25 || n.warmth < 0.25 || n.health < 0.4;
+}
+
+function prettyInstrumentName(kind: Instrument['kind']): string {
+  switch (kind) {
+    case 'thermometer':      return 'Thermometer';
+    case 'rain_gauge':       return 'Rain gauge';
+    case 'anemometer':       return 'Anemometer';
+    case 'wind_vane':        return 'Wind vane';
+    case 'barometer':        return 'Barometer';
+    case 'hygrometer':       return 'Hygrometer';
+    case 'stevenson_screen': return 'Stevenson screen';
+    case 'signal_tower':     return 'Signal tower';
+    case 'observatory':      return 'Observatory';
+    case 'radar':            return 'Radar dish';
+  }
+}
+
+function compassFromRad(rad: number): string {
+  // 0 = east, pi/2 = north. Convert to an 8-way compass name.
+  const deg = (rad * 180) / Math.PI;
+  // Normalise to [0, 360) where 0 = north.
+  let compass = (90 - deg + 360) % 360;
+  if (compass < 22.5 || compass >= 337.5) return 'north';
+  if (compass < 67.5) return 'north-east';
+  if (compass < 112.5) return 'east';
+  if (compass < 157.5) return 'south-east';
+  if (compass < 202.5) return 'south';
+  if (compass < 247.5) return 'south-west';
+  if (compass < 292.5) return 'west';
+  return 'north-west';
 }
 

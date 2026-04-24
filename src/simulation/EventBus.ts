@@ -189,6 +189,33 @@ export interface ObservationSharedEvent extends BaseEvent {
   precipitation: number;
 }
 
+/**
+ * A physical instrument was placed in the world — usually as a visible
+ * consequence of a tech-tree unlock. The Valley Chronicle detector and the
+ * renderer both listen for this event. Kinds map to pixel-art sprites.
+ */
+export type InstrumentKind =
+  | 'thermometer'
+  | 'rain_gauge'
+  | 'anemometer'
+  | 'wind_vane'
+  | 'barometer'
+  | 'hygrometer'
+  | 'stevenson_screen'
+  | 'signal_tower'
+  | 'observatory'
+  | 'radar';
+
+export interface InstrumentPlacedEvent extends BaseEvent {
+  type: 'instrument_placed';
+  instrumentId: number;
+  kind: InstrumentKind;
+  communityId: string;
+  tier: number;
+  x: number;
+  y: number;
+}
+
 /** Discriminated union of every emittable event. Extend as phases land. */
 export type SimEvent =
   | TickEvent
@@ -210,7 +237,8 @@ export type SimEvent =
   | BrainLearnedEvent
   | BrainGenerationEvent
   | TechUnlockedEvent
-  | ObservationSharedEvent;
+  | ObservationSharedEvent
+  | InstrumentPlacedEvent;
 
 export type SimEventType = SimEvent['type'];
 

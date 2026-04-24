@@ -49,6 +49,7 @@ import {
   PredictionTracker,
   type PredictionTrackerSnapshot,
 } from './PredictionTracker';
+import { InstrumentLayer, type InstrumentsSnapshot } from './Instruments';
 import {
   EvolutionaryPopulation,
   createBrain,
@@ -123,6 +124,7 @@ export interface EngineSnapshot {
   buildings: BuildingsSnapshot;
   crops: CropsSnapshot;
   predictions: PredictionTrackerSnapshot;
+  instruments?: InstrumentsSnapshot;
 }
 
 export class SimulationEngine {
@@ -133,6 +135,7 @@ export class SimulationEngine {
   readonly buildings: BuildingLayer;
   readonly crops: CropField;
   readonly predictions: PredictionTracker;
+  readonly instruments: InstrumentLayer;
 
   readonly communities: Map<string, Community> = new Map();
   readonly agents: Map<number, Agent> = new Map();
@@ -184,6 +187,18 @@ export class SimulationEngine {
     );
     this.crops = new CropField(config.world.width, config.world.height, this.events);
     this.predictions = new PredictionTracker(this.events);
+    this.instruments = new InstrumentLayer(
+      config.world.width,
+      config.world.height,
+      this.world.terrainView,
+      this.buildings,
+      this.events,
+    );
+
+    // Place the physical instruments for each tier unlock.
+    this.events.on('tech_unlocked', (ev) => {
+      this.instruments.placeForTier(ev.tier, ev.communityId, ev.tick);
+    });
 
     this.speed = config.time.initialSpeed;
     this.currentSeason = seasonAtTick(
@@ -1275,6 +1290,7 @@ export class SimulationEngine {
       buildings: this.buildings.toSnapshot(),
       crops: this.crops.toSnapshot(),
       predictions: this.predictions.toSnapshot(),
+      instruments: this.instruments.toSnapshot(),
     };
   }
 
@@ -1294,6 +1310,7 @@ export class SimulationEngine {
     this.buildings.restoreFromSnapshot(snapshot.buildings);
     this.crops.restoreFromSnapshot(snapshot.crops);
     this.predictions.restoreFromSnapshot(snapshot.predictions);
+    if (snapshot.instruments) this.instruments.restoreFromSnapshot(snapshot.instruments);
 
     // Restore communities and agents via the BrainFactory so every brain
     // type round-trips through its serialized form.

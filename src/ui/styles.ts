@@ -1759,6 +1759,31 @@ html, body {
 }
 .nv-hub-resume:hover { background: var(--nv-brass-bright); }
 
+.nv-instrument-tip {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 6px 10px;
+  background: rgba(10, 13, 23, 0.92);
+  border: 1px solid var(--nv-hair-warm);
+  border-left: 2px solid var(--nv-brass);
+  border-radius: 2px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  color: var(--nv-ink);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 50;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+.nv-instrument-tip strong {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-weight: 500;
+  color: var(--nv-brass-bright);
+  font-size: 13px;
+}
+
 .nv-apprentice-badge {
   margin-top: 4px;
   padding: 3px 8px;

@@ -209,6 +209,30 @@ export function attachChronicleDetectors(
     );
   }));
 
+  // Instruments placed in the world — shorter line per individual build.
+  unsubs.push(engine.events.on('instrument_placed', (ev) => {
+    const lines: Record<string, string> = {
+      thermometer: 'A thermometer post is raised at the village edge.',
+      rain_gauge: 'A rain gauge is set on level ground — drops counted henceforth.',
+      anemometer: 'The anemometer\'s cups begin to spin; the valley listens to the wind.',
+      wind_vane: 'A wind vane turns on its post — direction, at last, is known.',
+      barometer: 'A barometer is hung at the research station — pressure can be read.',
+      hygrometer: 'A hygrometer joins the instruments — humidity becomes a number.',
+      stevenson_screen: 'A Stevenson screen is erected; readings now come from sheltered air.',
+      signal_tower: 'A signal tower rises — villages glimpse each other through weather.',
+      observatory: 'An observatory opens its dome — the upper air enters the valley\'s study.',
+      radar: 'A radar dish turns on the hill — storms can be seen before they arrive.',
+    };
+    store.record(
+      `instrument_${ev.kind}`,
+      lines[ev.kind] ?? `A ${ev.kind.replace(/_/g, ' ')} is placed.`,
+      'celebration',
+      ev.tick,
+      day(ev.tick),
+      'research',
+    );
+  }));
+
   unsubs.push(engine.events.on('observation_shared', (ev) => {
     const fromName = engine.agents.get(ev.fromAgentId)?.name ?? 'A villager';
     if (!firstComm) {

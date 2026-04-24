@@ -53,9 +53,13 @@ src/
 │   ├── PredictionTracker.ts              — Scores brain predictions against regional reality. COMPLETE
 │   ├── Reward.ts                         — Survival-outcome reward (spec 5.3). COMPLETE
 │   ├── TechTree.ts                       — Per-community ResearchLog with six exponential
-│   │                                       tiers (1800/2700/4000/6000/9000/14000), TIER_META
-│   │                                       with instrument-named flavour, tech_unlocked
-│   │                                       emission. COMPLETE
+│   │                                       tiers (500/400/900/1000/1400/1600 — rebalanced
+│   │                                       sweep2/2), TIER_META with instrument-named
+│   │                                       flavour, tech_unlocked emission. COMPLETE
+│   ├── Instruments.ts                    — Physical instrument layer. `tech_unlocked` →
+│   │                                       placeForTier() drops thermometer/barometer/
+│   │                                       observatory etc. sprites near the community's
+│   │                                       research building. Emits `instrument_placed`. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── brains/
 │   ├── BrainInterface.ts                 — Stable contract. Observation carries unlockedTiers +

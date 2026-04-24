@@ -1533,6 +1533,243 @@ function drawWorkbench(ctx: CanvasRenderingContext2D, x: number, y: number): voi
   ctx.fillRect(x + 66, y - 25, 10, 2);
 }
 
+// =====================================================================
+// Instruments — top-down pixel-art sprites placed in the world on tier
+// unlock. Each is drawn into an 18×18 px canvas; GameScene scales to tile.
+// =====================================================================
+
+export type InstrumentArtKind =
+  | 'thermometer'
+  | 'rain_gauge'
+  | 'anemometer'
+  | 'wind_vane'
+  | 'barometer'
+  | 'hygrometer'
+  | 'stevenson_screen'
+  | 'signal_tower'
+  | 'observatory'
+  | 'radar';
+
+export function instrumentSprite(kind: InstrumentArtKind, frame: 0 | 1 = 0): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 18;
+  c.height = 18;
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  switch (kind) {
+    case 'thermometer': {
+      // Post in the ground with a glass tube and a red bulb.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(8, 12, 2, 6);
+      ctx.fillStyle = '#c8c8d0';
+      ctx.fillRect(7, 4, 4, 8);
+      ctx.fillStyle = '#d84f4f';
+      ctx.fillRect(8, 9, 2, 3);
+      ctx.fillStyle = '#f0c266';
+      ctx.fillRect(7, 3, 4, 1);
+      // Tick marks
+      ctx.fillStyle = '#2a2a30';
+      ctx.fillRect(6, 5, 1, 1);
+      ctx.fillRect(6, 7, 1, 1);
+      break;
+    }
+    case 'rain_gauge': {
+      // A calibrated vessel on a short stand.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(8, 13, 2, 5);
+      ctx.fillStyle = '#a8d4e8';
+      ctx.fillRect(5, 5, 8, 8);
+      ctx.fillStyle = '#c8c8d0';
+      ctx.fillRect(5, 5, 8, 1);
+      ctx.fillStyle = '#2a4b7a';
+      ctx.fillRect(6, 8, 6, 4);
+      // Tick marks on the side
+      ctx.fillStyle = '#1a2838';
+      ctx.fillRect(12, 7, 1, 1);
+      ctx.fillRect(12, 9, 1, 1);
+      ctx.fillRect(12, 11, 1, 1);
+      break;
+    }
+    case 'anemometer': {
+      // Cup-vane on a tall post. Frame-animated (spin).
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(8, 7, 2, 11);
+      ctx.fillStyle = '#c8c8d0';
+      // Central hub
+      ctx.fillRect(7, 5, 4, 2);
+      if (frame === 0) {
+        ctx.fillStyle = '#8a8072';
+        ctx.fillRect(3, 4, 3, 2);
+        ctx.fillRect(12, 4, 3, 2);
+        ctx.fillRect(7, 1, 2, 2);
+      } else {
+        ctx.fillStyle = '#8a8072';
+        ctx.fillRect(5, 2, 2, 2);
+        ctx.fillRect(11, 2, 2, 2);
+        ctx.fillRect(5, 8, 2, 2);
+        ctx.fillRect(11, 8, 2, 2);
+      }
+      // Cup highlights
+      ctx.fillStyle = '#e8ddc7';
+      ctx.fillRect(frame === 0 ? 3 : 5, frame === 0 ? 4 : 2, 1, 1);
+      break;
+    }
+    case 'wind_vane': {
+      // Arrow weathervane — fixed direction, asymmetric.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(8, 9, 2, 9);
+      ctx.fillStyle = '#c8c8d0';
+      // Arrow shaft
+      ctx.fillRect(3, 5, 12, 1);
+      // Arrowhead (right)
+      ctx.fillRect(13, 3, 2, 1);
+      ctx.fillRect(13, 7, 2, 1);
+      ctx.fillRect(15, 4, 1, 3);
+      // Tail (left)
+      ctx.fillRect(3, 3, 2, 1);
+      ctx.fillRect(3, 7, 2, 1);
+      // Compass mark
+      ctx.fillStyle = '#d4a256';
+      ctx.fillRect(8, 8, 2, 1);
+      break;
+    }
+    case 'barometer': {
+      // Wood-housed mercury column on a short plinth.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(7, 14, 4, 4);
+      // Wood housing
+      ctx.fillStyle = '#8a5a3a';
+      ctx.fillRect(5, 3, 8, 11);
+      ctx.fillStyle = '#5a3a20';
+      ctx.fillRect(5, 3, 8, 1);
+      ctx.fillRect(5, 13, 8, 1);
+      // Glass window with mercury column
+      ctx.fillStyle = '#1a1210';
+      ctx.fillRect(7, 5, 4, 8);
+      ctx.fillStyle = '#c8c8d0';
+      ctx.fillRect(8, 6, 2, 6);
+      ctx.fillStyle = '#d4a256';
+      ctx.fillRect(8, 8, 2, 4); // mercury
+      // Brass trim
+      ctx.fillStyle = '#f0c266';
+      ctx.fillRect(5, 3, 1, 1);
+      ctx.fillRect(12, 3, 1, 1);
+      break;
+    }
+    case 'hygrometer': {
+      // Round dial with a needle.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(8, 13, 2, 5);
+      ctx.fillStyle = '#c8bda5';
+      ctx.fillRect(4, 3, 10, 10);
+      ctx.fillStyle = '#e8ddc7';
+      ctx.fillRect(5, 4, 8, 8);
+      // Tick marks
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(8, 4, 1, 1);
+      ctx.fillRect(12, 8, 1, 1);
+      ctx.fillRect(8, 11, 1, 1);
+      ctx.fillRect(5, 8, 1, 1);
+      // Needle
+      ctx.fillStyle = '#d84f4f';
+      for (let i = 0; i < 4; i++) ctx.fillRect(9 - i, 8 - i, 1, 1);
+      ctx.fillStyle = '#d4a256';
+      ctx.fillRect(8, 8, 1, 1);
+      break;
+    }
+    case 'stevenson_screen': {
+      // White louvered box on legs.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(5, 15, 2, 3);
+      ctx.fillRect(11, 15, 2, 3);
+      ctx.fillStyle = '#e8ddc7';
+      ctx.fillRect(4, 4, 10, 11);
+      // Louvres
+      ctx.fillStyle = '#8a8072';
+      for (let y = 6; y < 14; y += 2) ctx.fillRect(4, y, 10, 1);
+      // Roof peak
+      ctx.fillStyle = '#5a3a20';
+      ctx.fillRect(3, 3, 12, 2);
+      // Brass handle
+      ctx.fillStyle = '#d4a256';
+      ctx.fillRect(8, 9, 2, 1);
+      break;
+    }
+    case 'signal_tower': {
+      // Tall lattice tower with a banner.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(7, 1, 1, 17);
+      ctx.fillRect(10, 1, 1, 17);
+      // Cross-braces
+      ctx.fillStyle = '#5a4228';
+      for (let y = 3; y < 17; y += 4) {
+        ctx.fillRect(7, y, 4, 1);
+      }
+      // Flag
+      ctx.fillStyle = '#d84f4f';
+      ctx.fillRect(11, 2, 5, 3);
+      ctx.fillStyle = '#f0c266';
+      ctx.fillRect(11, 2, 1, 3);
+      // Base
+      ctx.fillStyle = '#5a4228';
+      ctx.fillRect(6, 17, 6, 1);
+      break;
+    }
+    case 'observatory': {
+      // Domed tower.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(5, 16, 8, 2);
+      // Tower body
+      ctx.fillStyle = '#7a7a7a';
+      ctx.fillRect(5, 7, 8, 9);
+      ctx.fillStyle = '#5a5a5a';
+      ctx.fillRect(5, 7, 8, 1);
+      ctx.fillRect(5, 15, 8, 1);
+      // Dome
+      ctx.fillStyle = '#8a8a8a';
+      ctx.fillRect(4, 5, 10, 2);
+      ctx.fillRect(5, 4, 8, 1);
+      ctx.fillRect(6, 3, 6, 1);
+      ctx.fillRect(7, 2, 4, 1);
+      // Telescope slit
+      ctx.fillStyle = '#1a1210';
+      ctx.fillRect(8, 3, 2, 4);
+      // Brass finial
+      ctx.fillStyle = '#d4a256';
+      ctx.fillRect(8, 1, 2, 1);
+      // Windows
+      ctx.fillStyle = '#f0c266';
+      ctx.fillRect(7, 10, 1, 2);
+      ctx.fillRect(10, 10, 1, 2);
+      break;
+    }
+    case 'radar': {
+      // Dish antenna on a tower.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(8, 10, 2, 8);
+      ctx.fillStyle = '#c8c8d0';
+      // Dish curve
+      ctx.fillRect(4, 7, 10, 1);
+      ctx.fillRect(3, 6, 12, 1);
+      ctx.fillRect(3, 5, 12, 1);
+      ctx.fillRect(4, 4, 10, 1);
+      ctx.fillRect(5, 3, 8, 1);
+      // Dish centre (dark)
+      ctx.fillStyle = '#5a5a6a';
+      ctx.fillRect(8, 4, 2, 3);
+      // Antenna boom
+      ctx.fillStyle = '#e8ddc7';
+      ctx.fillRect(8, 2, 2, 2);
+      // Indicator light
+      ctx.fillStyle = frame === 0 ? '#d84f4f' : '#8a4028';
+      ctx.fillRect(9, 9, 1, 1);
+      break;
+    }
+  }
+  return c;
+}
+
 /** Larger (2x) villager sprite for the indoor hub — same figure, bigger canvas. */
 export function villagerSpriteLarge(
   archetype: ArchetypeKey,
