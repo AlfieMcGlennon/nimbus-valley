@@ -33,7 +33,9 @@ const defaults: GameConfig = {
   },
   population: {
     mode: 'growth',
-    startingPopulation: 0,
+    // Spec Section 2.2 "Small" preset lower bound. 1B runs this community
+    // through mild spring so the survival cycle is visible.
+    startingPopulation: 12,
     traitMode: 'active',
   },
   brains: {

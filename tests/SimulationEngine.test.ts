@@ -120,16 +120,22 @@ describe('SimulationEngine', () => {
   });
 
   it('loadFullState restores tick and rejects seed mismatch', () => {
-    const a = new SimulationEngine(DEFAULT_GAME_CONFIG);
+    // Zero-population config: agent state round-trip needs the BrainFactory
+    // (Phase 1C). For 1B we verify non-agent state round-trips cleanly.
+    const emptyPop = configWith({
+      population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 0 },
+    });
+    const a = new SimulationEngine(emptyPop);
     a.stepTicks(25);
     const snap = a.getFullState();
 
-    const b = new SimulationEngine(DEFAULT_GAME_CONFIG);
+    const b = new SimulationEngine(emptyPop);
     b.loadFullState(snap);
     expect(b.tick).toBe(25);
 
     const otherConfig = configWith({
-      world: { ...DEFAULT_GAME_CONFIG.world, seed: DEFAULT_GAME_CONFIG.world.seed + 1 },
+      ...emptyPop,
+      world: { ...emptyPop.world, seed: emptyPop.world.seed + 1 },
     });
     const c = new SimulationEngine(otherConfig);
     expect(() => c.loadFullState(snap)).toThrow();

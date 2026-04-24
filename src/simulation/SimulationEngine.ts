@@ -3,23 +3,23 @@
 // Spec references:
 // - Section 3.2 principles 1, 2, 4: simulation/renderer decoupling, brain
 //   interface, event-driven logging.
-// - "Architecture Implications for v1" items 4 and 8: getFullState /
-//   loadFullState hooks for save/load today and v2 replay tomorrow; all state
-//   must be JSON-safe.
+// - "Architecture Implications for v1" items 4, 6, 7, 8: save/load + replay
+//   hooks; every brain predicts each tick (tracked here); Community must
+//   exist from day one; state is JSON-safe.
 //
-// Contract:
-// - Accepts a GameConfig. Builds World and WeatherProvider from it.
-// - Exposes setSpeed / getSpeed for UI control.
-// - advance(deltaMs) runs as many ticks as the current speed dictates. Calling
-//   code (Phaser's per-frame update, or a test loop) feeds it elapsed ms.
-// - Each tick: weather.step -> emit tick/season_change/extreme_weather events
-//   -> update aggregates. Agents and brains hook in here in Phase 1B/1C.
-// - getFullState() returns a structurally-cloneable snapshot. Phase 1A covers
-//   world seed, current tick, weather snapshot, and speed. Later phases extend.
-//
-// Deliberate non-goals for 1A: no pathfinding, no agents, no buildings, no
-// persistence layer wiring (SaveManager lands later but will call
-// getFullState here).
+// Phase 1B adds:
+// - Community spawned at construction from config.population.startingPopulation.
+// - BuildingLayer and CropField layered over the immutable terrain.
+// - PredictionTracker scoring brain predictions one tick after they were made.
+// - Per-tick agent sequence: observe → predict → decideAction → applyAction →
+//   (crop effects) → passive tick (needs/weather).
+// - Per-tick order end-to-end:
+//     weather.step → emit tick → emit season_change (if crossed) →
+//     emit weather_update → emit extreme_weather transitions →
+//     CropField.tick (weather-driven growth/failure) →
+//     for each living agent: observe / predict (tracker.record) / decide /
+//     apply (also applies plant+harvest side effects) / passive tick →
+//     PredictionTracker.resolve(t) to score predictions whose forTick == t
 
 import { DEFAULT_GAME_CONFIG, type GameConfig } from '@/config';
 
@@ -41,7 +41,26 @@ import {
 import { World, type WorldStateSnapshot } from './World';
 import type { WeatherProvider, WeatherProviderSnapshot } from './WeatherProvider';
 import { ProceduralWeatherProvider } from './ProceduralWeatherProvider';
+import { Agent, type AgentSnapshot } from './Agent';
+import { Community, type CommunitySnapshot } from './Community';
+import { BuildingLayer, type BuildingsSnapshot } from './Buildings';
+import { CropField, type CropsSnapshot } from './Crops';
+import {
+  PredictionTracker,
+  type PredictionTrackerSnapshot,
+} from './PredictionTracker';
+import { RuleBasedBrain } from '@/brains';
+import type { Action, BrainInterface, Observation } from '@/brains';
 import type { SimulationSpeed } from '@/config';
+import { combineSeeds, mulberry32, type Rng } from '@/utils';
+import {
+  ARCHETYPES,
+  ARCHETYPE_IDS,
+  neutralTraits,
+  rollTraits,
+  type ArchetypeId,
+  type Traits,
+} from '@/data';
 
 /** How many ticks per real-time second each speed represents. */
 const TICKS_PER_SECOND: Record<SimulationSpeed, number> = {
@@ -52,15 +71,15 @@ const TICKS_PER_SECOND: Record<SimulationSpeed, number> = {
   max: Number.POSITIVE_INFINITY,
 };
 
-/**
- * Max ticks the engine processes in a single advance() call.
- * Keeps the "max" speed responsive on the main thread — the UI still breathes
- * between pumps, and long pauses in a background tab do not drown the sim.
- */
 const MAX_TICKS_PER_ADVANCE = 1000;
 
+/** Seed salt used so agent-spawn RNG does not share a stream with weather. */
+const AGENT_SPAWN_SEED_SALT = 0xa6e7_5ba8;
+/** Seed salt for the per-agent brain RNG stream. */
+const AGENT_BRAIN_SEED_SALT = 0x420b_a101;
+
 export interface EngineSnapshot {
-  version: 1;
+  version: 2;
   tick: number;
   gameDay: number;
   year: number;
@@ -69,6 +88,11 @@ export interface EngineSnapshot {
   config: GameConfig;
   world: WorldStateSnapshot;
   weather: WeatherProviderSnapshot;
+  agents: AgentSnapshot[];
+  communities: CommunitySnapshot[];
+  buildings: BuildingsSnapshot;
+  crops: CropsSnapshot;
+  predictions: PredictionTrackerSnapshot;
 }
 
 export class SimulationEngine {
@@ -76,17 +100,19 @@ export class SimulationEngine {
   readonly events: EventBus;
   readonly world: World;
   readonly weather: WeatherProvider;
+  readonly buildings: BuildingLayer;
+  readonly crops: CropField;
+  readonly predictions: PredictionTracker;
+
+  readonly communities: Map<string, Community> = new Map();
+  readonly agents: Map<number, Agent> = new Map();
 
   private currentTick = 0;
   private currentSeason: Season;
   private speed: SimulationSpeed;
-
-  /**
-   * Leftover real-time accumulator between advance() calls. When speed is
-   * lower than the frame rate we only tick every few frames; this stores the
-   * fractional tick owed.
-   */
   private timeDebtSeconds = 0;
+  private readonly rng: Rng;
+  private nextAgentId = 1;
 
   constructor(config: GameConfig = DEFAULT_GAME_CONFIG) {
     this.config = config;
@@ -98,7 +124,6 @@ export class SimulationEngine {
       seed: config.world.seed,
     });
 
-    // Phase 1A only supports procedural. era5 / custom dispatch lands in v2C/v2D.
     if (config.weather.mode !== 'procedural') {
       throw new Error(
         `Weather mode '${config.weather.mode}' is not yet implemented — v2C will add it.`,
@@ -112,6 +137,15 @@ export class SimulationEngine {
       ticksPerDay: config.time.ticksPerDay,
     });
 
+    this.buildings = new BuildingLayer(
+      config.world.width,
+      config.world.height,
+      this.world.terrainView,
+      this.events,
+    );
+    this.crops = new CropField(config.world.width, config.world.height, this.events);
+    this.predictions = new PredictionTracker(this.events);
+
     this.speed = config.time.initialSpeed;
     this.currentSeason = seasonAtTick(
       0,
@@ -119,7 +153,14 @@ export class SimulationEngine {
       config.time.daysPerSeason,
       config.seasons.startSeasonIndex,
     );
+
+    this.rng = mulberry32(combineSeeds(config.world.seed, AGENT_SPAWN_SEED_SALT));
+
+    this.spawnInitialCommunity();
   }
+
+  // --------------------------------------------------------------------
+  // Public API
 
   get tick(): number {
     return this.currentTick;
@@ -149,8 +190,6 @@ export class SimulationEngine {
     if (next === this.speed) return;
     const from = this.speed;
     this.speed = next;
-    // When transitioning into or out of paused/max, drop any accumulated debt
-    // so resuming feels crisp rather than rushing through skipped ticks.
     this.timeDebtSeconds = 0;
     const event: SpeedChangeEvent = {
       type: 'speed_change',
@@ -161,11 +200,6 @@ export class SimulationEngine {
     this.events.emit(event);
   }
 
-  /**
-   * Advance simulation based on real-time elapsed milliseconds.
-   * Returns how many ticks were processed. 'max' speed runs until
-   * MAX_TICKS_PER_ADVANCE is hit so control returns to the caller.
-   */
   advance(deltaMs: number): number {
     if (this.speed === 'paused') return 0;
     if (this.speed === 'max') {
@@ -186,13 +220,18 @@ export class SimulationEngine {
     return toRun;
   }
 
-  /**
-   * Force-advance exactly N ticks, ignoring real time. Used by headless
-   * runs, tests, and "single step" debug controls.
-   */
   stepTicks(count: number): void {
     for (let i = 0; i < count; i++) this.tickOnce();
   }
+
+  livingAgents(): readonly Agent[] {
+    const out: Agent[] = [];
+    for (const a of this.agents.values()) if (a.alive) out.push(a);
+    return out;
+  }
+
+  // --------------------------------------------------------------------
+  // Internals
 
   private tickOnce(): void {
     const prevSeason = this.currentSeason;
@@ -213,8 +252,6 @@ export class SimulationEngine {
 
     this.weather.step(t, season, yf);
 
-    // Emit order: tick -> season_change (if crossed) -> weather_update -> extreme transitions.
-    // This keeps subscribers that derive from time consistent before weather signals fire.
     const tickEvent: TickEvent = {
       type: 'tick',
       tick: t,
@@ -261,13 +298,298 @@ export class SimulationEngine {
       this.events.emit(ev);
     }
 
+    // Crops progress once per tick. Day boundaries advance drought streaks.
+    const isDayBoundary = t % this.config.time.ticksPerDay === 0;
+    this.crops.tick(t, season, isDayBoundary, this.weather);
+
+    // Per-agent sequence. Staged: observe → predict → decide → apply → passive.
+    // This matches Mesa's staged activation pattern — all observations happen
+    // on the same world state before any actions mutate it.
+    const living = this.livingAgents();
+    const observations = new Map<number, Observation>();
+    for (const agent of living) {
+      const obs = this.buildObservation(agent, t, season);
+      observations.set(agent.id, obs);
+      agent.brain.observe(obs);
+      const prediction = agent.brain.predict(t + 1);
+      this.predictions.record(agent.id, prediction);
+      agent.memory.append({
+        tick: t,
+        type: 'prediction',
+        prediction,
+      });
+    }
+
+    for (const agent of living) {
+      const obs = observations.get(agent.id)!;
+      const available = this.availableActions(agent);
+      const action = agent.brain.decideAction(available);
+      agent.applyAction(action, t, this.world.width, this.world.height);
+      this.applyActionSideEffects(agent, action, t, season);
+      // Passive tick — weather and activity drain. Uses the *tile weather at
+      // the agent's post-action position* so moving into shelter matters.
+      const tile = this.weather.tileAt(agent.x, agent.y);
+      const inShelter = this.buildings.shelterAt(agent.x, agent.y);
+      const windSpeed = Math.hypot(tile.windU, tile.windV);
+      agent.tick(t, tile.temperatureC, tile.precipitation, windSpeed, inShelter);
+      // Learning hook — no-op for RuleBasedBrain, real work in 1C.
+      const reward = this.computeReward(agent, obs);
+      agent.brain.learn(reward, this.buildObservation(agent, t, season));
+    }
+
+    // Score any predictions whose forTick equals the tick *just completed*,
+    // against regional reality at this tick. Predictions for t are recorded
+    // at tick t-1, so resolve here.
+    this.predictions.resolve(t, regional);
+
     this.currentTick = t + 1;
   }
 
-  /** JSON-safe snapshot. v2B replay and save/load both consume this. */
+  private buildObservation(agent: Agent, t: number, season: Season): Observation {
+    const tile = this.weather.tileAt(agent.x, agent.y);
+    const terrain = this.world.terrainAt(agent.x, agent.y);
+    const inShelter = this.buildings.shelterAt(agent.x, agent.y);
+    return agent.toObservation(t, season, terrain, {
+      temperatureC: tile.temperatureC,
+      precipitation: tile.precipitation,
+      pressureAnomalyHpa: tile.pressureAnomalyHpa,
+      windSpeed: Math.hypot(tile.windU, tile.windV),
+      windDirection: Math.atan2(tile.windV, tile.windU),
+      humidity: tile.humidity,
+      cloudCover: tile.cloudCover,
+      z500Anomaly: 0,
+    }, inShelter);
+  }
+
+  private availableActions(agent: Agent): readonly Action[] {
+    const actions: Action[] = [
+      { kind: 'rest' },
+      { kind: 'eat' },
+      { kind: 'drink' },
+    ];
+    // Movement into any of the 8 neighbours (stay counted as rest).
+    const moves: Action[] = [
+      { kind: 'move', dx: 1, dy: 0 },
+      { kind: 'move', dx: -1, dy: 0 },
+      { kind: 'move', dx: 0, dy: 1 },
+      { kind: 'move', dx: 0, dy: -1 },
+      { kind: 'move', dx: 1, dy: 1 },
+      { kind: 'move', dx: -1, dy: -1 },
+      { kind: 'move', dx: 1, dy: -1 },
+      { kind: 'move', dx: -1, dy: 1 },
+    ];
+    actions.push(...moves);
+
+    const terrain = this.world.terrainAt(agent.x, agent.y);
+    // Gather food from forest or grassland (foraging). Water on water-adjacent
+    // tiles or at a well. Stone from rock (not passable — need neighbour
+    // access later). 1B keeps this simple.
+    if (terrain === 'forest' || terrain === 'grassland') {
+      actions.push({ kind: 'gather', resource: 'food' });
+    }
+    if (this.isAdjacentToWater(agent.x, agent.y) || this.buildings.wellAt(agent.x, agent.y)) {
+      actions.push({ kind: 'gather', resource: 'water' });
+    }
+    if (terrain === 'forest') {
+      actions.push({ kind: 'gather', resource: 'wood' });
+    }
+
+    // Plant on fertile_soil; harvest if a mature crop is here.
+    if (terrain === 'fertile_soil') actions.push({ kind: 'plant' });
+    if (this.crops.at(agent.x, agent.y)?.stage === 'mature') {
+      actions.push({ kind: 'harvest' });
+    }
+
+    // Seek shelter is always intent; it is resolved by moving toward nearest
+    // house in side-effect logic. For now it simply acts as an alias the
+    // brain can pick; the action effect is applied via a best-direction move.
+    if (this.buildings.byKind('house').length > 0) {
+      actions.push({ kind: 'seek_shelter' });
+    }
+
+    return actions;
+  }
+
+  private applyActionSideEffects(agent: Agent, action: Action, t: number, season: Season): void {
+    switch (action.kind) {
+      case 'plant': {
+        const planted = this.crops.plant(agent.x, agent.y, t, season, agent.id);
+        if (!planted) return;
+        break;
+      }
+      case 'harvest': {
+        const yieldAmount = this.crops.harvest(agent.x, agent.y, t, agent.id);
+        if (yieldAmount > 0) agent.inventory.food += yieldAmount;
+        break;
+      }
+      case 'seek_shelter': {
+        // Nudge the agent one step toward the nearest house. We do not
+        // teleport — moving toward shelter under stress is its own micro
+        // decision that may fail if the storm outruns them.
+        this.stepTowardNearestShelter(agent);
+        break;
+      }
+      case 'gather': {
+        // Inventory bump already applied in Agent.applyAction. Here we could
+        // deplete the tile — 1B leaves tiles inexhaustible for simplicity.
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  private computeReward(agent: Agent, prev: Observation): number {
+    // Survival-focused outcome reward (spec 2.2). Positive for rising needs,
+    // strong negative for death. Used by learning brains in 1C; RuleBased
+    // ignores it.
+    if (!agent.alive) return -1;
+    let delta = 0;
+    const prevNeeds = prev.self.needs;
+    const nowNeeds = agent.needs;
+    delta += (nowNeeds.food - prevNeeds.food) * 0.5;
+    delta += (nowNeeds.water - prevNeeds.water) * 0.5;
+    delta += (nowNeeds.warmth - prevNeeds.warmth) * 0.5;
+    delta += (nowNeeds.energy - prevNeeds.energy) * 0.2;
+    delta += (nowNeeds.health - prevNeeds.health) * 0.8;
+    return delta;
+  }
+
+  private isAdjacentToWater(x: number, y: number): boolean {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= this.world.width || ny >= this.world.height) continue;
+        if (this.world.terrainAt(nx, ny) === 'water') return true;
+      }
+    }
+    return false;
+  }
+
+  private stepTowardNearestShelter(agent: Agent): void {
+    let nearest: { x: number; y: number; d2: number } | null = null;
+    for (const b of this.buildings.byKind('house')) {
+      const d2 = (b.x - agent.x) ** 2 + (b.y - agent.y) ** 2;
+      if (!nearest || d2 < nearest.d2) nearest = { x: b.x, y: b.y, d2 };
+    }
+    if (!nearest) return;
+    const dx = Math.sign(nearest.x - agent.x) as -1 | 0 | 1;
+    const dy = Math.sign(nearest.y - agent.y) as -1 | 0 | 1;
+    const nx = Math.max(0, Math.min(this.world.width - 1, agent.x + dx));
+    const ny = Math.max(0, Math.min(this.world.height - 1, agent.y + dy));
+    agent.x = nx;
+    agent.y = ny;
+  }
+
+  // --------------------------------------------------------------------
+  // Spawn
+
+  private spawnInitialCommunity(): void {
+    const size = this.config.population.startingPopulation;
+    if (size <= 0) return;
+
+    // Centre the community around a passable tile near the map centre.
+    const cx = Math.floor(this.world.width / 2);
+    const cy = Math.floor(this.world.height / 2);
+    const centre = this.findNearestPassable(cx, cy) ?? { x: cx, y: cy };
+
+    const community = new Community({
+      id: 'community-0',
+      name: 'Willowmere',
+      centre,
+    });
+    this.communities.set(community.id, community);
+
+    for (let i = 0; i < size; i++) {
+      const archetype = ARCHETYPE_IDS[i % ARCHETYPE_IDS.length]!;
+      const traits =
+        this.config.population.traitMode === 'active'
+          ? rollTraits(archetype, this.rng)
+          : neutralTraits();
+      const spawn = this.findNearestPassable(
+        centre.x + this.rng.nextInt(-3, 3),
+        centre.y + this.rng.nextInt(-3, 3),
+      ) ?? centre;
+      const agent = this.buildAgent(archetype, traits, spawn.x, spawn.y, community.id);
+      community.addAgent(agent);
+      this.agents.set(agent.id, agent);
+      this.events.emit({
+        type: 'agent_spawned',
+        tick: 0,
+        agentId: agent.id,
+        communityId: community.id,
+        archetype: archetype,
+        brainType: agent.brain.type,
+        x: agent.x,
+        y: agent.y,
+      });
+    }
+  }
+
+  private buildAgent(
+    archetype: ArchetypeId,
+    traits: Traits,
+    x: number,
+    y: number,
+    communityId: string,
+  ): Agent {
+    const agentSeed = combineSeeds(
+      this.config.world.seed,
+      AGENT_BRAIN_SEED_SALT,
+      this.nextAgentId,
+    );
+    const brain = this.createBrain(mulberry32(agentSeed));
+    const agent = new Agent({
+      id: this.nextAgentId++,
+      communityId,
+      archetype,
+      traits,
+      brain,
+      x,
+      y,
+      events: this.events,
+    });
+    // Keep ARCHETYPES reachable at construction for consumers of the barrel.
+    void ARCHETYPES[archetype];
+    return agent;
+  }
+
+  private createBrain(rng: Rng): BrainInterface {
+    switch (this.config.brains.defaultBrainType) {
+      case 'rule_based':
+        return new RuleBasedBrain({ rng });
+      default:
+        throw new Error(
+          `Brain type '${this.config.brains.defaultBrainType}' is not implemented yet — arrives in Phase 1C.`,
+        );
+    }
+  }
+
+  private findNearestPassable(cx: number, cy: number): { x: number; y: number } | null {
+    const maxR = Math.max(this.world.width, this.world.height);
+    for (let r = 0; r <= maxR; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue; // ring
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x < 0 || y < 0 || x >= this.world.width || y >= this.world.height) continue;
+          const kind = this.world.terrainAt(x, y);
+          if (kind === 'water' || kind === 'rock') continue;
+          return { x, y };
+        }
+      }
+    }
+    return null;
+  }
+
+  // --------------------------------------------------------------------
+  // Snapshot
+
   getFullState(): EngineSnapshot {
     return {
-      version: 1,
+      version: 2,
       tick: this.currentTick,
       gameDay: this.gameDay,
       year: this.year,
@@ -276,23 +598,37 @@ export class SimulationEngine {
       config: this.config,
       world: this.world.toSnapshot(),
       weather: this.weather.toSnapshot(),
+      agents: [...this.agents.values()].map((a) => a.toSnapshot()),
+      communities: [...this.communities.values()].map((c) => c.toSnapshot()),
+      buildings: this.buildings.toSnapshot(),
+      crops: this.crops.toSnapshot(),
+      predictions: this.predictions.toSnapshot(),
     };
   }
 
   loadFullState(snapshot: EngineSnapshot): void {
-    if (snapshot.version !== 1) {
+    if (snapshot.version !== 2) {
       throw new Error(`Unknown snapshot version ${snapshot.version}`);
     }
-    this.currentTick = snapshot.tick;
-    this.currentSeason = snapshot.season;
-    this.speed = snapshot.speed;
-    this.weather.restoreFromSnapshot(snapshot.weather);
-    // World is immutable in Phase 1A — we only verify the seed matches so
-    // players cannot load a save into a world with different terrain.
     if (snapshot.world.seed !== this.world.seed) {
       throw new Error(
         `Snapshot world seed ${snapshot.world.seed} does not match current world seed ${this.world.seed}`,
       );
     }
+    this.currentTick = snapshot.tick;
+    this.currentSeason = snapshot.season;
+    this.speed = snapshot.speed;
+    this.weather.restoreFromSnapshot(snapshot.weather);
+    this.buildings.restoreFromSnapshot(snapshot.buildings);
+    this.crops.restoreFromSnapshot(snapshot.crops);
+    this.predictions.restoreFromSnapshot(snapshot.predictions);
+    // Agent restore is a Phase-1B hole: deserialising brain state needs the
+    // BrainFactory (Phase 1C). For now we reject agent round-trip.
+    if (snapshot.agents.length > 0) {
+      throw new Error(
+        'loadFullState with agents requires the BrainFactory — land in Phase 1C.',
+      );
+    }
   }
 }
+
