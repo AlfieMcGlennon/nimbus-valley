@@ -1,2 +1,2 @@
-// Barrel for src/config/. Populated as GameConfig and defaults land.
-export {};
+export * from './GameConfig';
+export { DEFAULT_GAME_CONFIG } from './defaults';

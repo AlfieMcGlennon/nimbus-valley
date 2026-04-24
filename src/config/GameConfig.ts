@@ -1,0 +1,105 @@
+// GameConfig — the single source of truth for every toggleable option.
+//
+// Spec reference: Section 3.2 principle 3 (configuration-first). Nothing that a
+// player or a researcher might want to change should be hardcoded elsewhere.
+// The config is set at game start, serialised with saves, and flows through the
+// SimulationEngine to every subsystem.
+//
+// Fields marked RESERVED belong to later phases but are defined now so that
+// the shape is stable from v0.1 onwards.
+
+export type SeasonMode = 'fixed' | 'variable' | 'continuous';
+export type WeatherMode = 'procedural' | 'era5' | 'custom';
+export type PlayerMode = 'observe' | 'nudge' | 'god';
+export type DisplayMode = 'simplified' | 'detailed';
+export type PopulationMode = 'growth' | 'fixed_replacement' | 'consequences_only';
+export type TraitMode = 'active' | 'aesthetic';
+export type ResearchMode = 'autonomous' | 'player' | 'vote' | 'hybrid';
+export type BrainType =
+  | 'rule_based'
+  | 'q_learning'
+  | 'ppo'
+  | 'neural_net'
+  | 'evolutionary';
+
+/** Fixed simulation speeds. 'max' runs the simulation uncapped and skips rendering. */
+export type SimulationSpeed = 'paused' | '1x' | '5x' | '20x' | 'max';
+
+export interface WorldConfig {
+  /** Edge length of the square tile grid. Spec mandates 64. */
+  size: number;
+  /** Deterministic seed for terrain and weather generation. */
+  seed: number;
+}
+
+export interface TimeConfig {
+  /** Ticks per in-game day. Provisional default 12 (spec Open Question 4). */
+  ticksPerDay: number;
+  /** Days per season. */
+  daysPerSeason: number;
+  /** How initial `paused` / `1x` / etc. is resolved. */
+  initialSpeed: SimulationSpeed;
+}
+
+export interface SeasonConfig {
+  mode: SeasonMode;
+  /** Order is spring, summer, autumn, winter — index 0 = spring. */
+  startSeasonIndex: 0 | 1 | 2 | 3;
+}
+
+export interface WeatherConfig {
+  mode: WeatherMode;
+  /** Enable storm, heatwave, frost, drought detection + emission. */
+  enableExtremeEvents: boolean;
+  /** Multiplier on extreme-event base rates. 1.0 = calibrated default. */
+  extremeEventRateScale: number;
+  /** Optional location label, used by ERA5 mode (v2C). Ignored in procedural. */
+  locationLabel?: string;
+}
+
+/** RESERVED — Phase 1B will fill this in with archetype assignments and counts. */
+export interface PopulationConfig {
+  mode: PopulationMode;
+  /** Starting population. 0 for Phase 1A (no agents yet). */
+  startingPopulation: number;
+  /** Agent traits either influence behaviour ('active') or are cosmetic. */
+  traitMode: TraitMode;
+}
+
+/** RESERVED — Phase 1C assigns brains per-agent or per-community. */
+export interface BrainAssignmentConfig {
+  /** Default brain type for any agent not otherwise assigned. */
+  defaultBrainType: BrainType;
+  /** Per-community brain override, keyed by community id. */
+  perCommunity?: Readonly<Record<string, BrainType>>;
+}
+
+/** RESERVED — Phase 1D controls research direction. */
+export interface ResearchConfig {
+  mode: ResearchMode;
+}
+
+export interface PlayerConfig {
+  mode: PlayerMode;
+  display: DisplayMode;
+}
+
+export interface RenderConfig {
+  /** Pixel size of each tile on screen. Placeholder palette until sprites land. */
+  tilePixelSize: number;
+  /** If true, renderer draws wind arrows, rain particles, cloud shadows. */
+  showWeatherOverlay: boolean;
+}
+
+/** The master config object. Passed to SimulationEngine and serialised with saves. */
+export interface GameConfig {
+  world: WorldConfig;
+  time: TimeConfig;
+  seasons: SeasonConfig;
+  weather: WeatherConfig;
+  population: PopulationConfig;
+  brains: BrainAssignmentConfig;
+  research: ResearchConfig;
+  player: PlayerConfig;
+  render: RenderConfig;
+}
