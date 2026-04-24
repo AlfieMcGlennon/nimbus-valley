@@ -132,6 +132,8 @@ export class SimulationEngine {
   readonly deathsByCause: Partial<Record<'starvation' | 'exposure' | 'dehydration' | 'health', number>> = {};
   /** True once `game_over` has fired. The engine stays paused after this. */
   gameOver = false;
+  /** Tracks whether we were in compound extreme weather last tick (two+ actives). */
+  private compoundLastTick = false;
 
   constructor(config: GameConfig = DEFAULT_GAME_CONFIG) {
     this.config = config;
@@ -347,6 +349,65 @@ export class SimulationEngine {
         intensity: transition.intensity,
       };
       this.events.emit(ev);
+    }
+
+    // Extreme-weather impact pass. Each active event degrades the world in
+    // proportion to its intensity — storms grind down building condition
+    // and hurt exposed agents, heatwaves drain wells, drought compounds.
+    const active = this.weather.activeExtremeEvents();
+    if (active.length > 0) {
+      for (const ev of active) {
+        switch (ev.kind) {
+          case 'storm': {
+            // All buildings take structural damage; houses and storage are
+            // toughest, wells and research stone towers less so.
+            this.buildings.damageAll(0.003 * (0.4 + ev.intensity), t);
+            break;
+          }
+          case 'heatwave':
+            // Heatwave drains water need from every agent even if sheltering.
+            for (const a of this.livingAgents()) {
+              a.needs.water = Math.max(0, a.needs.water - 0.004 * ev.intensity);
+            }
+            break;
+          case 'drought':
+            // Slow compounding water drain.
+            for (const a of this.livingAgents()) {
+              a.needs.water = Math.max(0, a.needs.water - 0.002 * ev.intensity);
+            }
+            break;
+          case 'frost':
+            // Handled by CropField already — no extra engine pass.
+            break;
+        }
+      }
+
+      // Any agent outside during a storm takes a health hit from debris and
+      // exposure — this turns being caught outside into a real threat.
+      const storming = active.some((e) => e.kind === 'storm');
+      if (storming) {
+        for (const a of this.livingAgents()) {
+          if (!this.buildings.shelterAt(a.x, a.y)) {
+            a.needs.health = Math.max(0, a.needs.health - 0.01);
+            a.needs.warmth = Math.max(0, a.needs.warmth - 0.01);
+          }
+        }
+      }
+
+      // Compound event — two or more actives at once. Emit once per
+      // (tick, pair) so the Chronicle and HUD can surface it.
+      if (active.length >= 2 && !this.compoundLastTick) {
+        this.events.emit({
+          type: 'extreme_weather',
+          tick: t,
+          kind: active[0]!.kind,
+          phase: 'start',
+          intensity: Math.max(...active.map((e) => e.intensity)) * 1.5,
+        });
+      }
+      this.compoundLastTick = active.length >= 2;
+    } else {
+      this.compoundLastTick = false;
     }
 
     // Crops progress once per tick. Day boundaries advance drought streaks.

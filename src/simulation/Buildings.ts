@@ -33,7 +33,16 @@ export interface Building {
   y: number;
   communityId: string;
   placedAt: number;
+  /**
+   * Structural condition in [0, 1]. New buildings start at 1. Storms grind
+   * the number down; shelter protection is only granted above SHELTER_THRESHOLD.
+   * Reaching 0 demolishes the building.
+   */
+  condition: number;
 }
+
+/** Minimum condition a house must retain to still count as shelter. */
+export const SHELTER_CONDITION_THRESHOLD = 0.25;
 
 export interface BuildingsSnapshot {
   nextId: number;
@@ -91,6 +100,7 @@ export class BuildingLayer {
       y,
       communityId,
       placedAt: tick,
+      condition: 1,
     };
     this.byId.set(building.id, building);
     this.byTile.set(tileKey, building);
@@ -121,7 +131,27 @@ export class BuildingLayer {
 
   shelterAt(x: number, y: number): boolean {
     const b = this.at(x, y);
-    return b?.kind === 'house';
+    return b?.kind === 'house' && b.condition > SHELTER_CONDITION_THRESHOLD;
+  }
+
+  /**
+   * Apply a condition-damage amount to every building (or a subset matching
+   * `filter`). Buildings whose condition drops to zero are demolished.
+   * Used by the engine during storms.
+   */
+  damageAll(amount: number, tick: number, filter?: (b: Building) => boolean): void {
+    for (const b of [...this.byId.values()]) {
+      if (filter && !filter(b)) continue;
+      b.condition = Math.max(0, b.condition - amount);
+      if (b.condition <= 0) this.demolish(b.id, tick);
+    }
+  }
+
+  /** Apply condition-repair to a single building. Used by a repair action. */
+  repair(id: number, amount: number): void {
+    const b = this.byId.get(id);
+    if (!b) return;
+    b.condition = Math.min(1, b.condition + amount);
   }
 
   wellAt(x: number, y: number): Building | undefined {
@@ -172,8 +202,9 @@ export class BuildingLayer {
     this.byTile.clear();
     this.nextId = snap.nextId;
     for (const b of snap.buildings) {
-      this.byId.set(b.id, { ...b });
-      this.byTile.set(this.keyOf(b.x, b.y), { ...b });
+      const withCondition: Building = { ...b, condition: b.condition ?? 1 };
+      this.byId.set(b.id, withCondition);
+      this.byTile.set(this.keyOf(b.x, b.y), withCondition);
     }
   }
 
