@@ -692,6 +692,295 @@ function clampByte(v: number): number {
 }
 
 // =====================================================================
+// Title scene — pixel-art hero illustration for the start screen
+// =====================================================================
+
+/**
+ * Draw a seasonal valley scene onto a canvas. Meant for CSS background
+ * use — the caller can `canvas.toDataURL()` and feed it into a
+ * `background-image: url(...)` rule. The canvas is 320x180 pixels
+ * with `image-rendering: pixelated` scaling expected at display time.
+ */
+export function titleSceneCanvas(season: Season): HTMLCanvasElement {
+  const W = 320;
+  const H = 180;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  // ---- Sky gradient ----
+  const sky = getSkyForSeason(season);
+  for (let y = 0; y < H * 0.7; y++) {
+    const t = y / (H * 0.7);
+    ctx.fillStyle = lerpColour(sky.top, sky.bottom, t);
+    ctx.fillRect(0, y, W, 1);
+  }
+
+  // Stars / moon for a twilight feeling (winter) ----
+  if (season === 'winter' || season === 'autumn') {
+    ctx.fillStyle = '#e8ddc7';
+    for (let i = 0; i < 25; i++) {
+      const sh = hashInt(0x1111 + i * 17);
+      const sx = sh % W;
+      const sy = (sh >> 8) % Math.floor(H * 0.4);
+      ctx.fillRect(sx, sy, 1, 1);
+    }
+  }
+
+  // ---- Distant hill line ----
+  const hillY = Math.floor(H * 0.55);
+  ctx.fillStyle = sky.hillFar;
+  for (let x = 0; x < W; x++) {
+    const bump = Math.floor(Math.sin(x * 0.04) * 6 + Math.sin(x * 0.01) * 10);
+    ctx.fillRect(x, hillY + bump, 1, H - (hillY + bump));
+  }
+
+  // ---- Middle hill ----
+  ctx.fillStyle = sky.hillMid;
+  const midY = Math.floor(H * 0.62);
+  for (let x = 0; x < W; x++) {
+    const bump = Math.floor(Math.sin(x * 0.05 + 0.7) * 5 + Math.sin(x * 0.02) * 6);
+    ctx.fillRect(x, midY + bump, 1, H - (midY + bump));
+  }
+
+  // ---- Village silhouette at the midground centre ----
+  const vX = Math.floor(W * 0.48);
+  const vY = Math.floor(H * 0.66);
+  drawDistantVillage(ctx, vX, vY, season, sky);
+
+  // ---- Foreground hills / trees ----
+  ctx.fillStyle = sky.hillNear;
+  const nearY = Math.floor(H * 0.74);
+  for (let x = 0; x < W; x++) {
+    const bump = Math.floor(Math.sin(x * 0.06 + 1.3) * 8 + Math.sin(x * 0.015) * 4);
+    ctx.fillRect(x, nearY + bump, 1, H - (nearY + bump));
+  }
+
+  // Foreground tree silhouettes scattered across the grass band
+  drawForegroundTrees(ctx, W, H, season, sky);
+
+  // ---- Drifting clouds — flat layer above the hills ----
+  drawClouds(ctx, W, H, season);
+
+  // ---- Seasonal particles ----
+  drawSeasonalParticles(ctx, W, H, season);
+
+  return canvas;
+}
+
+interface SeasonSky {
+  top: string;
+  bottom: string;
+  hillFar: string;
+  hillMid: string;
+  hillNear: string;
+  cloud: string;
+}
+
+function getSkyForSeason(season: Season): SeasonSky {
+  switch (season) {
+    case 'spring':
+      return {
+        top: '#2a3a6a', bottom: '#6a8ab8',
+        hillFar: '#3a5230', hillMid: '#4a6835', hillNear: '#5a7c3a',
+        cloud: '#e8ddc7',
+      };
+    case 'summer':
+      return {
+        top: '#1f3560', bottom: '#8ab2d4',
+        hillFar: '#4a6a2a', hillMid: '#5a7a30', hillNear: '#6a8538',
+        cloud: '#f0e4c8',
+      };
+    case 'autumn':
+      return {
+        top: '#2a2a4a', bottom: '#a06a40',
+        hillFar: '#5a4520', hillMid: '#7a5a28', hillNear: '#8a6030',
+        cloud: '#d4a256',
+      };
+    case 'winter':
+      return {
+        top: '#121a2a', bottom: '#3a4a6a',
+        hillFar: '#383e46', hillMid: '#4a5058', hillNear: '#5a6068',
+        cloud: '#b8c0d0',
+      };
+  }
+}
+
+function drawDistantVillage(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  season: Season,
+  sky: SeasonSky,
+): void {
+  // Tiny house silhouettes — four of them with the observatory dome on
+  // the right. Season tints just the windows.
+  const windowGlow = season === 'winter' ? '#f0c266' : '#e8b460';
+  const roof = '#3a2a1a';
+  const wall = '#6a4a30';
+  // House 1
+  ctx.fillStyle = wall;
+  ctx.fillRect(x - 18, y - 4, 7, 4);
+  ctx.fillStyle = roof;
+  ctx.fillRect(x - 19, y - 6, 9, 2);
+  ctx.fillStyle = windowGlow;
+  ctx.fillRect(x - 16, y - 2, 1, 1);
+  // House 2
+  ctx.fillStyle = wall;
+  ctx.fillRect(x - 9, y - 5, 8, 5);
+  ctx.fillStyle = roof;
+  ctx.fillRect(x - 10, y - 8, 10, 3);
+  ctx.fillStyle = windowGlow;
+  ctx.fillRect(x - 6, y - 3, 1, 1);
+  // House 3
+  ctx.fillStyle = wall;
+  ctx.fillRect(x + 1, y - 4, 7, 4);
+  ctx.fillStyle = roof;
+  ctx.fillRect(x, y - 6, 9, 2);
+  ctx.fillStyle = windowGlow;
+  ctx.fillRect(x + 3, y - 2, 1, 1);
+  // Observatory tower
+  ctx.fillStyle = '#6a6a6a';
+  ctx.fillRect(x + 12, y - 10, 6, 10);
+  ctx.fillStyle = '#d4a256';
+  // Dome — 3 rows
+  ctx.fillRect(x + 12, y - 11, 6, 1);
+  ctx.fillRect(x + 13, y - 13, 4, 2);
+  ctx.fillRect(x + 14, y - 14, 2, 1);
+  // Weather vane
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 15, y - 16, 1, 2);
+  // Chimney smoke for winter
+  if (season === 'winter' || season === 'autumn') {
+    ctx.fillStyle = 'rgba(232, 221, 199, 0.5)';
+    for (let s = 0; s < 4; s++) {
+      ctx.fillRect(x - 5 + s, y - 10 - s, 1, 1);
+      ctx.fillRect(x + 4 + s, y - 9 - s * 2, 1, 1);
+    }
+  }
+  // Unused-parameter silencer.
+  void sky;
+}
+
+function drawForegroundTrees(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  season: Season,
+  sky: SeasonSky,
+): void {
+  const treeRow = H - 20;
+  const trunk = '#2a1a10';
+  const crown = season === 'winter'
+    ? '#2a3026'
+    : season === 'autumn' ? '#8a5028' : '#3a5020';
+  for (let i = 0; i < 8; i++) {
+    const h = hashInt(0xfeed + i * 97);
+    const tx = (h % W);
+    const th = 8 + ((h >> 8) & 0x7);
+    // Trunk
+    ctx.fillStyle = trunk;
+    ctx.fillRect(tx, treeRow - th + 3, 1, th);
+    // Winter = bare branches, else leafy crown
+    if (season === 'winter') {
+      ctx.fillStyle = crown;
+      ctx.fillRect(tx - 1, treeRow - th + 1, 1, 2);
+      ctx.fillRect(tx + 1, treeRow - th + 2, 1, 2);
+    } else {
+      ctx.fillStyle = crown;
+      ctx.fillRect(tx - 2, treeRow - th, 5, 5);
+      ctx.fillRect(tx - 1, treeRow - th - 1, 3, 1);
+    }
+  }
+  void sky;
+}
+
+function drawClouds(
+  ctx: CanvasRenderingContext2D,
+  _W: number,
+  H: number,
+  season: Season,
+): void {
+  const cloudCol = season === 'winter' ? '#b8c0d0' : '#e8ddc7';
+  const cloudPositions = [
+    { x: 30, y: 30, w: 28 },
+    { x: 110, y: 22, w: 36 },
+    { x: 200, y: 40, w: 22 },
+    { x: 250, y: 18, w: 30 },
+  ];
+  for (const c of cloudPositions) {
+    ctx.fillStyle = cloudCol;
+    ctx.fillRect(c.x, c.y, c.w, 4);
+    ctx.fillRect(c.x + 4, c.y - 2, c.w - 8, 2);
+    ctx.fillRect(c.x + 10, c.y - 3, c.w - 16, 1);
+    // Shadow band
+    ctx.fillStyle = season === 'winter' ? '#8890a0' : '#b8a890';
+    ctx.fillRect(c.x + 2, c.y + 4, c.w - 2, 1);
+  }
+  void H;
+}
+
+function drawSeasonalParticles(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  season: Season,
+): void {
+  switch (season) {
+    case 'spring':
+      // Blossom specks falling from the tree line
+      ctx.fillStyle = '#e8c4d4';
+      for (let i = 0; i < 25; i++) {
+        const h = hashInt(0xdead + i);
+        ctx.fillRect(h % W, (h >> 8) % H, 1, 1);
+      }
+      break;
+    case 'summer':
+      // Pollen / warm dust motes
+      ctx.fillStyle = '#f0d4a8';
+      for (let i = 0; i < 20; i++) {
+        const h = hashInt(0xc0de + i);
+        ctx.fillRect(h % W, (h >> 8) % H, 1, 1);
+      }
+      break;
+    case 'autumn':
+      // Leaves
+      ctx.fillStyle = '#d8733a';
+      for (let i = 0; i < 30; i++) {
+        const h = hashInt(0x1eaf + i);
+        ctx.fillRect(h % W, (h >> 8) % H, 2, 1);
+      }
+      break;
+    case 'winter':
+      // Snowflakes
+      ctx.fillStyle = '#e8e8f0';
+      for (let i = 0; i < 40; i++) {
+        const h = hashInt(0x5cf1 + i);
+        ctx.fillRect(h % W, (h >> 8) % H, 1, 1);
+      }
+      break;
+  }
+}
+
+function lerpColour(a: string, b: string, t: number): string {
+  const pa = parseHex(a);
+  const pb = parseHex(b);
+  const r = Math.round(pa.r + (pb.r - pa.r) * t);
+  const g = Math.round(pa.g + (pb.g - pa.g) * t);
+  const bl = Math.round(pa.b + (pb.b - pa.b) * t);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+function parseHex(hex: string): { r: number; g: number; b: number } {
+  return {
+    r: parseInt(hex.slice(1, 3), 16),
+    g: parseInt(hex.slice(3, 5), 16),
+    b: parseInt(hex.slice(5, 7), 16),
+  };
+}
+
+// =====================================================================
 // World baker
 // =====================================================================
 

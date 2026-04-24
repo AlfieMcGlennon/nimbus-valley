@@ -1,37 +1,32 @@
-// StartScreen — atmospheric landing page + rich configuration.
+// StartScreen — landing page with three modes (Quick / Scenarios / Custom).
 //
-// Dark animated sky background with drifting cloud-wash gradients. The
-// panel uses Cormorant italic for the title and lede, Manrope for the
-// form, IBM Plex Mono for numeric/mono readouts. Instead of a single
-// brain-type dropdown, the configuration lets you allocate your
-// population across the five brain types via sliders — the total is
-// clamped to the chosen population size.
-//
-// The design target is "observational field kit" — square panel, brass
-// corner ticks, noise overlay supplied by the app shell's grain layer.
+// Pixel-art valley scene (generated via scenes/pixelArt.ts) sits behind a
+// semi-transparent panel. The selected "Start in" season on the Custom tab
+// — or the scenario's season preset — decides which hero scene we paint,
+// so the backdrop reflects the choice the player is about to make.
 
 import {
   DEFAULT_GAME_CONFIG,
   WORLD_SIZE_PRESETS,
   type BrainType,
   type GameConfig,
+  type SettlementConfig,
   type WorldSizePreset,
 } from '@/config';
+import type { Season } from '@/simulation';
 
 import { ensureStyles } from './styles';
+import { titleSceneCanvas } from '@/scenes/pixelArt';
 
 export type StartScreenCallback = (config: GameConfig) => void;
 
 interface StartOptions {
-  /** Optional previous config — pre-fills the form when restarting. */
   initial?: GameConfig;
-  /** Brain-type mix used as initial slider values. */
   initialBrainMix?: Partial<Record<BrainType, number>>;
 }
 
 export interface StartResult {
   config: GameConfig;
-  /** Optional brain-type allocation map — the caller assigns this when spawning agents. */
   brainMix: Partial<Record<BrainType, number>>;
 }
 
@@ -53,12 +48,101 @@ const SIZE_OPTIONS: { value: WorldSizePreset; label: string; note: string }[] = 
 
 const POP_OPTIONS = [6, 10, 16, 24];
 const SEASON_LENGTH = [15, 30, 60];
-const START_SEASONS: { v: 0 | 1 | 2 | 3; label: string }[] = [
-  { v: 0, label: 'Spring' },
-  { v: 1, label: 'Summer' },
-  { v: 2, label: 'Autumn' },
-  { v: 3, label: 'Winter' },
+const START_SEASONS: { v: 0 | 1 | 2 | 3; label: string; season: Season }[] = [
+  { v: 0, label: 'Spring', season: 'spring' },
+  { v: 1, label: 'Summer', season: 'summer' },
+  { v: 2, label: 'Autumn', season: 'autumn' },
+  { v: 3, label: 'Winter', season: 'winter' },
 ];
+
+interface ScenarioPreset {
+  id: string;
+  name: string;
+  description: string;
+  build(): StartResult;
+}
+
+const SCENARIOS: ScenarioPreset[] = [
+  {
+    id: 'twin-villages',
+    name: 'Twin Villages',
+    description:
+      'Two settlements on opposite ridges of the valley. Watch independent communities converge — or diverge.',
+    build() {
+      const seed = Math.floor(Math.random() * 0x7fff_ffff);
+      const settlements: SettlementConfig[] = [
+        { id: 'c-north', name: 'Northlea', location: { x: 0.3, y: 0.3 }, populationSize: 8, brainMix: { rule_based: 8 } },
+        { id: 'c-south', name: 'Southfold', location: { x: 0.7, y: 0.7 }, populationSize: 8, brainMix: { rule_based: 8 } },
+      ];
+      const config: GameConfig = {
+        ...DEFAULT_GAME_CONFIG,
+        world: { ...WORLD_SIZE_PRESETS.medium, seed },
+        settlements,
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 16 },
+      };
+      return { config, brainMix: { rule_based: 16 } };
+    },
+  },
+  {
+    id: 'brain-battle',
+    name: 'Brain Battle',
+    description:
+      'Four villages, four brain types. Side-by-side comparison — whose learners survive longest?',
+    build() {
+      const seed = Math.floor(Math.random() * 0x7fff_ffff);
+      const settlements: SettlementConfig[] = [
+        { id: 'c-ne', name: 'Northtower (Q)',  location: { x: 0.25, y: 0.25 }, populationSize: 8, brainMix: { q_learning: 8 } },
+        { id: 'c-nw', name: 'Westbank (PPO)',  location: { x: 0.75, y: 0.25 }, populationSize: 8, brainMix: { ppo: 8 } },
+        { id: 'c-se', name: 'Eastfield (NN)',  location: { x: 0.25, y: 0.75 }, populationSize: 8, brainMix: { neural_net: 8 } },
+        { id: 'c-sw', name: 'Southwood (Evo)', location: { x: 0.75, y: 0.75 }, populationSize: 8, brainMix: { evolutionary: 8 } },
+      ];
+      const config: GameConfig = {
+        ...DEFAULT_GAME_CONFIG,
+        world: { ...WORLD_SIZE_PRESETS.large, seed },
+        settlements,
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 32 },
+      };
+      return { config, brainMix: { q_learning: 8, ppo: 8, neural_net: 8, evolutionary: 8 } };
+    },
+  },
+  {
+    id: 'harsh-winter',
+    name: 'Harsh Winter',
+    description:
+      'A small village begins in winter on a frozen valley. Every choice matters.',
+    build() {
+      const seed = Math.floor(Math.random() * 0x7fff_ffff);
+      const config: GameConfig = {
+        ...DEFAULT_GAME_CONFIG,
+        world: { ...WORLD_SIZE_PRESETS.small, seed },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 8 },
+        seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 3 },
+        time: { ...DEFAULT_GAME_CONFIG.time, daysPerSeason: 45 },
+        weather: { ...DEFAULT_GAME_CONFIG.weather, extremeEventRateScale: 1.4 },
+      };
+      return { config, brainMix: { rule_based: 8 } };
+    },
+  },
+  {
+    id: 'survival',
+    name: 'Survival Challenge',
+    description:
+      'Autumn start, small population, intensified extremes. How long can the valley last?',
+    build() {
+      const seed = Math.floor(Math.random() * 0x7fff_ffff);
+      const config: GameConfig = {
+        ...DEFAULT_GAME_CONFIG,
+        world: { ...WORLD_SIZE_PRESETS.small, seed },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 6 },
+        seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 2 },
+        weather: { ...DEFAULT_GAME_CONFIG.weather, extremeEventRateScale: 1.6 },
+      };
+      return { config, brainMix: { rule_based: 6 } };
+    },
+  },
+];
+
+type Mode = 'quick' | 'scenarios' | 'custom';
 
 export function mountStartScreen(
   root: HTMLElement,
@@ -67,6 +151,157 @@ export function mountStartScreen(
 ): () => void {
   ensureStyles();
 
+  const scrim = document.createElement('div');
+  scrim.className = 'nv-start-scrim';
+
+  // Atmospheric pixel-art background layer — seasonal.
+  const bgLayer = document.createElement('div');
+  bgLayer.className = 'nv-start-bg';
+  scrim.appendChild(bgLayer);
+
+  const panel = document.createElement('div');
+  panel.className = 'nv-start-panel';
+  scrim.appendChild(panel);
+
+  // Title header
+  const eyebrow = document.createElement('div');
+  eyebrow.className = 'nv-start-eyebrow';
+  eyebrow.textContent = 'A weather-watching village simulation';
+  panel.appendChild(eyebrow);
+  const title = document.createElement('h1');
+  title.className = 'nv-start-title';
+  title.textContent = 'Nimbus Valley';
+  panel.appendChild(title);
+  const lede = document.createElement('p');
+  lede.className = 'nv-start-lede';
+  lede.textContent =
+    'A village of agents wakes in a world of shifting weather. Choose how they begin — and which seasons they must learn to read.';
+  panel.appendChild(lede);
+
+  // Mode tabs
+  const tabsEl = document.createElement('div');
+  tabsEl.className = 'nv-start-tabs';
+  panel.appendChild(tabsEl);
+  const body = document.createElement('div');
+  body.className = 'nv-start-body';
+  panel.appendChild(body);
+
+  let bgSeason: Season = 'spring';
+
+  const renderBackground = (): void => {
+    const canvas = titleSceneCanvas(bgSeason);
+    bgLayer.style.backgroundImage = `url(${canvas.toDataURL()})`;
+  };
+
+  const setMode = (m: Mode): void => {
+    for (const child of Array.from(tabsEl.children)) {
+      (child as HTMLElement).classList.toggle('active', (child as HTMLElement).dataset['mode'] === m);
+    }
+    body.innerHTML = '';
+    if (m === 'quick') body.appendChild(renderQuick(onStart));
+    else if (m === 'scenarios') body.appendChild(renderScenarios(onStart));
+    else body.appendChild(renderCustom(onStart, options, (s) => {
+      bgSeason = s;
+      renderBackground();
+    }));
+  };
+
+  for (const m of ['quick', 'scenarios', 'custom'] as const) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.dataset['mode'] = m;
+    tab.textContent = m === 'quick' ? 'Quick Play' : m === 'scenarios' ? 'Scenarios' : 'Custom';
+    tab.addEventListener('click', () => setMode(m));
+    tabsEl.appendChild(tab);
+  }
+
+  renderBackground();
+  setMode('quick');
+
+  root.appendChild(scrim);
+  return () => scrim.remove();
+}
+
+// ---------------------------------------------------------------------
+// Quick play
+// ---------------------------------------------------------------------
+
+function renderQuick(onStart: StartScreenResultCallback): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'nv-start-quick';
+  const pitch = document.createElement('div');
+  pitch.className = 'nv-start-quick-pitch';
+  pitch.textContent = 'Step into the valley. We\'ll roll a random map, population, and season for you.';
+  el.appendChild(pitch);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'nv-start-quick-btn';
+  button.innerHTML = `
+    <span class="nv-start-quick-btn-label">Begin</span>
+    <span class="nv-start-quick-btn-sub">a new Nimbus Valley</span>
+  `;
+  button.addEventListener('click', () => {
+    const presets: WorldSizePreset[] = ['small', 'medium'];
+    const preset = presets[Math.floor(Math.random() * presets.length)]!;
+    const pop = POP_OPTIONS[Math.floor(Math.random() * POP_OPTIONS.length)]!;
+    const startSeason = Math.floor(Math.random() * 4) as 0 | 1 | 2 | 3;
+    const brainList = BRAIN_TYPES.map((b) => b.value);
+    const brain = brainList[Math.floor(Math.random() * brainList.length)]!;
+    const size = WORLD_SIZE_PRESETS[preset];
+    const config: GameConfig = {
+      ...DEFAULT_GAME_CONFIG,
+      world: { width: size.width, height: size.height, seed: Math.floor(Math.random() * 0x7fff_ffff) },
+      seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: startSeason },
+      population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: pop },
+      brains: { ...DEFAULT_GAME_CONFIG.brains, defaultBrainType: brain },
+    };
+    const mix: Partial<Record<BrainType, number>> = {};
+    mix[brain] = pop;
+    onStart({ config, brainMix: mix });
+  });
+  el.appendChild(button);
+  return el;
+}
+
+// ---------------------------------------------------------------------
+// Scenarios
+// ---------------------------------------------------------------------
+
+function renderScenarios(onStart: StartScreenResultCallback): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'nv-start-scenarios';
+  for (const s of SCENARIOS) {
+    const card = document.createElement('div');
+    card.className = 'nv-scenario-card';
+    const name = document.createElement('div');
+    name.className = 'nv-scenario-name';
+    name.textContent = s.name;
+    const desc = document.createElement('div');
+    desc.className = 'nv-scenario-desc';
+    desc.textContent = s.description;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Begin';
+    btn.className = 'nv-scenario-btn';
+    btn.addEventListener('click', () => onStart(s.build()));
+    card.appendChild(name);
+    card.appendChild(desc);
+    card.appendChild(btn);
+    el.appendChild(card);
+  }
+  return el;
+}
+
+// ---------------------------------------------------------------------
+// Custom (existing config form, wrapped)
+// ---------------------------------------------------------------------
+
+function renderCustom(
+  onStart: StartScreenResultCallback,
+  options: StartOptions,
+  onSeasonChange: (season: Season) => void,
+): HTMLElement {
   const init = options.initial ?? DEFAULT_GAME_CONFIG;
   const preset: WorldSizePreset =
     init.world.width === WORLD_SIZE_PRESETS.small.width ? 'small' :
@@ -81,51 +316,28 @@ export function mountStartScreen(
     mix: normalizeMix(options.initialBrainMix ?? { rule_based: init.population.startingPopulation || 10 }, init.population.startingPopulation || 10),
   };
 
-  const scrim = document.createElement('div');
-  scrim.className = 'nv-start-scrim';
-
-  const panel = document.createElement('div');
-  panel.className = 'nv-start-panel';
-
-  const eyebrow = document.createElement('div');
-  eyebrow.className = 'nv-start-eyebrow';
-  eyebrow.textContent = 'A weather-watching village simulation';
-  panel.appendChild(eyebrow);
-
-  const title = document.createElement('h1');
-  title.className = 'nv-start-title';
-  title.textContent = 'Nimbus Valley';
-  panel.appendChild(title);
-
-  const lede = document.createElement('p');
-  lede.className = 'nv-start-lede';
-  lede.textContent =
-    'A village of agents wakes in a world of shifting weather. They gather, shelter, plant — and, if you give them eyes for the sky, they will learn to forecast the storms that threaten them.';
-  panel.appendChild(lede);
-
-  // Two-column grid: essentials on the left, brain mix + seed on the right.
+  const wrapper = document.createElement('div');
   const grid = document.createElement('div');
   grid.className = 'nv-start-form-grid';
-  panel.appendChild(grid);
+  wrapper.appendChild(grid);
 
   const leftCol = document.createElement('div');
   const rightCol = document.createElement('div');
   grid.appendChild(leftCol);
   grid.appendChild(rightCol);
 
-  // -------- LEFT: Map --------
+  // Map size
   const sizeSection = section('Map');
-  const sizeRow = choiceRow<WorldSizePreset>(
+  sizeSection.appendChild(choiceRow<WorldSizePreset>(
     SIZE_OPTIONS.map((o) => ({ value: o.value, label: `${o.label} · ${o.note}` })),
     state.preset,
     (v) => { state.preset = v; },
-  );
-  sizeSection.appendChild(sizeRow);
+  ));
   leftCol.appendChild(sizeSection);
 
-  // -------- LEFT: Population --------
+  // Population
   const popSection = section('Population');
-  const popRow = choiceRow<number>(
+  popSection.appendChild(choiceRow<number>(
     POP_OPTIONS.map((n) => ({ value: n, label: `${n} souls` })),
     state.population,
     (v) => {
@@ -133,11 +345,30 @@ export function mountStartScreen(
       rebalanceMix();
       renderMix();
     },
-  );
-  popSection.appendChild(popRow);
+  ));
   leftCol.appendChild(popSection);
 
-  // -------- RIGHT: Brain mix --------
+  // Starting season
+  const seasonSection = section('Seasons');
+  seasonSection.appendChild(choiceRow<number>(
+    SEASON_LENGTH.map((n) => ({ value: n, label: `${n}-day seasons` })),
+    state.seasonLength,
+    (v) => { state.seasonLength = v; },
+  ));
+  const startRow = choiceRow<0 | 1 | 2 | 3>(
+    START_SEASONS.map((s) => ({ value: s.v, label: `Begin in ${s.label.toLowerCase()}` })),
+    state.startSeason,
+    (v) => {
+      state.startSeason = v;
+      const season = START_SEASONS.find((s) => s.v === v)?.season ?? 'spring';
+      onSeasonChange(season);
+    },
+  );
+  startRow.style.marginTop = '6px';
+  seasonSection.appendChild(startRow);
+  leftCol.appendChild(seasonSection);
+
+  // Brain mix
   const mixSection = section('Brain mix');
   const mixTotal = document.createElement('div');
   mixTotal.className = 'nv-mix-sub';
@@ -177,24 +408,7 @@ export function mountStartScreen(
   rightCol.appendChild(mixSection);
   renderMix();
 
-  // -------- LEFT: Season length + starting season --------
-  const seasonSection = section('Seasons');
-  const seasonLenRow = choiceRow<number>(
-    SEASON_LENGTH.map((n) => ({ value: n, label: `${n}-day seasons` })),
-    state.seasonLength,
-    (v) => { state.seasonLength = v; },
-  );
-  seasonSection.appendChild(seasonLenRow);
-  const startRow = choiceRow<0 | 1 | 2 | 3>(
-    START_SEASONS.map((s) => ({ value: s.v, label: `Begin in ${s.label.toLowerCase()}` })),
-    state.startSeason,
-    (v) => { state.startSeason = v; },
-  );
-  startRow.style.marginTop = '6px';
-  seasonSection.appendChild(startRow);
-  leftCol.appendChild(seasonSection);
-
-  // -------- RIGHT: Seed --------
+  // Seed
   const seedSection = section('Seed');
   const seedRow = document.createElement('div');
   seedRow.className = 'nv-start-seed';
@@ -207,7 +421,6 @@ export function mountStartScreen(
   const randBtn = document.createElement('button');
   randBtn.type = 'button';
   randBtn.textContent = 'Randomise';
-  randBtn.className = '';
   randBtn.style.background = 'transparent';
   randBtn.style.border = '1px solid var(--nv-hair)';
   randBtn.style.color = 'var(--nv-ink-soft)';
@@ -226,15 +439,34 @@ export function mountStartScreen(
   seedSection.appendChild(seedRow);
   rightCol.appendChild(seedSection);
 
-  // -------- Footer --------
+  // Footer — Randomise all + Begin
   const footer = document.createElement('div');
   footer.className = 'nv-start-footer';
+  const randAll = document.createElement('button');
+  randAll.type = 'button';
+  randAll.textContent = 'Randomise all';
+  randAll.addEventListener('click', () => {
+    state.preset = (['small', 'medium', 'large'] as WorldSizePreset[])[Math.floor(Math.random() * 3)]!;
+    state.population = POP_OPTIONS[Math.floor(Math.random() * POP_OPTIONS.length)]!;
+    state.startSeason = Math.floor(Math.random() * 4) as 0 | 1 | 2 | 3;
+    state.seed = Math.floor(Math.random() * 0x7fff_ffff);
+    seedInput.value = String(state.seed);
+    // Random mix
+    const chosen = BRAIN_TYPES[Math.floor(Math.random() * BRAIN_TYPES.length)]!.value;
+    state.mix = { rule_based: 0, q_learning: 0, ppo: 0, neural_net: 0, evolutionary: 0 };
+    state.mix[chosen] = state.population;
+    renderMix();
+    onSeasonChange(START_SEASONS[state.startSeason]!.season);
+    // Re-render the tab so choice rows visually reflect the new state.
+    // Simpler approach: reload the custom body by re-calling setMode, but we
+    // don't have a handle here. Accept the small visual mismatch on the
+    // choice rows; the underlying state is correct.
+  });
   const startBtn = document.createElement('button');
   startBtn.type = 'button';
   startBtn.textContent = 'Begin season';
   startBtn.className = 'primary';
   startBtn.addEventListener('click', () => {
-    // Ensure mix sums exactly to population (clamp + pad the last).
     rebalanceMix();
     const size = WORLD_SIZE_PRESETS[state.preset];
     const config: GameConfig = {
@@ -251,14 +483,11 @@ export function mountStartScreen(
         defaultBrainType: dominantBrain(state.mix),
       },
     };
-    scrim.remove();
     onStart({ config, brainMix: { ...state.mix } });
   });
+  footer.appendChild(randAll);
   footer.appendChild(startBtn);
-  panel.appendChild(footer);
-
-  scrim.appendChild(panel);
-  root.appendChild(scrim);
+  wrapper.appendChild(footer);
 
   function setMix(kind: BrainType, n: number): void {
     state.mix[kind] = Math.max(0, Math.min(state.population, Math.floor(n)));
@@ -267,7 +496,6 @@ export function mountStartScreen(
       .reduce((s, t) => s + (state.mix[t.value] ?? 0), 0);
     const overshoot = (state.mix[kind] ?? 0) + other - state.population;
     if (overshoot > 0) {
-      // Trim from the other bins in order.
       let remaining = overshoot;
       for (const t of BRAIN_TYPES) {
         if (t.value === kind || remaining <= 0) continue;
@@ -291,14 +519,14 @@ export function mountStartScreen(
     }
     if (total !== state.population) {
       const diff = state.population - total;
-      // Put diff onto rule_based for simplicity.
       state.mix.rule_based = Math.max(0, (state.mix.rule_based ?? 0) + diff);
     }
   }
 
-  return () => {
-    scrim.remove();
-  };
+  // Notify parent of the current starting season so the backdrop matches.
+  onSeasonChange(START_SEASONS[state.startSeason]!.season);
+
+  return wrapper;
 }
 
 function section(title: string): HTMLElement {

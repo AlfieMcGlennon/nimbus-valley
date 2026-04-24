@@ -739,41 +739,175 @@ html, body {
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* Slow-drifting cloud layers for atmosphere. */
-.nv-start-scrim::before,
-.nv-start-scrim::after {
-  content: "";
-  position: absolute;
-  inset: -20%;
-  background-image:
-    radial-gradient(ellipse at 20% 30%, rgba(212, 162, 86, 0.08) 0%, transparent 55%),
-    radial-gradient(ellipse at 80% 70%, rgba(125, 180, 205, 0.06) 0%, transparent 50%),
-    radial-gradient(ellipse at 50% 50%, rgba(232, 221, 199, 0.04) 0%, transparent 60%);
-  filter: blur(30px);
-  animation: nv-clouds 60s linear infinite;
-  pointer-events: none;
-}
-.nv-start-scrim::after {
-  animation-duration: 90s;
-  animation-direction: reverse;
-  opacity: 0.6;
-}
-@keyframes nv-clouds {
-  from { transform: translate(-4%, -2%); }
-  to   { transform: translate(4%, 2%); }
-}
+/* Pixel-art background layer (nv-start-bg) replaces the old gradient
+   cloud pseudo-elements. */
 
 .nv-start-panel {
   position: relative;
   z-index: 2;
   width: 760px;
   max-width: calc(100vw - 40px);
-  background: rgba(10, 13, 23, 0.82);
+  background: rgba(10, 13, 23, 0.88);
   border: 1px solid var(--nv-hair-warm);
   padding: 36px 44px 28px;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
   box-shadow: 0 40px 80px rgba(0, 0, 0, 0.6);
   margin: auto 0;
+}
+
+/* Pixel-art valley scene behind the panel. The CanvasTexture data URL is
+   applied via inline background-image; we just handle scaling here. */
+.nv-start-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-repeat: no-repeat;
+  background-position: center 30%;
+  background-size: cover;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  opacity: 0.6;
+  pointer-events: none;
+}
+.nv-start-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(8, 10, 19, 0.6) 100%);
+}
+
+/* ---- Three-mode tabs ---- */
+.nv-start-tabs {
+  display: flex;
+  gap: 2px;
+  margin-top: 20px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--nv-hair);
+}
+.nv-start-tabs button {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--nv-ink-dim);
+  padding: 10px 14px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+.nv-start-tabs button:hover { color: var(--nv-ink); }
+.nv-start-tabs button.active {
+  color: var(--nv-brass-bright);
+  border-bottom-color: var(--nv-brass);
+}
+
+/* ---- Quick Play body ---- */
+.nv-start-quick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 0 4px;
+  text-align: center;
+}
+.nv-start-quick-pitch {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--nv-ink-soft);
+  max-width: 420px;
+  line-height: 1.5;
+}
+.nv-start-quick-btn {
+  background: linear-gradient(180deg, #d4a256, #b88240);
+  border: 1px solid var(--nv-brass-bright);
+  color: #0a0d17;
+  padding: 20px 56px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), 0 0 40px rgba(240, 194, 102, 0.18);
+  transition: transform 150ms ease, box-shadow 200ms ease;
+  position: relative;
+}
+.nv-start-quick-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 60px rgba(240, 194, 102, 0.32);
+}
+.nv-start-quick-btn-label { display: block; }
+.nv-start-quick-btn-sub {
+  display: block;
+  font-family: var(--nv-font-body);
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  margin-top: 4px;
+}
+
+/* ---- Scenario cards ---- */
+.nv-start-scenarios {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 8px;
+}
+@media (max-width: 680px) {
+  .nv-start-scenarios { grid-template-columns: 1fr; }
+}
+.nv-scenario-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--nv-hair);
+  border-radius: 2px;
+  background: rgba(21, 26, 42, 0.6);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+.nv-scenario-card:hover {
+  border-color: var(--nv-hair-warm);
+  background: rgba(21, 26, 42, 0.85);
+}
+.nv-scenario-name {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 17px;
+  color: var(--nv-ink);
+  letter-spacing: 0.01em;
+}
+.nv-scenario-desc {
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  color: var(--nv-ink-soft);
+  line-height: 1.5;
+}
+.nv-scenario-btn {
+  align-self: flex-end;
+  background: transparent;
+  border: 1px solid var(--nv-brass);
+  color: var(--nv-brass-bright);
+  padding: 6px 16px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color 150ms ease, background 150ms ease;
+}
+.nv-scenario-btn:hover {
+  background: var(--nv-brass);
+  color: #0a0d17;
 }
 
 /* Two-column config grid so everything fits without scrolling on normal
