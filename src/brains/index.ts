@@ -3,3 +3,4 @@
 // No imports from Phaser or any renderer.
 
 export * from './BrainInterface';
+export * from './RuleBasedBrain';
