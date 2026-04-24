@@ -536,6 +536,17 @@ html, body {
    ===================================================================== */
 
 .nv-inspector { }
+.nv-personality {
+  margin-top: 8px;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--nv-brass-bright);
+  line-height: 1.4;
+  border-left: 2px solid var(--nv-hair-warm);
+  padding: 4px 8px;
+}
+
 .nv-inspector .subtitle {
   opacity: 0.7;
   font-size: 11px;

@@ -36,6 +36,7 @@ function mkObs(tick: number): Observation {
       shelter: null,
       wood: null,
       fertileSoil: null,
+      peer: null,
     },
   };
 }

@@ -39,6 +39,10 @@ export function mountAgentInspector(
   container.appendChild(heading);
   container.appendChild(subtitle);
 
+  const personalityEl = document.createElement('div');
+  personalityEl.className = 'nv-personality';
+  container.appendChild(personalityEl);
+
   const needsSection = document.createElement('div');
   container.appendChild(needsSection);
 
@@ -96,6 +100,8 @@ export function mountAgentInspector(
         ? `alive${winterNote}${activity}`
         : `dead (${agent.deathCause})`;
 
+    renderPersonality(personalityEl, agent);
+
     renderNeeds(needsSection, agent);
     renderTraits(traitsGrid, agent);
     renderBrain(brainRow, agent);
@@ -122,6 +128,49 @@ export function mountAgentInspector(
     unsubDied();
     container.remove();
   };
+}
+
+/**
+ * Convert an agent's traits into a one-line personality description. The
+ * strongest and weakest traits pick from phrase banks; the pairing reads
+ * naturally most of the time. Only surfaces traits that deviate meaningfully
+ * from neutral (0.5) so balanced agents get a quieter sentence.
+ */
+function personalityBlurb(agent: Agent): string {
+  const t = agent.traits;
+  const ordered = [
+    { key: 'curiosity', v: t.curiosity, hi: 'curious', lo: 'cautious' },
+    { key: 'cooperation', v: t.cooperation, hi: 'sociable', lo: 'solitary' },
+    { key: 'resilience', v: t.resilience, hi: 'hardy', lo: 'frail' },
+    { key: 'stamina', v: t.stamina, hi: 'tireless', lo: 'easily tired' },
+    { key: 'learningRate', v: t.learningRate, hi: 'quick-witted', lo: 'slow to learn' },
+  ];
+  // Pick the two most-deviant traits.
+  ordered.sort((a, b) => Math.abs(b.v - 0.5) - Math.abs(a.v - 0.5));
+  const top = ordered[0]!;
+  const second = ordered[1]!;
+  const phraseFor = (entry: typeof top): string =>
+    entry.v >= 0.5 ? entry.hi : entry.lo;
+  const first = phraseFor(top);
+  const also = Math.abs(second.v - 0.5) > 0.12 ? `, ${phraseFor(second)}` : '';
+  // Wrap in an in-character sentence.
+  return `A ${first}${also} soul who tends to ${verbPhrase(agent)}.`;
+}
+
+function verbPhrase(agent: Agent): string {
+  // Combine a few trait-driven tendencies into one flavour verb phrase.
+  const t = agent.traits;
+  if (t.cooperation > 0.7) return 'linger near neighbours';
+  if (t.cooperation < 0.35) return 'keep to their own paths';
+  if (t.curiosity > 0.7) return 'wander further than most';
+  if (t.resilience > 0.7) return 'stay out longer when the weather turns';
+  if (t.stamina > 0.7) return 'rarely stop to rest';
+  if (t.stamina < 0.4) return 'pause often for breath';
+  return 'follow the rhythm of the valley';
+}
+
+function renderPersonality(root: HTMLElement, agent: Agent): void {
+  root.textContent = personalityBlurb(agent);
 }
 
 function renderNeeds(root: HTMLElement, agent: Agent): void {

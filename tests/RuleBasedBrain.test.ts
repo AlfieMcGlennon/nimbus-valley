@@ -34,6 +34,7 @@ function mkObs(overrides: Partial<Observation> = {}): Observation {
       shelter: null,
       wood: null,
       fertileSoil: null,
+      peer: null,
     },
   };
   return { ...base, ...overrides };

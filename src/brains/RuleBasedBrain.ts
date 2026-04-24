@@ -92,7 +92,7 @@ export class RuleBasedBrain implements BrainInterface {
 
     const needs = obs.self.needs;
     const inv = obs.self.carrying;
-    const { curiosity } = obs.self.traits;
+    const { curiosity, resilience, cooperation, stamina } = obs.self.traits;
     const nearby = obs.nearby;
 
     // Rule 1 — critical needs with an immediate fix from inventory.
@@ -100,16 +100,18 @@ export class RuleBasedBrain implements BrainInterface {
     if (needs.water < CRIT && inv.water > 0) return this.commit({ kind: 'drink' }, available);
     if (needs.energy < CRIT) return this.commit({ kind: 'rest' }, available);
 
-    // Rule 2 — warmth management.
-    // Thresholds are season-aware: in winter we seek shelter far earlier
-    // (0.75) because exposure outruns warmth drain; in autumn we pre-empt
-    // trouble by heading home at 0.6; in mild seasons we only react to
-    // actual cold.
-    const shelterThreshold = (() => {
+    // Rule 2 — warmth management. The season sets a baseline threshold;
+    // resilience shifts it — resilient agents tolerate more cold before
+    // retreating (up to ~0.2 lower threshold), cautious ones panic earlier.
+    const baseThreshold = (() => {
       if (obs.season === 'winter') return 0.75;
       if (obs.season === 'autumn') return 0.6;
       return LOW;
     })();
+    const shelterThreshold = Math.max(
+      0.3,
+      baseThreshold - (resilience - 0.5) * 0.35,
+    );
     if (needs.warmth < shelterThreshold && !obs.inShelter) {
       if (available.some((a) => a.kind === 'seek_shelter')) {
         return this.commit({ kind: 'seek_shelter' }, available);
@@ -197,11 +199,22 @@ export class RuleBasedBrain implements BrainInterface {
       if (step) return this.commit(step, available);
     }
 
-    // Rule 5 — purposeful drift. Even when everything is fine the agent should
-    // be moving — exploring, heading to known water/food/shelter, or making
-    // their way home. We pick a destination based on a round-robin of
-    // visible targets biased by curiosity, then step toward it. Agents are
-    // visibly doing something from tick 0.
+    // Rule 5 — purposeful drift. The primary destination depends on
+    // personality: curious agents explore farther, cooperative agents head
+    // toward peers, reclusive agents drift away, and everyone else seeks
+    // the nearest useful thing.
+    if (cooperation > 0.65 && nearby.peer && nearby.peer.distance > 2) {
+      const step = this.stepToward(nearby.peer);
+      if (step) return this.commit(step, available);
+    }
+    if (cooperation < 0.35 && nearby.peer && nearby.peer.distance < 4) {
+      // Step away from the peer.
+      const awayDx = (-Math.sign(nearby.peer.dx) | 0) as -1 | 0 | 1;
+      const awayDy = (-Math.sign(nearby.peer.dy) | 0) as -1 | 0 | 1;
+      if (awayDx !== 0 || awayDy !== 0) {
+        return this.commit({ kind: 'move', dx: awayDx, dy: awayDy }, available);
+      }
+    }
     const curiosityBias = this.rng.chance(0.4 + curiosity * 0.3);
     const targetHint = curiosityBias
       ? this.pickFarAway(nearby)
@@ -209,9 +222,10 @@ export class RuleBasedBrain implements BrainInterface {
     const driftStep = this.stepToward(targetHint);
     if (driftStep) return this.commit(driftStep, available);
 
-    // Fallback — random step so the agent is never frozen. Only rests when
-    // energy is below half.
-    if (needs.energy < 0.5) return this.commit({ kind: 'rest' }, available);
+    // Fallback — stamina-sensitive: high stamina keeps moving; low stamina
+    // rests sooner.
+    const restThreshold = 0.3 + (1 - stamina) * 0.3;
+    if (needs.energy < restThreshold) return this.commit({ kind: 'rest' }, available);
     const fallbackDir = this.randomDirection();
     return this.commit({ kind: 'move', dx: fallbackDir.dx, dy: fallbackDir.dy }, available);
   }

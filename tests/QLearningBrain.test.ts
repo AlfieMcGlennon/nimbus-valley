@@ -43,6 +43,7 @@ function mkObs(
       shelter: null,
       wood: null,
       fertileSoil: null,
+      peer: null,
     },
   };
 }

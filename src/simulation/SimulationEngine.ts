@@ -539,7 +539,7 @@ export class SimulationEngine {
     const tile = this.weather.tileAt(agent.x, agent.y);
     const terrain = this.world.terrainAt(agent.x, agent.y);
     const inShelter = this.buildings.shelterAt(agent.x, agent.y);
-    const nearby = this.computeNearbyResources(agent.x, agent.y);
+    const nearby = this.computeNearbyResources(agent.x, agent.y, agent);
     const community = this.communities.get(agent.communityId);
     const tier = community?.research.currentTier ?? 0;
     const z500 = tier >= 5 ? this.weather.regional().z500Anomaly : 0;
@@ -597,6 +597,7 @@ export class SimulationEngine {
   private computeNearbyResources(
     sx: number,
     sy: number,
+    selfAgent?: Agent,
   ): import('@/brains').ResourceHints {
     const R = SimulationEngine.SENSE_RADIUS;
     const world = this.world;
@@ -606,7 +607,23 @@ export class SimulationEngine {
       shelter: null,
       wood: null,
       fertileSoil: null,
+      peer: null,
     };
+    // Find nearest living peer in the same community — used by cooperation
+    // rules in learning and rule-based brains.
+    if (selfAgent) {
+      let best: { dx: number; dy: number; distance: number } | null = null;
+      for (const other of this.agents.values()) {
+        if (other.id === selfAgent.id || !other.alive) continue;
+        if (other.communityId !== selfAgent.communityId) continue;
+        const dx = other.x - sx;
+        const dy = other.y - sy;
+        const d = Math.hypot(dx, dy);
+        if (d > R) continue;
+        if (!best || d < best.distance) best = { dx, dy, distance: d };
+      }
+      if (best) hints.peer = best;
+    }
     // Expand in rings of increasing radius so the first match per kind is
     // guaranteed to be the closest.
     for (let r = 0; r <= R; r++) {

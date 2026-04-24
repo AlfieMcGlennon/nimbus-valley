@@ -88,6 +88,8 @@ export interface ResourceHints {
   shelter: ResourceHint | null;
   wood: ResourceHint | null;
   fertileSoil: ResourceHint | null;
+  /** Nearest other living agent in the same community, or null. */
+  peer: ResourceHint | null;
 }
 
 /** Snapshot for inspector UI / exporter. Content varies per brain type. */
