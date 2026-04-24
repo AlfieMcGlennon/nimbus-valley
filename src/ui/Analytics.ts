@@ -1,7 +1,7 @@
-// Analytics — live sparklines for population, mean needs, prediction skill.
+// Analytics — live sparklines embedded in the dashboard rail.
 //
-// Collects a per-day sample so the series length stays bounded and readable
-// over long runs. Toggleable via a small button in the top toolbar.
+// Mounts into whatever container is passed in. Records a sample once per
+// in-game day for three series: population, mean-of-needs, mean T-MAE.
 
 import type { SimulationEngine } from '@/simulation';
 
@@ -9,31 +9,21 @@ import { ensureStyles } from './styles';
 
 const MAX_SAMPLES = 80;
 
-export function mountAnalytics(
-  root: HTMLElement,
-): {
+interface AnalyticsHandle {
   destroy: () => void;
   attach: (engine: SimulationEngine) => () => void;
-} {
+}
+
+export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
   ensureStyles();
 
-  const container = document.createElement('div');
-  container.className = 'nv-panel nv-analytics';
-  container.style.display = 'none';
+  const popSvg = createSparkline('var(--nv-brass-bright)');
+  const needsSvg = createSparkline('var(--nv-leaf)');
+  const skillSvg = createSparkline('var(--nv-frost)');
 
-  const heading = document.createElement('h2');
-  heading.textContent = 'Analytics';
-  container.appendChild(heading);
-
-  const popSvg = createSparkline();
-  const needsSvg = createSparkline();
-  const skillSvg = createSparkline();
-
-  container.appendChild(makeRow('Population', popSvg.el));
-  container.appendChild(makeRow('Mean needs', needsSvg.el));
-  container.appendChild(makeRow('Pred. T-MAE', skillSvg.el));
-
-  root.appendChild(container);
+  host.appendChild(row('Population', popSvg.el));
+  host.appendChild(row('Needs (mean)', needsSvg.el));
+  host.appendChild(row('Pred T-MAE', skillSvg.el));
 
   let attachedCleanup: (() => void) | null = null;
 
@@ -74,7 +64,6 @@ export function mountAnalytics(
       skillSvg.draw(meanTmae, meanTmae[meanTmae.length - 1]!.toFixed(2));
     };
 
-    // Sample once per in-game day.
     let lastDay = -1;
     const unsubTick = engine.events.on('tick', (ev) => {
       if (ev.gameDay !== lastDay) {
@@ -82,45 +71,38 @@ export function mountAnalytics(
         sample();
       }
     });
+    sample();
 
     return () => {
       unsubTick();
     };
   };
 
-  const toggle = (visible: boolean, engine: SimulationEngine): void => {
-    container.style.display = visible ? 'block' : 'none';
-    if (visible && !attachedCleanup) attachedCleanup = attach(engine);
-  };
-
-  // The returned object lets main.ts attach the engine when it exists.
   return {
     destroy: () => {
       attachedCleanup?.();
-      container.remove();
+      // Host likely removed by the dashboard — children will be GCed.
     },
     attach: (engine) => {
       if (attachedCleanup) attachedCleanup();
       attachedCleanup = attach(engine);
-      toggle(true, engine);
       return () => {
         attachedCleanup?.();
         attachedCleanup = null;
-        toggle(false, engine);
       };
     },
   };
 }
 
-function makeRow(label: string, svg: SVGSVGElement): HTMLElement {
-  const row = document.createElement('div');
-  row.className = 'nv-analytics-row';
+function row(label: string, svg: SVGSVGElement): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'nv-analytics-row';
   const lbl = document.createElement('div');
   lbl.className = 'nv-analytics-label';
   lbl.textContent = label;
-  row.appendChild(lbl);
-  row.appendChild(svg);
-  return row;
+  el.appendChild(lbl);
+  el.appendChild(svg);
+  return el;
 }
 
 interface Sparkline {
@@ -128,23 +110,25 @@ interface Sparkline {
   draw: (values: readonly number[], valueLabel: string) => void;
 }
 
-function createSparkline(): Sparkline {
+function createSparkline(stroke: string): Sparkline {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement;
   svg.classList.add('nv-sparkline');
-  svg.setAttribute('viewBox', `0 0 ${MAX_SAMPLES} 24`);
+  svg.setAttribute('viewBox', `0 0 ${MAX_SAMPLES} 26`);
   svg.setAttribute('preserveAspectRatio', 'none');
+
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('stroke', '#79c0ff');
+  path.setAttribute('stroke', stroke);
   path.setAttribute('fill', 'none');
   path.setAttribute('stroke-width', '1.2');
   svg.appendChild(path);
 
   const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
   label.setAttribute('x', `${MAX_SAMPLES - 2}`);
-  label.setAttribute('y', '10');
+  label.setAttribute('y', '9');
   label.setAttribute('text-anchor', 'end');
-  label.setAttribute('font-size', '8');
-  label.setAttribute('fill', '#c9d4ff');
+  label.setAttribute('font-size', '7');
+  label.setAttribute('font-family', 'IBM Plex Mono, monospace');
+  label.setAttribute('fill', 'var(--nv-ink-soft)');
   svg.appendChild(label);
 
   return {
@@ -166,7 +150,7 @@ function createSparkline(): Sparkline {
       const cmds: string[] = [];
       for (let i = 0; i < values.length; i++) {
         const x = i * step;
-        const y = 22 - ((values[i]! - min) / span) * 20;
+        const y = 24 - ((values[i]! - min) / span) * 20;
         cmds.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`);
       }
       path.setAttribute('d', cmds.join(' '));

@@ -80,12 +80,18 @@ export interface PopulationConfig {
   traitMode: TraitMode;
 }
 
-/** RESERVED — Phase 1C assigns brains per-agent or per-community. */
+/** Phase 1C brain assignment — default brain plus optional per-kind mix. */
 export interface BrainAssignmentConfig {
-  /** Default brain type for any agent not otherwise assigned. */
+  /** Default brain type. Used for any agent not covered by mix allocation. */
   defaultBrainType: BrainType;
   /** Per-community brain override, keyed by community id. */
   perCommunity?: Readonly<Record<string, BrainType>>;
+  /**
+   * Optional allocation — how many agents of each brain type to spawn in the
+   * starter community. Unassigned slots fall back to `defaultBrainType`.
+   * Sum should equal `population.startingPopulation` but the engine clamps.
+   */
+  mix?: Readonly<Partial<Record<BrainType, number>>>;
 }
 
 /** RESERVED — Phase 1D controls research direction. */

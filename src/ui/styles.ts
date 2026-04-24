@@ -1,627 +1,1237 @@
-// styles.ts — shared panel styling for the DOM UI overlay.
+// styles.ts — the whole visual system for Nimbus Valley.
 //
-// The DOM UI is built with plain createElement calls so it stays framework-free
-// and easy to read. Styles live here as a single string injected once.
+// Aesthetic: a 19th-century meteorological observatory at night. Midnight
+// ink backgrounds, warm brass accents, hairline borders, square panels,
+// Cormorant Garamond italic for display, Manrope for UI, IBM Plex Mono for
+// data. Subtle grain, slow atmospheric motion, no fake-3D drop shadows.
+//
+// Everything lives in one injected <style> element so the UI is themeable
+// by editing this file; no build-pipeline CSS for now.
 
-const PANEL_STYLES = `
-.nv-panel {
-  position: absolute;
-  background: var(--nv-panel, rgba(20, 24, 44, 0.82));
-  color: var(--nv-fg, #e6ecff);
-  border: 1px solid var(--nv-border, rgba(120, 140, 200, 0.25));
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  font-size: 12px;
-  backdrop-filter: blur(4px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+const STYLES = `
+:root {
+  /* Colour tokens. */
+  --nv-bg-deep:    #080a13;
+  --nv-bg-panel:   #0f1320;
+  --nv-bg-raised:  #151a2a;
+  --nv-bg-overlay: rgba(8, 10, 19, 0.82);
+
+  --nv-ink:       #e8ddc7;
+  --nv-ink-soft:  #c8bda5;
+  --nv-ink-dim:   #8a8072;
+  --nv-ink-mute:  #575247;
+
+  --nv-brass:     #d4a256;
+  --nv-brass-bright: #f0c266;
+  --nv-copper:    #b87145;
+  --nv-frost:     #7db4cd;
+  --nv-leaf:      #8aa77a;
+  --nv-storm:     #d84f4f;
+  --nv-heat:      #e68a4a;
+
+  --nv-hair:      rgba(232, 221, 199, 0.08);
+  --nv-hair-warm: rgba(212, 162, 86, 0.18);
+
+  /* Type. */
+  --nv-font-display: 'Cormorant Garamond', Georgia, serif;
+  --nv-font-body:    'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --nv-font-mono:    'IBM Plex Mono', ui-monospace, Consolas, monospace;
+
+  /* Spacing / density. */
+  --nv-rail-width: 280px;
+  --nv-dashboard-width: 340px;
+  --nv-hud-height: 52px;
+  --nv-status-height: 26px;
+  --nv-rail-collapsed: 36px;
 }
 
-.nv-panel h1,
-.nv-panel h2 {
-  margin: 0 0 6px;
+* { box-sizing: border-box; }
+
+html, body {
+  font-family: var(--nv-font-body);
   font-size: 13px;
-  font-weight: 600;
+  line-height: 1.4;
+  color: var(--nv-ink);
+  background: var(--nv-bg-deep);
+}
+
+/* =====================================================================
+   Shell — dock-based grid layout. Game canvas is the center cell; panels
+   are docked regions that the shell resizes into the layout.
+   ===================================================================== */
+
+.nv-shell {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns:
+    var(--nv-rail-width-current, var(--nv-rail-width))
+    1fr
+    var(--nv-dashboard-width-current, var(--nv-dashboard-width));
+  grid-template-rows: var(--nv-hud-height) 1fr var(--nv-status-height);
+  grid-template-areas:
+    "hud        hud        hud"
+    "roster     map        dashboard"
+    "status     status     status";
+}
+
+.nv-shell.left-collapsed {
+  --nv-rail-width-current: var(--nv-rail-collapsed);
+}
+.nv-shell.right-collapsed {
+  --nv-dashboard-width-current: var(--nv-rail-collapsed);
+}
+
+.nv-shell-area-hud       { grid-area: hud; }
+.nv-shell-area-roster    { grid-area: roster; position: relative; }
+.nv-shell-area-map       { grid-area: map; position: relative; overflow: hidden; background: var(--nv-bg-deep); }
+.nv-shell-area-dashboard { grid-area: dashboard; position: relative; }
+.nv-shell-area-status    { grid-area: status; }
+
+/* The map area hosts the Phaser canvas plus weather-effect overlays. */
+.nv-map-host {
+  position: absolute;
+  inset: 0;
+}
+.nv-weather-effects {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* Floating Phaser-root inner container used by Phaser for its canvas. */
+.nv-shell-area-map > #game-root {
+  position: absolute;
+  inset: 0;
+}
+
+/* =====================================================================
+   HUD — top bar. Daylight/seasonal accent bar underneath.
+   ===================================================================== */
+
+.nv-hud {
+  grid-area: hud;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--nv-hair);
+  background:
+    linear-gradient(180deg, var(--nv-bg-panel) 0%, var(--nv-bg-deep) 100%);
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.nv-hud-brand {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--nv-ink);
+  letter-spacing: 0.01em;
+  padding-right: 8px;
+  border-right: 1px solid var(--nv-hair);
+}
+.nv-hud-clock {
+  font-family: var(--nv-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--nv-brass-bright);
+}
+.nv-hud-season-pip {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--nv-leaf);
+}
+.nv-hud-pop {
+  color: var(--nv-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.nv-hud-pop strong { color: var(--nv-ink); font-weight: 600; }
+.nv-hud-weather {
+  font-family: var(--nv-font-mono);
+  font-size: 11.5px;
+  color: var(--nv-ink-dim);
   letter-spacing: 0.03em;
-  opacity: 0.85;
+}
+.nv-hud-extreme {
+  color: var(--nv-storm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-storm);
+  border-radius: 2px;
+  animation: nv-pulse 1.8s ease-in-out infinite;
+}
+@keyframes nv-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.nv-hud-tally {
+  margin-left: auto;
+  color: var(--nv-ink-dim);
+  font-size: 11px;
+  font-family: var(--nv-font-mono);
+}
+
+/* Seasonal accent strip under the HUD. */
+.nv-hud-season-strip {
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 1px;
+  background: var(--nv-leaf);
+  opacity: 0.6;
+  transition: background 600ms ease;
+}
+.nv-hud[data-season="spring"]  .nv-hud-season-strip { background: var(--nv-leaf); }
+.nv-hud[data-season="summer"]  .nv-hud-season-strip { background: var(--nv-sun, #e68a4a); background: var(--nv-heat); }
+.nv-hud[data-season="autumn"]  .nv-hud-season-strip { background: var(--nv-copper); }
+.nv-hud[data-season="winter"]  .nv-hud-season-strip { background: var(--nv-frost); }
+
+/* =====================================================================
+   Rails (roster + dashboard). Collapsible.
+   ===================================================================== */
+
+.nv-rail {
+  position: relative;
+  background: var(--nv-bg-panel);
+  border-right: 1px solid var(--nv-hair);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.nv-rail.right {
+  border-right: none;
+  border-left: 1px solid var(--nv-hair);
+}
+
+.nv-rail-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--nv-hair);
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--nv-ink);
+  letter-spacing: 0.02em;
+}
+
+.nv-rail-collapse {
+  margin-left: auto;
+  background: transparent;
+  border: 1px solid var(--nv-hair);
+  color: var(--nv-ink-dim);
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+  font-family: var(--nv-font-mono);
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+  border-radius: 2px;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+.nv-rail-collapse:hover {
+  color: var(--nv-brass);
+  border-color: var(--nv-hair-warm);
+}
+
+.nv-shell.left-collapsed .nv-shell-area-roster .nv-rail-body { display: none; }
+.nv-shell.left-collapsed .nv-shell-area-roster .nv-rail-header {
+  padding: 12px 0;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  border-bottom: none;
+}
+.nv-shell.left-collapsed .nv-shell-area-roster .nv-rail-collapse {
+  margin: 0;
+  writing-mode: horizontal-tb;
+  transform: rotate(0);
+}
+
+.nv-shell.right-collapsed .nv-shell-area-dashboard .nv-rail-body { display: none; }
+.nv-shell.right-collapsed .nv-shell-area-dashboard .nv-rail-header {
+  padding: 12px 0;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  border-bottom: none;
+}
+.nv-shell.right-collapsed .nv-shell-area-dashboard .nv-rail-collapse {
+  margin: 0;
+  writing-mode: horizontal-tb;
+}
+
+.nv-rail-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0;
+}
+
+/* Scrollbar styling for dark UI. */
+.nv-rail-body::-webkit-scrollbar { width: 8px; }
+.nv-rail-body::-webkit-scrollbar-thumb {
+  background: rgba(212, 162, 86, 0.18);
+  border-radius: 2px;
+}
+.nv-rail-body::-webkit-scrollbar-track { background: transparent; }
+
+/* =====================================================================
+   Roster (left rail).
+   ===================================================================== */
+
+.nv-roster-controls {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--nv-hair);
+  display: flex;
+  gap: 6px;
+  font-size: 11px;
+}
+.nv-roster-sort {
+  background: transparent;
+  border: 1px solid var(--nv-hair);
+  color: var(--nv-ink-dim);
+  padding: 3px 7px;
+  font-family: var(--nv-font-body);
+  font-size: 10.5px;
+  cursor: pointer;
+  border-radius: 2px;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
+.nv-roster-sort:hover { color: var(--nv-ink); border-color: var(--nv-hair-warm); }
+.nv-roster-sort.active { color: var(--nv-brass); border-color: var(--nv-brass); }
+
+.nv-roster-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--nv-hair);
+}
+.nv-roster-tabs button {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--nv-ink-dim);
+  padding: 10px 8px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+.nv-roster-tabs button:hover { color: var(--nv-ink); }
+.nv-roster-tabs button.active {
+  color: var(--nv-brass-bright);
+  border-bottom-color: var(--nv-brass);
+}
+
+.nv-roster-list { padding: 6px 0; }
+
+.nv-roster-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 14px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.nv-roster-row:hover { background: rgba(212, 162, 86, 0.05); }
+.nv-roster-row.selected {
+  background: rgba(212, 162, 86, 0.1);
+  border-left-color: var(--nv-brass);
+}
+.nv-roster-row.dead { opacity: 0.45; }
+.nv-roster-row.dead .nv-roster-icon { color: var(--nv-ink-mute); }
+
+.nv-roster-icon {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--nv-hair-warm);
+  border-radius: 2px;
+  color: var(--nv-ink);
+  background: var(--nv-bg-raised);
+}
+.nv-roster-icon svg { display: block; }
+.nv-roster-icon.alive { border-color: rgba(138, 167, 122, 0.5); }
+.nv-roster-body { min-width: 0; }
+.nv-roster-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--nv-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-roster-sub {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-roster-meta {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.nv-roster-empty {
+  padding: 32px 18px;
+  text-align: center;
+  color: var(--nv-ink-dim);
+  font-style: italic;
+  font-family: var(--nv-font-display);
+  font-size: 13px;
+}
+
+/* =====================================================================
+   Dashboard (right rail). Contains analytics, brain inspector, brain
+   comparison — all stacked.
+   ===================================================================== */
+
+.nv-dashboard {
+  display: flex;
+  flex-direction: column;
+}
+
+.nv-dashboard-section {
+  border-bottom: 1px solid var(--nv-hair);
+  padding: 12px 16px;
+}
+.nv-dashboard-section:last-child { border-bottom: none; }
+.nv-dashboard-section h2 {
+  font-family: var(--nv-font-body);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--nv-ink-dim);
+  margin: 0 0 8px;
+}
+
+/* =====================================================================
+   Speed controls — docked into the HUD.
+   ===================================================================== */
 
 .nv-speed {
-  top: 10px;
-  right: 10px;
   display: flex;
   gap: 4px;
   align-items: center;
+  padding: 4px 0;
 }
-
 .nv-speed button {
-  background: rgba(255, 255, 255, 0.05);
-  color: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  padding: 4px 9px;
+  background: transparent;
+  color: var(--nv-ink-dim);
+  border: 1px solid var(--nv-hair);
+  border-radius: 2px;
+  padding: 5px 10px;
   cursor: pointer;
-  font-family: inherit;
-  font-size: 12px;
-  transition: background 120ms ease, border-color 120ms ease;
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  transition: color 150ms ease, border-color 150ms ease;
 }
-
 .nv-speed button:hover {
-  background: rgba(255, 255, 255, 0.1);
+  color: var(--nv-ink);
+  border-color: var(--nv-hair-warm);
 }
-
 .nv-speed button.active {
-  background: rgba(120, 160, 255, 0.25);
-  border-color: rgba(150, 190, 255, 0.6);
+  color: var(--nv-bg-deep);
+  background: var(--nv-brass);
+  border-color: var(--nv-brass);
 }
 
-.nv-weather {
-  top: 10px;
-  left: 10px;
-  min-width: 240px;
+/* =====================================================================
+   Status bar (bottom).
+   ===================================================================== */
+
+.nv-status {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  background: var(--nv-bg-panel);
+  border-top: 1px solid var(--nv-hair);
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.03em;
+}
+.nv-status-divider {
+  color: var(--nv-ink-mute);
 }
 
-.nv-weather-grid {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 10px;
-  row-gap: 2px;
-  margin-top: 4px;
+/* =====================================================================
+   Toolbar (map corner).
+   ===================================================================== */
+
+.nv-toolbar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--nv-bg-overlay);
+  border: 1px solid var(--nv-hair);
+  backdrop-filter: blur(6px);
+  z-index: 20;
+  border-radius: 2px;
+}
+.nv-toolbar button {
+  background: transparent;
+  color: var(--nv-ink-soft);
+  border: 1px solid transparent;
+  padding: 6px 12px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
+}
+.nv-toolbar button:hover {
+  color: var(--nv-ink);
+  background: rgba(212, 162, 86, 0.08);
+}
+.nv-toolbar button.active {
+  color: var(--nv-brass-bright);
+  border-color: var(--nv-hair-warm);
+  background: rgba(212, 162, 86, 0.12);
+}
+.nv-toolbar button.danger {
+  color: var(--nv-storm);
+  border-color: rgba(216, 79, 79, 0.35);
+}
+.nv-toolbar button.danger:hover {
+  background: rgba(216, 79, 79, 0.12);
 }
 
-.nv-weather-grid .label {
-  opacity: 0.65;
-}
+/* =====================================================================
+   Agent inspector — inside dashboard rail now.
+   ===================================================================== */
 
-.nv-sparkline {
-  margin-top: 6px;
-  width: 100%;
-  height: 32px;
-  display: block;
-}
-
-.nv-extreme-list {
-  margin-top: 6px;
-  color: #ffb35c;
-  min-height: 16px;
-}
-
-.nv-inspector {
-  bottom: 10px;
-  right: 10px;
-  min-width: 280px;
-  max-width: 360px;
-  max-height: 60vh;
-  overflow-y: auto;
-}
-
-.nv-inspector h1 {
-  font-size: 14px;
-  margin-bottom: 2px;
-}
-
+.nv-inspector { }
 .nv-inspector .subtitle {
   opacity: 0.7;
   font-size: 11px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  font-style: italic;
+  font-family: var(--nv-font-display);
+  color: var(--nv-ink-soft);
+}
+.nv-inspector h1 {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 20px;
+  font-weight: 500;
+  margin: 0;
+  color: var(--nv-ink);
+  letter-spacing: 0.01em;
 }
 
 .nv-need-row {
   display: grid;
-  grid-template-columns: 70px 1fr 44px;
+  grid-template-columns: 64px 1fr 44px;
   align-items: center;
-  gap: 6px;
-  margin: 2px 0;
+  gap: 8px;
+  margin: 4px 0;
   font-size: 11px;
 }
-
 .nv-need-row .bar {
-  height: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
+  height: 6px;
+  background: rgba(232, 221, 199, 0.06);
+  border-radius: 1px;
   overflow: hidden;
 }
-
 .nv-need-row .bar-fill {
   height: 100%;
-  transition: width 150ms ease;
+  transition: width 200ms ease;
+}
+.nv-need-row span:last-child {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+  text-align: right;
 }
 
 .nv-trait-grid {
   display: grid;
   grid-template-columns: auto auto;
-  column-gap: 12px;
-  row-gap: 2px;
+  column-gap: 16px;
+  row-gap: 3px;
   font-size: 11px;
+  margin-top: 6px;
+  font-family: var(--nv-font-mono);
+}
+.nv-trait-grid .label { color: var(--nv-ink-dim); letter-spacing: 0.03em; }
+
+.nv-brain-meta {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
   margin-top: 4px;
+  letter-spacing: 0.02em;
 }
 
-.nv-trait-grid .label {
-  opacity: 0.65;
+.nv-brain-list { margin-top: 6px; }
+.nv-brain-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 48px;
+  gap: 8px;
+  font-size: 10.5px;
+  align-items: center;
+  margin: 2px 0;
+  font-family: var(--nv-font-mono);
+}
+.nv-brain-row .bar {
+  height: 4px;
+  background: rgba(232, 221, 199, 0.06);
+  overflow: hidden;
+  border-radius: 1px;
+}
+.nv-brain-row .bar-fill { height: 100%; transition: width 150ms ease; }
+.nv-brain-row span:last-child {
+  text-align: right;
+  color: var(--nv-ink-dim);
 }
 
 .nv-memory-list {
-  margin-top: 6px;
-  max-height: 120px;
+  margin-top: 8px;
+  max-height: 140px;
   overflow-y: auto;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--nv-font-mono);
   font-size: 10.5px;
-  line-height: 1.4;
-  background: rgba(0, 0, 0, 0.2);
-  padding: 4px 6px;
-  border-radius: 4px;
+  line-height: 1.55;
+  color: var(--nv-ink-dim);
+  background: rgba(8, 10, 19, 0.6);
+  padding: 8px 10px;
+  border-left: 1px solid var(--nv-hair-warm);
 }
-
-.nv-memory-list .entry {
-  opacity: 0.85;
-}
+.nv-memory-list .entry { font-variant-numeric: tabular-nums; }
 
 .nv-skill-row {
-  margin-top: 4px;
-  font-size: 11px;
-  opacity: 0.85;
+  margin-top: 6px;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-soft);
 }
 
 .nv-close {
   position: absolute;
-  top: 6px;
-  right: 8px;
-  cursor: pointer;
-  opacity: 0.6;
-  font-size: 14px;
+  top: 8px;
+  right: 10px;
   background: none;
   border: none;
-  color: inherit;
+  color: var(--nv-ink-dim);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
 }
-.nv-close:hover { opacity: 1; }
+.nv-close:hover { color: var(--nv-ink); }
+
+/* =====================================================================
+   Brain comparison table.
+   ===================================================================== */
+
+.nv-compare { }
+.nv-compare table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+}
+.nv-compare th, .nv-compare td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--nv-hair);
+  letter-spacing: 0.03em;
+}
+.nv-compare th {
+  color: var(--nv-ink-dim);
+  font-weight: 500;
+  text-transform: uppercase;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+}
+.nv-compare td.num { text-align: right; color: var(--nv-ink-soft); font-variant-numeric: tabular-nums; }
+
+/* =====================================================================
+   Analytics (dashboard section).
+   ===================================================================== */
+
+.nv-analytics-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+.nv-analytics-label {
+  font-family: var(--nv-font-body);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--nv-ink-dim);
+  text-transform: uppercase;
+  flex: 0 0 auto;
+}
+.nv-analytics-row svg {
+  flex: 1;
+  height: 28px;
+  display: block;
+  opacity: 0.9;
+}
+.nv-sparkline { overflow: visible; }
+
+/* =====================================================================
+   Start screen — atmospheric landing page.
+   ===================================================================== */
+
+.nv-start-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(
+      ellipse at 50% 30%,
+      #1a2135 0%,
+      #0a0d17 60%,
+      #05060d 100%
+    );
+  overflow: hidden;
+}
+/* Slow-drifting cloud layers for atmosphere. */
+.nv-start-scrim::before,
+.nv-start-scrim::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background-image:
+    radial-gradient(ellipse at 20% 30%, rgba(212, 162, 86, 0.08) 0%, transparent 55%),
+    radial-gradient(ellipse at 80% 70%, rgba(125, 180, 205, 0.06) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 50%, rgba(232, 221, 199, 0.04) 0%, transparent 60%);
+  filter: blur(30px);
+  animation: nv-clouds 60s linear infinite;
+  pointer-events: none;
+}
+.nv-start-scrim::after {
+  animation-duration: 90s;
+  animation-direction: reverse;
+  opacity: 0.6;
+}
+@keyframes nv-clouds {
+  from { transform: translate(-4%, -2%); }
+  to   { transform: translate(4%, 2%); }
+}
+
+.nv-start-panel {
+  position: relative;
+  z-index: 2;
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  background: rgba(10, 13, 23, 0.82);
+  border: 1px solid var(--nv-hair-warm);
+  padding: 40px 44px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 40px 80px rgba(0, 0, 0, 0.6);
+}
+
+/* Decorative compass marks at panel corners. */
+.nv-start-panel::before,
+.nv-start-panel::after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--nv-brass);
+}
+.nv-start-panel::before {
+  top: -1px; left: -1px;
+  border-right: none; border-bottom: none;
+}
+.nv-start-panel::after {
+  bottom: -1px; right: -1px;
+  border-left: none; border-top: none;
+}
+
+.nv-start-eyebrow {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--nv-brass);
+  margin-bottom: 14px;
+}
+.nv-start-title {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 56px;
+  line-height: 0.95;
+  color: var(--nv-ink);
+  margin: 0 0 10px;
+  letter-spacing: -0.005em;
+}
+.nv-start-lede {
+  font-family: var(--nv-font-display);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--nv-ink-soft);
+  margin-bottom: 28px;
+  font-style: italic;
+  max-width: 440px;
+}
+
+.nv-start-section {
+  margin-top: 20px;
+  border-top: 1px solid var(--nv-hair);
+  padding-top: 16px;
+}
+.nv-start-section:first-of-type { border-top: none; padding-top: 0; }
+.nv-start-section-title {
+  font-family: var(--nv-font-body);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--nv-ink-dim);
+  margin-bottom: 8px;
+}
+
+.nv-choice-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nv-choice-row button {
+  background: transparent;
+  color: var(--nv-ink-soft);
+  border: 1px solid var(--nv-hair);
+  padding: 7px 12px;
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.nv-choice-row button:hover {
+  color: var(--nv-ink);
+  border-color: var(--nv-hair-warm);
+}
+.nv-choice-row button.active {
+  color: var(--nv-brass-bright);
+  border-color: var(--nv-brass);
+  background: rgba(212, 162, 86, 0.08);
+}
+
+.nv-mix-grid {
+  display: grid;
+  grid-template-columns: 1fr auto 80px;
+  gap: 4px 12px;
+  align-items: center;
+}
+.nv-mix-row {
+  display: contents;
+}
+.nv-mix-label {
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  color: var(--nv-ink-soft);
+}
+.nv-mix-sub {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+}
+.nv-mix-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: rgba(212, 162, 86, 0.18);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.nv-mix-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--nv-brass-bright);
+  border: 1px solid var(--nv-bg-deep);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.nv-mix-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--nv-brass-bright);
+  border: 1px solid var(--nv-bg-deep);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.nv-mix-count {
+  text-align: right;
+  font-family: var(--nv-font-mono);
+  font-size: 12px;
+  color: var(--nv-brass-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.nv-start-seed {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+.nv-start-seed input {
+  background: transparent;
+  border: 1px solid var(--nv-hair);
+  color: var(--nv-ink);
+  font-family: var(--nv-font-mono);
+  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 2px;
+  letter-spacing: 0.04em;
+}
+.nv-start-seed input:focus {
+  outline: none;
+  border-color: var(--nv-brass);
+}
+
+.nv-start-footer {
+  margin-top: 28px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.nv-start-footer button {
+  background: transparent;
+  color: var(--nv-ink-soft);
+  border: 1px solid var(--nv-hair-warm);
+  padding: 10px 20px;
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 160ms ease;
+}
+.nv-start-footer button:hover {
+  color: var(--nv-ink);
+  border-color: var(--nv-brass);
+}
+.nv-start-footer button.primary {
+  color: var(--nv-bg-deep);
+  background: var(--nv-brass);
+  border-color: var(--nv-brass);
+  padding-right: 28px;
+  padding-left: 28px;
+}
+.nv-start-footer button.primary:hover {
+  background: var(--nv-brass-bright);
+  border-color: var(--nv-brass-bright);
+}
+
+/* =====================================================================
+   Game over overlay — rich end report.
+   ===================================================================== */
 
 .nv-gameover-scrim {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
+  z-index: 1400;
+  display: none;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  background: rgba(5, 6, 13, 0.88);
+  overflow: auto;
 }
+.nv-gameover-scrim.visible { display: flex; }
 
 .nv-gameover-panel {
-  position: static;
-  min-width: 320px;
-  max-width: 480px;
-  padding: 20px 24px;
-  text-align: center;
-}
-
-.nv-gameover-panel h1 {
-  font-size: 18px;
-  margin-bottom: 6px;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
-.nv-gameover-causes {
-  list-style: none;
-  padding: 0;
-  margin: 14px 0;
-  font-size: 12px;
-  opacity: 0.9;
-  line-height: 1.8;
-}
-
-.nv-gameover-buttons {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  margin-top: 12px;
-}
-
-.nv-gameover-buttons button {
-  background: rgba(120, 160, 255, 0.25);
-  color: inherit;
-  border: 1px solid rgba(150, 190, 255, 0.6);
-  border-radius: 4px;
-  padding: 8px 18px;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 13px;
-}
-
-.nv-gameover-buttons button:hover {
-  background: rgba(140, 180, 255, 0.4);
-}
-
-.nv-gameover-buttons button + button {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-.nv-gameover-buttons button + button:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.nv-brain-meta {
-  font-size: 11px;
-  opacity: 0.75;
-  margin-top: 3px;
-}
-
-.nv-brain-list {
-  margin-top: 4px;
-}
-
-.nv-brain-row {
-  display: grid;
-  grid-template-columns: 96px 1fr 44px;
-  gap: 6px;
-  font-size: 11px;
-  margin: 2px 0;
-  align-items: center;
-}
-
-.nv-brain-row .bar {
-  height: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.nv-brain-row .bar-fill {
-  height: 100%;
-  transition: width 150ms ease;
-}
-
-.nv-compare {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  min-width: 260px;
-  font-size: 11px;
-}
-
-.nv-compare table {
-  border-collapse: collapse;
-  width: 100%;
-}
-
-.nv-compare th, .nv-compare td {
-  padding: 3px 6px;
-  text-align: left;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.nv-compare th {
-  opacity: 0.65;
-  font-weight: 500;
-  font-size: 10.5px;
-}
-
-.nv-compare td.num {
-  text-align: right;
-  font-family: ui-monospace, Consolas, monospace;
-}
-
-/* ---- Start screen ---- */
-
-.nv-start-scrim {
-  /* Reuses gameover-scrim layout but stays blocking until Start is clicked. */
-}
-
-.nv-start-panel {
-  position: static;
-  width: 420px;
-  padding: 24px 28px;
-}
-
-.nv-start-panel h1 {
-  font-size: 20px;
-  text-transform: none;
-  letter-spacing: 0;
-  margin-bottom: 2px;
-  font-weight: 600;
-}
-
-.nv-start-form {
-  margin-top: 14px;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-}
-
-.nv-start-field {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 2px;
-  font-size: 11.5px;
-  opacity: 0.9;
-}
-
-.nv-start-field select,
-.nv-start-field input {
-  background: rgba(255, 255, 255, 0.05);
-  color: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 4px;
-  padding: 6px 8px;
-  font-family: inherit;
-  font-size: 12px;
-}
-
-.nv-start-actions {
-  margin-top: 16px;
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.nv-start-actions button {
-  background: rgba(255, 255, 255, 0.05);
-  color: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 4px;
-  padding: 8px 14px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.nv-start-actions button.nv-primary,
-.nv-gameover-buttons button.nv-primary {
-  background: rgba(120, 160, 255, 0.3);
-  border-color: rgba(150, 190, 255, 0.7);
-}
-
-.nv-start-actions button.nv-primary:hover,
-.nv-gameover-buttons button.nv-primary:hover {
-  background: rgba(140, 180, 255, 0.45);
-}
-
-/* ---- HUD ---- */
-
-.nv-hud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 40px;
-  background: rgba(15, 18, 32, 0.88);
-  border-bottom: 1px solid rgba(120, 140, 200, 0.2);
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 16px;
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  font-size: 12px;
-  color: var(--nv-fg, #e6ecff);
-  backdrop-filter: blur(6px);
-  z-index: 100;
-}
-
-.nv-hud-clock {
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.nv-hud-pop {
-  opacity: 0.85;
-}
-
-.nv-hud-weather {
-  opacity: 0.75;
-  font-family: ui-monospace, Consolas, monospace;
-}
-
-.nv-hud-extreme {
-  color: #ffb35c;
-  font-weight: 600;
-}
-
-.nv-hud-tally {
-  margin-left: auto;
-  color: #ff8c7a;
-  opacity: 0.9;
-}
-
-/* Push the existing top-left/right panels below the HUD. */
-.nv-speed {
-  top: 50px;
-}
-
-.nv-weather {
-  top: 50px;
-  left: 260px;   /* roster sidebar width */
-}
-
-/* ---- Roster sidebar ---- */
-
-.nv-roster {
-  position: absolute;
-  top: 50px;
-  bottom: 10px;
-  left: 10px;
-  width: 240px;
-  padding: 8px 0 8px 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.nv-roster-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 0 10px 8px;
-}
-
-.nv-roster-tabs button {
-  flex: 1;
-  background: rgba(255, 255, 255, 0.05);
-  color: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.nv-roster-tabs button.active {
-  background: rgba(120, 160, 255, 0.25);
-  border-color: rgba(150, 190, 255, 0.6);
-}
-
-.nv-roster-list {
-  flex: 1;
+  width: min(920px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
   overflow-y: auto;
-  padding: 4px 6px;
+  background: var(--nv-bg-panel);
+  border: 1px solid var(--nv-hair-warm);
+  padding: 40px 48px 32px;
+  position: relative;
 }
-
-.nv-roster-row {
-  display: grid;
-  grid-template-columns: 16px 1fr;
-  gap: 8px;
-  align-items: center;
-  padding: 5px 8px;
-  margin-bottom: 2px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 120ms ease;
-}
-
-.nv-roster-row:hover { background: rgba(255, 255, 255, 0.05); }
-.nv-roster-row.selected { background: rgba(120, 160, 255, 0.2); }
-.nv-roster-row.dead { opacity: 0.45; }
-
-.nv-roster-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  display: inline-block;
-  border: 1px solid rgba(0, 0, 0, 0.5);
-}
-
-.nv-roster-body { min-width: 0; }
-.nv-roster-title { font-size: 12px; font-weight: 500; }
-.nv-roster-sub {
-  font-size: 10.5px;
-  opacity: 0.6;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nv-roster-empty {
-  text-align: center;
-  font-size: 11px;
-  opacity: 0.55;
-  padding: 20px;
-}
-
-/* ---- Analytics ---- */
-
-.nv-analytics {
-  top: 50px;
-  right: 10px;
-  width: 260px;
-}
-
-.nv-analytics-row {
-  margin-top: 6px;
-}
-
-.nv-analytics-label {
-  font-size: 10.5px;
-  opacity: 0.7;
-  margin-bottom: 2px;
-}
-
-.nv-analytics-row svg {
-  width: 100%;
-  height: 30px;
-  display: block;
-}
-
-/* ---- Toolbar ---- */
-
-.nv-toolbar {
+.nv-gameover-panel::before,
+.nv-gameover-panel::after {
+  content: "";
   position: absolute;
-  top: 50px;
-  right: 280px;
-  display: flex;
-  gap: 4px;
-  padding: 4px;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--nv-brass);
+}
+.nv-gameover-panel::before {
+  top: -1px; left: -1px;
+  border-right: none; border-bottom: none;
+}
+.nv-gameover-panel::after {
+  bottom: -1px; right: -1px;
+  border-left: none; border-top: none;
 }
 
-.nv-toolbar button {
-  background: rgba(255, 255, 255, 0.05);
-  color: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  padding: 4px 10px;
-  font-size: 11px;
-  cursor: pointer;
+.nv-gameover-eyebrow {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.3em;
+  color: var(--nv-brass);
+  text-transform: uppercase;
 }
-
-.nv-toolbar button.active {
-  background: rgba(120, 160, 255, 0.25);
-  border-color: rgba(150, 190, 255, 0.6);
+.nv-gameover-title {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 40px;
+  font-weight: 500;
+  color: var(--nv-ink);
+  margin: 6px 0 4px;
+  line-height: 1;
 }
-
-/* ---- BrainComparison repositioned ---- */
-
-.nv-compare {
-  bottom: 10px;
-  left: 260px; /* past roster */
-  z-index: 10;
-}
-
-/* ---- Agent inspector reposition ---- */
-
-.nv-inspector {
-  top: 50px;
-  right: 280px;
-  bottom: auto;
-  max-height: calc(100vh - 70px);
-}
-
-/* ---- Game over expanded layout ---- */
-
-.nv-gameover-wide {
-  max-width: 640px;
-  min-width: 520px;
-  padding: 24px 28px;
+.nv-gameover-sub {
+  font-family: var(--nv-font-display);
+  font-size: 14px;
+  color: var(--nv-ink-soft);
+  font-style: italic;
 }
 
 .nv-gameover-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px 24px;
-  margin-top: 16px;
-  text-align: left;
+  gap: 28px 36px;
+  margin-top: 30px;
 }
 
 .nv-gameover-grid h2 {
-  font-size: 12px;
-  margin: 0 0 4px;
-  opacity: 0.7;
-  font-weight: 500;
+  font-family: var(--nv-font-body);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  color: var(--nv-ink-dim);
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.nv-gameover-causes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-family: var(--nv-font-mono);
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--nv-ink-soft);
+}
+.nv-gameover-causes li { font-variant-numeric: tabular-nums; }
+
+.nv-gameover-bio {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 16px;
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  color: var(--nv-ink-soft);
+  line-height: 1.7;
+}
+.nv-gameover-bio .name { color: var(--nv-ink); }
+.nv-gameover-bio .meta {
+  text-align: right;
+  color: var(--nv-ink-dim);
+}
+
+.nv-gameover-full {
+  grid-column: span 2;
 }
 
 .nv-gameover-spark {
   display: flex;
   align-items: flex-end;
-  gap: 1px;
-  height: 42px;
-  padding: 4px 0;
-  grid-column: span 2;
+  gap: 2px;
+  height: 60px;
+  padding: 6px 0;
+}
+.nv-gameover-bar {
+  background: linear-gradient(180deg, var(--nv-storm), rgba(216, 79, 79, 0.4));
+  width: 5px;
+  min-height: 2px;
+  flex: 0 0 auto;
 }
 
-.nv-gameover-bar {
-  background: #ff8c7a;
-  width: 4px;
-  min-height: 1px;
-  opacity: 0.85;
-  display: inline-block;
+.nv-gameover-chart {
+  width: 100%;
+  height: 120px;
+  margin-top: 8px;
+}
+
+.nv-gameover-milestone {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  color: var(--nv-ink-soft);
+  line-height: 1.8;
+}
+.nv-gameover-milestone li::before {
+  content: "◆ ";
+  color: var(--nv-brass);
+}
+
+.nv-gameover-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--nv-hair);
+}
+.nv-gameover-buttons button {
+  background: transparent;
+  color: var(--nv-ink-soft);
+  border: 1px solid var(--nv-hair-warm);
+  padding: 10px 20px;
+  font-family: var(--nv-font-body);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 160ms ease;
+}
+.nv-gameover-buttons button:hover {
+  color: var(--nv-ink);
+  border-color: var(--nv-brass);
+}
+.nv-gameover-buttons button.primary {
+  background: var(--nv-brass);
+  color: var(--nv-bg-deep);
+  border-color: var(--nv-brass);
+}
+.nv-gameover-buttons button.primary:hover {
+  background: var(--nv-brass-bright);
+  border-color: var(--nv-brass-bright);
+}
+
+/* =====================================================================
+   Weather effects overlay.
+   ===================================================================== */
+
+.nv-weather-effects { overflow: hidden; }
+.nv-weather-effects::before,
+.nv-weather-effects::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+/* Heatwave — amber wash. */
+.nv-weather-effects.heatwave::before {
+  opacity: 0.4;
+  background: radial-gradient(ellipse at center, rgba(230, 138, 74, 0.35) 0%, transparent 70%);
+  mix-blend-mode: screen;
+}
+
+/* Frost — cold vignette. */
+.nv-weather-effects.frost::after {
+  opacity: 0.6;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(125, 180, 205, 0.35) 100%);
+  mix-blend-mode: screen;
+}
+
+/* Storm — subtle diagonal rain streaks + vignette. */
+.nv-weather-effects.storm {
+  background:
+    repeating-linear-gradient(
+      100deg,
+      transparent 0,
+      transparent 8px,
+      rgba(125, 180, 205, 0.08) 8px,
+      rgba(125, 180, 205, 0.08) 9px
+    );
+  animation: nv-rain 220ms linear infinite;
+}
+@keyframes nv-rain {
+  from { background-position: 0 0; }
+  to   { background-position: 40px 60px; }
+}
+.nv-weather-effects.storm::before {
+  opacity: 0.5;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(8, 10, 19, 0.8) 100%);
+}
+
+/* Drought — desaturated and slightly yellowed. */
+.nv-weather-effects.drought::before {
+  opacity: 0.25;
+  background: rgba(216, 162, 56, 0.15);
+  mix-blend-mode: multiply;
+}
+
+/* Banner announcing the current event. */
+.nv-weather-banner {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+  color: var(--nv-ink);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  transition: opacity 600ms ease;
+  pointer-events: none;
+  z-index: 25;
+}
+.nv-weather-banner.visible { opacity: 1; }
+
+/* =====================================================================
+   Misc helpers.
+   ===================================================================== */
+
+.nv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--nv-hair);
+  border-radius: 2px;
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--nv-ink-dim);
 }
 `;
 
@@ -631,7 +1241,7 @@ export function ensureStyles(): void {
   if (injected) return;
   const style = document.createElement('style');
   style.id = 'nv-ui-styles';
-  style.textContent = PANEL_STYLES;
+  style.textContent = STYLES;
   document.head.appendChild(style);
   injected = true;
 }

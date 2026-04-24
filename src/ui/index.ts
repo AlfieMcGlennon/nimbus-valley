@@ -2,13 +2,15 @@
 // writes to simulation state directly.
 
 export * from './selection';
-export * from './SpeedControls';
-export * from './WeatherPanel';
-export * from './AgentInspector';
-export * from './BrainComparison';
-export * from './GameOverOverlay';
-export * from './StartScreen';
+export * from './styles';
+export * from './Shell';
 export * from './Hud';
 export * from './RosterSidebar';
+export * from './Dashboard';
+export * from './AgentInspector';
 export * from './Analytics';
+export * from './BrainComparison';
 export * from './Toolbar';
+export * from './WeatherEffects';
+export * from './GameOverOverlay';
+export * from './StartScreen';

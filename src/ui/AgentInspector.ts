@@ -22,7 +22,7 @@ export function mountAgentInspector(
   ensureStyles();
 
   const container = document.createElement('div');
-  container.className = 'nv-panel nv-inspector';
+  container.className = 'nv-inspector';
   container.style.display = 'none';
 
   const close = document.createElement('button');

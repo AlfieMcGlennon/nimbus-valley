@@ -1,0 +1,54 @@
+// Dashboard — right rail composition. Stacks live analytics, the agent
+// inspector (when an agent is selected), and the brain comparison table
+// under a shared column with section headers.
+
+import type { SimulationEngine } from '@/simulation';
+
+import { ensureStyles } from './styles';
+import { mountAgentInspector } from './AgentInspector';
+import { mountAnalytics } from './Analytics';
+import { mountBrainComparison } from './BrainComparison';
+import type { SelectionStore } from './selection';
+
+export function mountDashboard(
+  host: HTMLElement,
+  engine: SimulationEngine,
+  selection: SelectionStore,
+): () => void {
+  ensureStyles();
+
+  const container = document.createElement('div');
+  container.className = 'nv-dashboard';
+  host.appendChild(container);
+
+  const analyticsSection = section('Signals');
+  const analyticsHandle = mountAnalytics(analyticsSection);
+  const analyticsDetach = analyticsHandle.attach(engine);
+  container.appendChild(analyticsSection);
+
+  const inspectorSection = section('Inspect');
+  const inspectorCleanup = mountAgentInspector(inspectorSection, engine, selection);
+  container.appendChild(inspectorSection);
+
+  const compareSection = section('Brain comparison');
+  const compareHandle = mountBrainComparison(compareSection, engine);
+  compareHandle.setVisible(true);
+  container.appendChild(compareSection);
+
+  return () => {
+    analyticsDetach();
+    analyticsHandle.destroy();
+    inspectorCleanup();
+    compareHandle.destroy();
+    container.remove();
+  };
+}
+
+function section(title: string): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'nv-dashboard-section';
+  const h = document.createElement('h2');
+  h.textContent = title;
+  el.appendChild(h);
+  return el;
+}

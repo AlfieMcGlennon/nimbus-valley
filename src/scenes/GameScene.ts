@@ -50,7 +50,6 @@ export class GameScene extends Phaser.Scene {
   private windGraphics!: Phaser.GameObjects.Graphics;
   private buildingGraphics!: Phaser.GameObjects.Graphics;
   private agentGraphics!: Phaser.GameObjects.Graphics;
-  private overlayText!: Phaser.GameObjects.Text;
 
   private frameCount = 0;
   private isDragging = false;
@@ -61,7 +60,6 @@ export class GameScene extends Phaser.Scene {
   private followAgentId: number | null = null;
 
   /** Running per-cause tally displayed in the HUD. Populated from events. */
-  private readonly deathTally: Partial<Record<string, number>> = {};
 
   constructor() {
     super('Game');
@@ -80,7 +78,7 @@ export class GameScene extends Phaser.Scene {
     const gridWidthPx = this.engine.world.width * this.tilePx;
     const gridHeightPx = this.engine.world.height * this.tilePx;
 
-    this.cameras.main.setBackgroundColor('#0f1220');
+    this.cameras.main.setBackgroundColor('#080a13');
     this.cameras.main.setBounds(
       -gridWidthPx * 0.2,
       -gridHeightPx * 0.2,
@@ -98,18 +96,6 @@ export class GameScene extends Phaser.Scene {
 
     this.installCameraControls();
 
-    // Mirror engine death events into a scene-local tally for the HUD.
-    this.engine.events.on('agent_died', (ev) => {
-      this.deathTally[ev.cause] = (this.deathTally[ev.cause] ?? 0) + 1;
-    });
-
-    this.overlayText = this.add
-      .text(8, 8, '', {
-        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-        fontSize: '12px',
-        color: '#e6ecff',
-      })
-      .setScrollFactor(0);
   }
 
   update(_time: number, deltaMs: number): void {
@@ -120,7 +106,6 @@ export class GameScene extends Phaser.Scene {
     this.drawBuildings();
     this.drawAgents();
     this.frameCount++;
-    if (this.frameCount % 10 === 0) this.updateHud();
   }
 
   /** Centre the camera on the given tile — used by the roster sidebar. */
@@ -279,7 +264,9 @@ export class GameScene extends Phaser.Scene {
     for (const b of buildings) {
       const cx = b.x * px + px / 2;
       const cy = b.y * px + px / 2;
-      const size = px * 2; // Visual footprint twice the tile size.
+      // 1.6× tile size — smaller than before so adjacent buildings don't
+      // visually overlap while still reading as structures.
+      const size = px * 1.6;
       switch (b.kind) {
         case 'house':
           this.drawHouseIcon(g, cx, cy, size, stroke);
@@ -399,12 +386,11 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     const px = this.tilePx;
     const zoom = this.cameras.main.zoom || 1;
-    // Agents read as characters when their silhouette is distinct and at
-    // least a few screen pixels across at every zoom. Keep a minimum
-    // screen-space radius, but also a generous world-space baseline so
-    // they stand out on larger maps at mid-zoom.
-    const baseWorldRadius = Math.max(px * 0.65, 4);
-    const minScreenRadius = 6;
+    // Agents should feel like characters on a scaled board: slightly
+    // smaller than the tile so they don't visually overlap neighbours at
+    // mid-zoom, but with a screen-space floor so they never disappear.
+    const baseWorldRadius = Math.max(px * 0.48, 3);
+    const minScreenRadius = 5;
     const radius = Math.max(baseWorldRadius, minScreenRadius / zoom);
     const selectedId = this.selection.selectedAgentId;
 
@@ -431,27 +417,6 @@ export class GameScene extends Phaser.Scene {
         g.strokeCircle(cx, cy, radius + 4 / zoom);
       }
     }
-  }
-
-  private updateHud(): void {
-    const r = this.engine.weather.regional();
-    const active = this.engine.weather.activeExtremeEvents();
-    const activeText = active.length ? ` • ${active.map((e) => e.kind).join(', ')}` : '';
-    const season = this.engine.season;
-    const world = this.engine.world;
-    const living = this.engine.livingAgents().length;
-    const total = this.engine.agents.size;
-    const followText = this.followAgentId !== null ? ` • following #${this.followAgentId}` : '';
-
-    const lost = Object.entries(this.deathTally).filter(([, n]) => (n ?? 0) > 0);
-    const lostText = lost.length
-      ? `\nLost: ${lost.map(([cause, n]) => `${n} ${cause}`).join(', ')}`
-      : '';
-
-    this.overlayText.setText(
-      `Tick ${this.engine.tick} • Year ${this.engine.year} • Day ${this.engine.gameDay} • ${season} • ${world.width}×${world.height} • pop ${living}/${total}${followText}\n` +
-        `T ${r.temperatureC.toFixed(1)}°C  Precip ${r.precipitation.toFixed(2)}  Wind ${r.windSpeed.toFixed(1)} m/s  Humidity ${r.humidity.toFixed(2)}  Cloud ${r.cloudCover.toFixed(2)}  Pressure ${r.pressureAnomalyHpa.toFixed(1)} hPa${activeText}${lostText}`,
-    );
   }
 
   // --------------------------------------------------------------------

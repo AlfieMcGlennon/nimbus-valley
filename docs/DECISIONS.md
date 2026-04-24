@@ -228,6 +228,27 @@
 **Affects:** src/scenes/GameScene.ts drawAgents + drawArchetypeShape helper.
 **Spec ref:** Section 2.2
 
+### 2026-04-24 — Full UX redesign: dock shell, observatory aesthetic
+**Decision:** Rewrite the UI as a CSS-Grid dock layout (HUD top, roster rail left, map centre, dashboard rail right, status bar bottom) with collapsible rails; commit to a "19th-century observatory at night" aesthetic (Cormorant Garamond italic display, Manrope body, IBM Plex Mono data; deep ink backgrounds + brass accents + cool frost counter-accent; hairline borders, square corners, subtle grain overlay, slow drifting atmosphere on the start screen, weather screen-effects on the map). A ResizeObserver on the map cell bridges panel resize → Phaser canvas resize, so the canvas always fills remaining space.
+**Alternatives:** Keep absolute-positioned overlays (they covered the map); use a component framework like React (overkill for these panels).
+**Reasoning:** The overlay layout was the #1 playability complaint — panels blocked the canvas. A proper dock fixes that structurally. Committing to a cohesive design system (Cormorant / Manrope / IBM Plex Mono + brass/ink palette) avoids generic "AI slop" aesthetics and gives the project a distinctive feel suitable for an educational/research artifact.
+**Affects:** index.html loads Google Fonts; styles.ts is the full design system; every UI panel was rewritten or retargeted to the dock layout. GameScene lost its Phaser HUD text (the DOM HUD owns that now) and tuned agent/building sizes down to avoid overlap.
+**Spec ref:** Sections 2.6, 2.7 (player + display modes), 2.11 (event log)
+
+### 2026-04-24 — Brain-type mix config + engine.forceEnd()
+**Decision:** `GameConfig.brains.mix` accepts an optional per-kind agent allocation. The engine builds a shuffled, deterministic queue from the mix on spawn and falls back to `defaultBrainType` for any remainder. The StartScreen exposes this as five sliders. Engine gains `forceEnd(reason)` for the "End & Summarise" button.
+**Alternatives:** Keep the single-brain model and add mixing in 1D (deferred the research angle); trigger game_over externally by calling a private method.
+**Reasoning:** The original UX feedback called for brain diversity visible from tick 0, not a single homogeneous village. A mix-based config makes that immediate and shows why the brain-comparison dashboard matters. `forceEnd` is the right primitive — it goes through the same game_over path as extinction so the summary screen works uniformly.
+**Affects:** SimulationEngine.spawnInitialCommunity; EventBus GameOverEvent union widens to include 'player_ended'; tests still pass (agent round-trip covers both).
+**Spec ref:** Section 2.2 (brain types), Section 2.11 (endgame / export)
+
+### 2026-04-24 — Weather screen effects + narrative banners
+**Decision:** A DOM overlay layer above the Phaser canvas reacts to `extreme_weather` events — amber wash for heatwaves, cool vignette for frost, animated diagonal rain streaks with a darker vignette for storms, desaturated/yellowed tone for droughts — plus a transient Cormorant-italic banner announcing the event ("A storm breaks across the valley.").
+**Alternatives:** Render all effects inside Phaser (works but means rewriting the atmospheric styling every commit); skip visual indication (the spec calls for "visible" extremes).
+**Reasoning:** The visual impact of extreme weather is what ties the player to the prediction task. DOM overlays give us fast CSS tricks (animated rain, blend modes) that are cheap and trivially theme-able. Banners provide the narrative beat the spec's "story mode" (v2B) will eventually live in.
+**Affects:** WeatherEffects mounts in shell.mapHost; styles.ts ships the effect class rules and animations.
+**Spec ref:** Sections 2.3 (extreme events), 2.11 (narrative / event log)
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.

@@ -1,51 +1,72 @@
 // Nimbus Valley — entry point.
 //
-// Flow:
-//   1. Mount the StartScreen.
-//   2. When the player clicks Start, build the engine, a Phaser game, and
-//      all runtime UI panels.
-//   3. GameOver offers Restart-with-same-config (rebuilds engine with a new
-//      random seed) or Change setup (returns to the start screen).
-//   4. A "session" closure encapsulates all the cleanup so restart / change
-//      setup can tear down cleanly without leaking listeners or DOM nodes.
+// Flow: Start screen → runtime session (shell + HUD + rails + canvas) →
+// game over summary → optional restart or return to start. Each session
+// tears down cleanly so restarts don't leak Phaser canvases or listeners.
 
 import Phaser from 'phaser';
 
-import { DEFAULT_GAME_CONFIG, type GameConfig } from '@/config';
+import type { BrainType, GameConfig } from '@/config';
 import { SimulationEngine } from '@/simulation';
 import { BootScene, GameScene, MenuScene } from '@/scenes';
 import {
   SelectionStore,
-  mountAgentInspector,
-  mountAnalytics,
-  mountBrainComparison,
+  mountDashboard,
   mountGameOverOverlay,
   mountHud,
   mountRosterSidebar,
-  mountSpeedControls,
+  mountShell,
   mountStartScreen,
   mountToolbar,
-  mountWeatherPanel,
-  type BrainComparisonHandle,
+  mountWeatherEffects,
+  type StartResult,
 } from '@/ui';
 
 let teardownCurrentSession: (() => void) | null = null;
 
-function showStart(): void {
-  const uiRoot = document.getElementById('ui-root');
-  if (!uiRoot) throw new Error('missing #ui-root');
-  mountStartScreen(uiRoot, (config) => startSession(config));
+function ensureAppShell(): HTMLElement {
+  const root = document.getElementById('app-shell');
+  if (!root) throw new Error('missing #app-shell');
+  while (root.firstChild) root.removeChild(root.firstChild);
+  return root;
 }
 
-function startSession(config: GameConfig): void {
-  const uiRoot = document.getElementById('ui-root');
-  const gameRoot = document.getElementById('game-root');
-  if (!uiRoot || !gameRoot) throw new Error('missing #ui-root or #game-root');
-  // Tear down any prior session before building a new one.
+function showStart(
+  initial?: { config: GameConfig; brainMix?: Partial<Record<BrainType, number>> },
+): void {
   teardownCurrentSession?.();
+  teardownCurrentSession = null;
+  const root = ensureAppShell();
+  mountStartScreen(
+    root,
+    (result) => startSession(result),
+    initial
+      ? {
+          initial: initial.config,
+          ...(initial.brainMix ? { initialBrainMix: initial.brainMix } : {}),
+        }
+      : {},
+  );
+}
 
-  // Wipe children of game-root so we never stack multiple canvases.
-  while (gameRoot.firstChild) gameRoot.removeChild(gameRoot.firstChild);
+function startSession(result: StartResult): void {
+  teardownCurrentSession?.();
+  const root = ensureAppShell();
+
+  // Build the shell first — the game-root div lives inside it.
+  const shell = mountShell(root, {
+    rosterTitle: 'Village',
+    dashboardTitle: 'Dashboard',
+  });
+
+  // Attach the brain mix into the config so the engine spawns accordingly.
+  const config: GameConfig = {
+    ...result.config,
+    brains: {
+      ...result.config.brains,
+      ...(result.brainMix ? { mix: result.brainMix } : {}),
+    },
+  };
 
   const engine = new SimulationEngine(config);
   const selection = new SelectionStore();
@@ -53,7 +74,7 @@ function startSession(config: GameConfig): void {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game-root',
-    backgroundColor: '#0f1220',
+    backgroundColor: '#0a0d17',
     scale: {
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -69,63 +90,52 @@ function startSession(config: GameConfig): void {
     },
   });
 
-  // Clean up every panel / listener so Restart doesn't leak.
+  // Bridge shell resize → Phaser canvas so the map uses remaining space.
+  const unsubResize = shell.onMapResize((rect) => {
+    game.scale.resize(rect.width, rect.height);
+  });
+
   const cleanups: (() => void)[] = [];
-  const hudCleanup = mountHud(uiRoot, engine);
-  cleanups.push(hudCleanup);
-  cleanups.push(mountSpeedControls(uiRoot, engine));
-  cleanups.push(mountWeatherPanel(uiRoot, engine));
-  cleanups.push(mountAgentInspector(uiRoot, engine, selection));
+  cleanups.push(mountHud(shell.hud, engine));
   cleanups.push(
-    mountRosterSidebar(uiRoot, engine, selection, {
+    mountRosterSidebar(shell.roster, engine, selection, {
       focus: (target) => {
         const scene = game.scene.getScene('Game') as GameScene | null;
         if (scene) scene.focusOnTile(target.x, target.y);
       },
     }),
   );
-
-  const brainHandle: BrainComparisonHandle = mountBrainComparison(uiRoot, engine);
-  const analyticsHandle = mountAnalytics(uiRoot);
-  let analyticsAttach: (() => void) | null = null;
-
-  const toolbarCleanup = mountToolbar(uiRoot, [
-    {
-      label: 'Brains',
-      onChange: (active) => brainHandle.setVisible(active),
-    },
-    {
-      label: 'Analytics',
-      onChange: (active) => {
-        if (active) analyticsAttach = analyticsHandle.attach(engine);
-        else {
-          analyticsAttach?.();
-          analyticsAttach = null;
-        }
+  cleanups.push(mountDashboard(shell.dashboard, engine, selection));
+  cleanups.push(mountWeatherEffects(shell.mapHost, engine));
+  cleanups.push(
+    mountToolbar(shell.mapHost, [
+      {
+        label: 'End & Summarise',
+        kind: 'danger',
+        onClick: () => engine.forceEnd('player_request'),
       },
-    },
-  ]);
-  cleanups.push(toolbarCleanup);
-  cleanups.push(() => brainHandle.destroy());
-  cleanups.push(() => {
-    analyticsAttach?.();
-    analyticsHandle.destroy();
-  });
+    ]),
+  );
+
+  // Status bar — stubbed for now; could surface per-tile hover info later.
+  const status = shell.status;
+  status.innerHTML = '';
+  const hint = document.createElement('span');
+  hint.textContent = 'Drag to pan · wheel to zoom · click a villager to inspect · double-click to follow';
+  hint.style.color = 'var(--nv-ink-dim)';
+  status.appendChild(hint);
 
   cleanups.push(
-    mountGameOverOverlay(uiRoot, engine, {
+    mountGameOverOverlay(document.body, engine, {
       onRestart: () => {
-        // Fresh run with the same config shape but a new random seed so the
-        // village tries a different map.
-        const next: GameConfig = {
-          ...config,
-          world: { ...config.world, seed: Math.floor(Math.random() * 0x7fff_ffff) },
+        const nextConfig: GameConfig = {
+          ...result.config,
+          world: { ...result.config.world, seed: Math.floor(Math.random() * 0x7fff_ffff) },
         };
-        startSession(next);
+        startSession({ ...result, config: nextConfig });
       },
       onChangeSetup: () => {
-        teardownCurrentSession?.();
-        showStart();
+        showStart({ config: result.config, ...(result.brainMix ? { brainMix: result.brainMix } : {}) });
       },
     }),
   );
@@ -141,20 +151,14 @@ function startSession(config: GameConfig): void {
   }).nv = { engine, game, selection, config };
 
   teardownCurrentSession = () => {
+    unsubResize();
     for (const fn of cleanups) {
-      try { fn(); } catch { /* ignore */ }
+      try { fn(); } catch { /* swallow */ }
     }
     game.destroy(true);
+    shell.destroy();
   };
 }
 
-// Boot into the start screen. If the player has already configured a
-// session we skip directly there — but on fresh load, they always land on
-// the setup panel so they can pick map / pop / brains etc.
+// Boot.
 showStart();
-
-// Fallback sanity: if something breaks and the start screen does not
-// dispatch for any reason, pressing F2 starts a default session.
-document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'F2') startSession(DEFAULT_GAME_CONFIG);
-});

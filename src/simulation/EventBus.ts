@@ -146,7 +146,7 @@ export interface BuildingDemolishedEvent extends BaseEvent {
 
 export interface GameOverEvent extends BaseEvent {
   type: 'game_over';
-  reason: 'extinction';
+  reason: 'extinction' | 'player_ended';
   /** Per-cause death tally across the run — useful for a summary screen. */
   deathsByCause: Readonly<Partial<Record<AgentDeathCause, number>>>;
   totalDeaths: number;

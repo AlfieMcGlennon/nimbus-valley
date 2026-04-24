@@ -1,58 +1,85 @@
-// Hud — always-on top banner with year / day / season / population / extremes.
+// Hud — mounts into the shell's `hud` area. Brand + season clock + pop +
+// weather digest + extreme event badge + death tally + docked speed buttons.
 //
-// Lives as a fixed-position strip at the top of the viewport. Subscribes to
-// the engine's tick event and refreshes at a throttled cadence. Shows the
-// running death tally and any active extreme events prominently so the
-// player can read the room at a glance.
+// Seasonal accent strip under the HUD reflects the current season; we
+// toggle a data-season attribute so the CSS can paint it appropriately.
 
-import type { SimulationEngine } from '@/simulation';
+import type { SimulationEngine, Season } from '@/simulation';
+import type { SimulationSpeed } from '@/config';
 
 import { ensureStyles } from './styles';
 
-const SEASON_ICON: Record<string, string> = {
-  spring: '🌱',
-  summer: '☀',
-  autumn: '🍂',
-  winter: '❄',
+const SEASON_LABEL: Record<Season, string> = {
+  spring: 'spring',
+  summer: 'summer',
+  autumn: 'autumn',
+  winter: 'winter',
 };
 
-export function mountHud(root: HTMLElement, engine: SimulationEngine): () => void {
+const SEASON_COLOUR: Record<Season, string> = {
+  spring: 'var(--nv-leaf)',
+  summer: 'var(--nv-heat)',
+  autumn: 'var(--nv-copper)',
+  winter: 'var(--nv-frost)',
+};
+
+export function mountHud(host: HTMLElement, engine: SimulationEngine): () => void {
   ensureStyles();
 
-  const bar = document.createElement('div');
-  bar.className = 'nv-hud';
+  host.innerHTML = '';
+
+  const brand = document.createElement('div');
+  brand.className = 'nv-hud-brand';
+  brand.textContent = 'Nimbus Valley';
+  host.appendChild(brand);
+
   const clock = document.createElement('div');
   clock.className = 'nv-hud-clock';
+  host.appendChild(clock);
+
   const pop = document.createElement('div');
   pop.className = 'nv-hud-pop';
+  host.appendChild(pop);
+
   const weather = document.createElement('div');
   weather.className = 'nv-hud-weather';
+  host.appendChild(weather);
+
   const extreme = document.createElement('div');
   extreme.className = 'nv-hud-extreme';
+  extreme.style.display = 'none';
+  host.appendChild(extreme);
+
   const tally = document.createElement('div');
   tally.className = 'nv-hud-tally';
+  host.appendChild(tally);
 
-  bar.appendChild(clock);
-  bar.appendChild(pop);
-  bar.appendChild(weather);
-  bar.appendChild(extreme);
-  bar.appendChild(tally);
-  root.appendChild(bar);
+  // Speed controls live inside the HUD, to the right of the tally.
+  const speed = mountSpeedButtons(host, engine);
+
+  const seasonStrip = document.createElement('div');
+  seasonStrip.className = 'nv-hud-season-strip';
+  host.appendChild(seasonStrip);
 
   const deaths: Partial<Record<string, number>> = {};
+  const activeExtreme = new Set<string>();
 
   const render = (): void => {
-    const r = engine.weather.regional();
     const season = engine.season;
-    const icon = SEASON_ICON[season] ?? '';
-    clock.textContent = `Year ${engine.year} · Day ${engine.gameDay} · ${icon} ${season}`;
+    const r = engine.weather.regional();
+    host.setAttribute('data-season', season);
+    seasonStrip.style.background = SEASON_COLOUR[season];
+    clock.innerHTML = `<span class="nv-hud-season-pip" style="background:${SEASON_COLOUR[season]}"></span>Year ${engine.year} · Day ${engine.gameDay} · ${SEASON_LABEL[season]}`;
     const living = engine.livingAgents().length;
     const total = engine.agents.size;
-    pop.textContent = `Pop ${living}/${total}`;
-    weather.textContent =
-      `${r.temperatureC.toFixed(1)}°C · rain ${r.precipitation.toFixed(2)} · wind ${r.windSpeed.toFixed(1)} m/s`;
-    const active = engine.weather.activeExtremeEvents();
-    extreme.textContent = active.length ? `⚠ ${active.map((e) => e.kind).join(', ')}` : '';
+    pop.innerHTML = `<strong>${living}</strong> <span style="color:var(--nv-ink-mute);">/</span> ${total}`;
+    weather.textContent = `${r.temperatureC.toFixed(1)}°C · rain ${r.precipitation.toFixed(2)} · wind ${r.windSpeed.toFixed(1)} m/s`;
+    if (activeExtreme.size > 0) {
+      extreme.style.display = '';
+      extreme.textContent = [...activeExtreme].join(' · ');
+    } else {
+      extreme.style.display = 'none';
+    }
     const lost = Object.entries(deaths).filter(([, n]) => (n ?? 0) > 0);
     tally.textContent = lost.length
       ? `Lost: ${lost.map(([cause, n]) => `${n} ${cause}`).join(' · ')}`
@@ -67,11 +94,51 @@ export function mountHud(root: HTMLElement, engine: SimulationEngine): () => voi
     deaths[ev.cause] = (deaths[ev.cause] ?? 0) + 1;
     render();
   });
+  const unsubExtreme = engine.events.on('extreme_weather', (ev) => {
+    if (ev.phase === 'start') activeExtreme.add(ev.kind);
+    else activeExtreme.delete(ev.kind);
+    render();
+  });
+
   render();
 
   return () => {
     unsubTick();
     unsubDied();
-    bar.remove();
+    unsubExtreme();
+    speed();
+  };
+}
+
+const SPEED_SPECS: { label: string; value: SimulationSpeed }[] = [
+  { label: '⏸', value: 'paused' },
+  { label: '1×', value: '1x' },
+  { label: '5×', value: '5x' },
+  { label: '20×', value: '20x' },
+  { label: 'MAX', value: 'max' },
+];
+
+function mountSpeedButtons(host: HTMLElement, engine: SimulationEngine): () => void {
+  const row = document.createElement('div');
+  row.className = 'nv-speed';
+  host.appendChild(row);
+  const buttons = new Map<SimulationSpeed, HTMLButtonElement>();
+  for (const spec of SPEED_SPECS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = spec.label;
+    btn.title = spec.value;
+    btn.addEventListener('click', () => engine.setSpeed(spec.value));
+    buttons.set(spec.value, btn);
+    row.appendChild(btn);
+  }
+  const sync = (speed: SimulationSpeed): void => {
+    for (const [value, btn] of buttons) btn.classList.toggle('active', value === speed);
+  };
+  sync(engine.getSpeed());
+  const unsub = engine.events.on('speed_change', (ev) => sync(ev.to as SimulationSpeed));
+  return () => {
+    unsub();
+    row.remove();
   };
 }

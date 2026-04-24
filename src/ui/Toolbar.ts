@@ -1,35 +1,44 @@
-// Toolbar — top-right toggles for Brain dashboard, Analytics, Roster.
+// Toolbar — floating panel over the map canvas. Hosts the "End & Summarise"
+// button and any other in-map toggles (brain dashboard visibility etc.).
 //
-// Kept small — just buttons that flip the visibility of each panel.
+// Positioned absolute within the map area so it scales with the canvas
+// and never covers the dashboard rail.
 
 import { ensureStyles } from './styles';
 
-export interface ToolbarButton {
+export interface ToolbarButtonSpec {
   label: string;
+  kind?: 'default' | 'danger';
   initial?: boolean;
-  onChange: (active: boolean) => void;
+  onChange?: (active: boolean) => void;
+  onClick?: () => void;
 }
 
 export function mountToolbar(
-  root: HTMLElement,
-  buttons: ToolbarButton[],
+  host: HTMLElement,
+  buttons: ToolbarButtonSpec[],
 ): () => void {
   ensureStyles();
   const container = document.createElement('div');
-  container.className = 'nv-panel nv-toolbar';
+  container.className = 'nv-toolbar';
   for (const spec of buttons) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = spec.label;
-    let active = spec.initial ?? false;
-    btn.classList.toggle('active', active);
-    btn.addEventListener('click', () => {
-      active = !active;
+    if (spec.kind === 'danger') btn.classList.add('danger');
+    if (spec.onChange) {
+      let active = spec.initial ?? false;
       btn.classList.toggle('active', active);
-      spec.onChange(active);
-    });
+      btn.addEventListener('click', () => {
+        active = !active;
+        btn.classList.toggle('active', active);
+        spec.onChange?.(active);
+      });
+    } else if (spec.onClick) {
+      btn.addEventListener('click', spec.onClick);
+    }
     container.appendChild(btn);
   }
-  root.appendChild(container);
+  host.appendChild(container);
   return () => container.remove();
 }

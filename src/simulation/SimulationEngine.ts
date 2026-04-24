@@ -56,7 +56,6 @@ import {
 } from '@/brains';
 import type {
   Action,
-  BrainInterface,
   BrainSerialisedState,
   Observation,
 } from '@/brains';
@@ -247,6 +246,28 @@ export class SimulationEngine {
 
   stepTicks(count: number): void {
     for (let i = 0; i < count; i++) this.tickOnce();
+  }
+
+  /**
+   * Force the run to end gracefully with a game_over event. Used by the
+   * "End & Summarise" button so a player running a stable village can get
+   * to the post-run report without waiting for extinction.
+   */
+  forceEnd(reason: 'player_request' | 'extinction' = 'player_request'): void {
+    if (this.gameOver) return;
+    this.gameOver = true;
+    let total = 0;
+    for (const v of Object.values(this.deathsByCause)) total += v ?? 0;
+    this.events.emit({
+      type: 'game_over',
+      tick: this.currentTick,
+      reason: reason === 'player_request' ? 'player_ended' : 'extinction',
+      deathsByCause: { ...this.deathsByCause },
+      totalDeaths: total,
+      gameDay: gameDayAtTick(this.currentTick, this.config.time.ticksPerDay),
+      year: yearAtTick(this.currentTick, this.config.time.ticksPerDay, this.config.time.daysPerSeason),
+    });
+    this.setSpeed('paused');
   }
 
   livingAgents(): readonly Agent[] {
@@ -663,6 +684,10 @@ export class SimulationEngine {
     }
 
     const takenNames = new Set<string>();
+    // Build an explicit brain-assignment queue from config.brains.mix. Agents
+    // are assigned in the order they spawn. If the mix is missing or does
+    // not sum to size, the remainder falls back to defaultBrainType.
+    const brainQueue = this.buildBrainQueue(size);
     for (let i = 0; i < size; i++) {
       const archetype = ARCHETYPE_IDS[i % ARCHETYPE_IDS.length]!;
       const traits =
@@ -675,7 +700,16 @@ export class SimulationEngine {
       ) ?? centre;
       const name = pickName(this.rng, takenNames);
       takenNames.add(name);
-      const agent = this.buildAgent(archetype, traits, spawn.x, spawn.y, community.id, name);
+      const brainType = brainQueue[i] ?? this.config.brains.defaultBrainType;
+      const agent = this.buildAgent(
+        archetype,
+        traits,
+        spawn.x,
+        spawn.y,
+        community.id,
+        name,
+        brainType,
+      );
       community.addAgent(agent);
       this.agents.set(agent.id, agent);
       this.events.emit({
@@ -689,6 +723,32 @@ export class SimulationEngine {
         y: agent.y,
       });
     }
+  }
+
+  /**
+   * Build a deterministic, shuffled list of brain types — one per agent —
+   * from the config.brains.mix map. Slots beyond the allocated sum get the
+   * default brain type.
+   */
+  private buildBrainQueue(size: number): import('@/config').BrainType[] {
+    const mix = this.config.brains.mix ?? {};
+    const queue: import('@/config').BrainType[] = [];
+    for (const [kind, count] of Object.entries(mix) as [
+      import('@/config').BrainType,
+      number,
+    ][]) {
+      for (let i = 0; i < Math.max(0, Math.floor(count)); i++) queue.push(kind);
+    }
+    while (queue.length < size) queue.push(this.config.brains.defaultBrainType);
+    if (queue.length > size) queue.length = size;
+    // Shuffle with the spawn RNG so brain types interleave across the village.
+    for (let i = queue.length - 1; i > 0; i--) {
+      const j = this.rng.nextInt(0, i);
+      const tmp = queue[i]!;
+      queue[i] = queue[j]!;
+      queue[j] = tmp;
+    }
+    return queue;
   }
 
   /**
@@ -793,13 +853,15 @@ export class SimulationEngine {
     y: number,
     communityId: string,
     name?: string,
+    brainType?: import('@/config').BrainType,
   ): Agent {
     const agentSeed = combineSeeds(
       this.config.world.seed,
       AGENT_BRAIN_SEED_SALT,
       this.nextAgentId,
     );
-    const brain = this.createBrain(mulberry32(agentSeed));
+    const kind = brainType ?? this.config.brains.defaultBrainType;
+    const brain = createBrain(kind, mulberry32(agentSeed));
     const agent = new Agent({
       id: this.nextAgentId++,
       ...(name !== undefined ? { name } : {}),
@@ -814,10 +876,6 @@ export class SimulationEngine {
     // Keep ARCHETYPES reachable at construction for consumers of the barrel.
     void ARCHETYPES[archetype];
     return agent;
-  }
-
-  private createBrain(rng: Rng): BrainInterface {
-    return createBrain(this.config.brains.defaultBrainType, rng);
   }
 
   private findNearestPassable(cx: number, cy: number): { x: number; y: number } | null {
