@@ -6,10 +6,10 @@
 
 ## Current Status
 
-**Phase:** 1B — Agents + Survival. **Complete.**
+**Phase:** 1C — Brains + Learning. **Starting.**
 **Date:** 2026-04-24
-**Last session:** 2026-04-24 — Phase 1A + grid refactor + Phase 1B end-to-end.
-**Build state:** green; 91 unit tests across 14 files.
+**Last session:** 2026-04-24 — Phase 1B complete; gameplay tuning commit shipped.
+**Build state:** green; 93 unit tests across 14 files.
 
 ## What Has Been Completed
 
@@ -67,22 +67,85 @@
 
 ## What Is In Progress
 
-_Nothing — Phase 1B is complete and tagged._
+Phase 1C — see implementation plan below.
 
 ## What Is Blocked
 
 _Nothing._
 
-## What To Pick Up Next (Phase 1C preview)
+---
 
-Per spec Section "Phase 1C":
-1. BrainFactory — dispatches on `BrainSerialisedState.kind` so save/load can restore any brain. Unblocks agent round-trip in loadFullState.
-2. QLearningBrain — tabular with discretised observation bins. First non-trivial learner; starts out worse than RuleBasedBrain and should catch up over ticks.
-3. PPOBrain — TensorFlow.js actor-critic (2×64 MLP). Training every N ticks.
-4. NeuralNetBrain — TF.js supervised forecaster, predicts next-tick weather; actions chosen by a simple policy using the prediction.
-5. EvolutionaryBrain — population of weight vectors, tournament selection.
-6. Brain-specific inspector detail panels: Q-value slice, policy probability bars, NN prediction vs actual, fitness histogram.
-7. Brain comparison panel (Detailed Mode only) — skill curves per brain type over the run.
+## Phase 1C Implementation Plan
+
+### Goal
+
+Replace the rule-based baseline with five brain types running side by side, all behind the already-stable `BrainInterface`. Agents start out worse than the rule baseline and improve over time. Every brain produces a prediction every tick. The player can compare brain performance live.
+
+### Test criteria (spec)
+
+1. Learning agents outperform the rule-based baseline over time (lower T-MAE, lower Brier, higher survival).
+2. Q-values / policy distributions visibly change in the inspector as agents learn.
+3. Different brain types develop different strategies.
+
+### Architectural invariants (new to 1C)
+
+- **`BrainFactory`** is the only constructor call site for brains outside tests. It dispatches on `config.brains.defaultBrainType` for fresh agents and on `BrainSerialisedState.kind` for load-from-save. This unblocks the agent round-trip path in `SimulationEngine.loadFullState`.
+- **Tensor library.** PPO and NN use a small hand-rolled MLP implementation in `brains/nn/Mlp.ts` — deterministic, seed-controlled, pure TS, no tfjs dependency in the bundle. Architecture stays MLP(obs → 64 → 64 → out). Rationale in DECISIONS.md.
+- **Observation encoding.** Every learning brain shares a single `encodeObservation(obs)` that produces a fixed-length `Float32Array`. The length is the observation-vector dimension; it is stable for 1C and widens in 1D as tech tiers unlock. All learning code references this single encoder.
+- **Action canon.** A fixed-order list of "canonical actions" drives the action-dim for policy outputs and Q-tables. At decision time the brain selects among the canonical actions but must clip to the `available` set passed in. A canonical action not in `available` is selected in fallback priority order.
+- **Reward function.** Lives in `simulation/Reward.ts` (extracted from SimulationEngine.computeReward). Survival-outcome focused per spec 5.3: +need deltas weighted, +prediction accuracy, -death. Shared by every learning brain so cross-brain comparisons are fair.
+- **Training cadence.** Per-agent brains train every tick (Q, NN supervised) or every N ticks (PPO rollout, evolutionary generation). Exact N configurable via `config.brains.training`.
+- **Safety of tfjs-free PPO/NN.** An MLP at 64-64 hidden is ~10k params, forward+backward is a handful of matrix ops — trivially hand-written in TS. Avoids a 1 MB bundle bump.
+
+### New config surface
+
+```
+brains: {
+  defaultBrainType: BrainType;
+  perCommunity?: Readonly<Record<string, BrainType>>;
+  training: {
+    ppoRolloutTicks: number;       // default 32
+    ppoBatchEpochs: number;         // default 4
+    evolutionaryGenerationTicks: number; // default 240
+    nnTrainEveryNTicks: number;     // default 1
+  };
+}
+```
+
+### New events
+
+- `brain_learned` `{ agentId, brainType, lossOrDelta }` — optional, emitted when a brain's internals change non-trivially. Inspector uses this to flash learning indicators.
+- `brain_generation` `{ communityId, brainType, generation, bestFitness }` — Evolutionary only, on generation boundaries.
+
+### Execution order (committed incrementally)
+
+1. **Reward module + `encodeObservation` helper** — `simulation/Reward.ts` and `brains/encoding.ts`. Pure functions; unit-tested. Commit: `1c/brains: reward + observation encoder`.
+2. **Mlp module** — `brains/nn/Mlp.ts` with `Mlp.forward(x)`, `Mlp.backwardSgd(target, x, activations, lr)`, init from seed. No TF.js. Tested: forward shape, gradient descent reduces MSE on a toy problem. Commit: `1c/brains: hand-rolled MLP`.
+3. **BrainFactory** — `brains/BrainFactory.ts` with `createBrain(type, rng, config)` and `deserializeBrain(snapshot, rng, config)`. SimulationEngine switches over to this for both construction and restore. Unblocks agent round-trip. Commit: `1c/brains: BrainFactory and engine agent round-trip`.
+4. **QLearningBrain** — tabular Q with discretised state, epsilon-greedy, per-tick Bellman update. Inspection: sample Q-value rows for the current state. Commit: `1c/brains: tabular Q-learning`.
+5. **NeuralNetBrain** — NN supervised forecaster (predicts next-tick weather), actions chosen by a rule-based policy that consults the prediction for shelter timing and planting decisions. Commit: `1c/brains: supervised weather NN`.
+6. **EvolutionaryBrain + EvolutionaryPopulation** — per-agent genome (linear policy, obs_dim × action_dim). `EvolutionaryPopulation` at the community level runs generation steps (tournament + Gaussian mutation) every N ticks. Commit: `1c/brains: evolutionary policies`.
+7. **PPOBrain** — actor-critic MLP with clipped surrogate objective. Buffer rollouts for N ticks, then do K mini-epochs of PPO updates. Commit: `1c/brains: PPO actor-critic`.
+8. **Inspector detail panels** — per-brain detail rendering inside `AgentInspector`. Q-table slice for Q-learning, policy probability bars for PPO, prediction-vs-actual time series for NN, fitness / genome summary for Evolutionary. Commit: `1c/ui: per-brain inspector panels`.
+9. **Brain comparison dashboard** — DOM panel listing each brain type active in the sim with running skill (T-MAE, Brier), survival rate, recent mean reward. Subscribes to the EventBus. Commit: `1c/ui: brain comparison dashboard`.
+10. **Tests** — Q-learning converges on a toy 2-state world; MLP gradient descent reduces loss; NN beats persistence on a synthetic weather sequence after enough training; evolutionary population improves fitness over generations; BrainFactory round-trips every type. Commit: `1c/tests: learning brain coverage`.
+11. **Docs sweep + `v0.1-phase1c` tag.** Commit: `1c/docs: end-of-phase sweep`.
+
+### Reward shaping (spec 5.3)
+
+Do not reward specific behaviours (using tools, sheltering). Reward outcomes:
+- +weighted need deltas (food, water, warmth — strong; energy — lighter; health — strongest)
+- +small per-tick survival bonus
+- +prediction-accuracy bonus (1 − Brier) scaled small so it does not dominate survival
+- -1 on death
+
+### Brain-type goals (1C)
+
+- **Q-learning:** tabular, inspectable. Should learn clear state-action preferences (e.g. "food critical on grassland → eat").
+- **Neural net:** forecasting accuracy. Actions chosen by a thin rule wrapper so predictions translate to decisions.
+- **Evolutionary:** population-level learning with no gradient. Good contrast to PPO.
+- **PPO:** the heavyweight. Should eventually dominate but takes longer to converge.
+- **Rule-based:** unchanged; the baseline everyone is measured against.
 
 ---
 
