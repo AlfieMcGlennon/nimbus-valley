@@ -12,9 +12,12 @@ import { ensureStyles } from './styles';
 const SPEED_BUTTONS: { label: string; value: SimulationSpeed }[] = [
   { label: 'Pause', value: 'paused' },
   { label: '1×', value: '1x' },
+  { label: '2×', value: '2x' },
+  { label: '3×', value: '3x' },
   { label: '5×', value: '5x' },
+  { label: '10×', value: '10x' },
   { label: '20×', value: '20x' },
-  { label: 'Max', value: 'max' },
+  { label: '50×', value: '50x' },
 ];
 
 export function mountSpeedControls(root: HTMLElement, engine: SimulationEngine): () => void {

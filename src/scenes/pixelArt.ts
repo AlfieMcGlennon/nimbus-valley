@@ -31,7 +31,9 @@ interface TerrainPalette {
 const GRASS: Record<Season, TerrainPalette> = {
   spring: { shadow: '#3e6a2b', base: '#5a8b3a', hi: '#7aa84f', flourish: '#e8c4d4', flourishB: '#f0d4a8' },
   summer: { shadow: '#5a8140', base: '#7aa450', hi: '#9bc266', flourish: '#f0c266', flourishB: '#e8ddc7' },
-  autumn: { shadow: '#6a5e28', base: '#8a7a38', hi: '#a89450', flourish: '#d8733a', flourishB: '#e8a050' },
+  // Autumn warmed to amber/orange — playtest feedback said autumn grass barely
+  // shifted from summer olive. These values now read clearly as autumn.
+  autumn: { shadow: '#6a4a20', base: '#a06a2a', hi: '#c8893a', flourish: '#d8733a', flourishB: '#e8a050' },
   winter: { shadow: '#4a5040', base: '#6a705a', hi: '#8a907a', flourish: '#e8e8f0', flourishB: '#c8d0d8' },
 };
 
@@ -142,8 +144,9 @@ function drawGrass(ctx: CanvasRenderingContext2D, season: Season, h: number, px:
   // Shadow speckles — gives the tile texture without looking noisy
   sprinkle(ctx, h, Math.max(2, Math.floor(px * 0.4)), px, pal.shadow, 1);
   sprinkle(ctx, h, Math.max(2, Math.floor(px * 0.3)), px, pal.hi, 7);
-  // Flower tile, 1 in 8, not in winter
-  if ((h & 0x7) === 0 && season !== 'winter' && pal.flourish) {
+  // Flower tile. Playtest: spring flowers were ~12.5% of tiles, visually too
+  // busy. Dropped to 1 in 32 (~3%) so they punctuate rather than crowd.
+  if ((h & 0x1f) === 0 && season !== 'winter' && pal.flourish) {
     const hh = hashInt(h + 31);
     const fx = hh % Math.max(1, px - 1);
     const fy = Math.floor((hh / Math.max(1, px - 1)) % Math.max(1, px - 1));

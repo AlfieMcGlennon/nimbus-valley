@@ -36,8 +36,14 @@ export function mountDashboard(
   container.appendChild(analyticsSection);
 
   const inspectorSection = section('Inspect');
+  inspectorSection.style.display = 'none';
   const inspectorCleanup = mountAgentInspector(inspectorSection, engine, selection);
   container.appendChild(inspectorSection);
+  // Show the whole section only when an agent is selected — avoids the
+  // empty "Inspect" header leaving a gap in the dashboard.
+  const inspectorSelectionUnsub = selection.subscribe((id) => {
+    inspectorSection.style.display = id === null ? 'none' : '';
+  });
 
   const compareSection = section('Brain comparison');
   const compareHandle = mountBrainComparison(compareSection, engine);
@@ -56,6 +62,7 @@ export function mountDashboard(
     analyticsDetach();
     analyticsHandle.destroy();
     inspectorCleanup();
+    inspectorSelectionUnsub();
     compareHandle.destroy();
     hiveCleanup();
     techCleanup();

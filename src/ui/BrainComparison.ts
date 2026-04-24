@@ -30,10 +30,8 @@ export function mountBrainComparison(
   container.style.display = 'none';
   let forceVisible = false;
 
-  const heading = document.createElement('h2');
-  heading.textContent = 'Brain comparison';
-  container.appendChild(heading);
-
+  // NB: no heading here — the Dashboard wraps this in a section with its
+  // own "Brain comparison" h2. A duplicate header was the playtest bug.
   const table = document.createElement('table');
   container.appendChild(table);
 

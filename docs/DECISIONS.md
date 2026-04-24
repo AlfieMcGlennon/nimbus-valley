@@ -284,6 +284,34 @@
 **Affects:** `IndoorHubScene`, `GameScene.setOutdoorVisible`, `scene.launch('IndoorHub')` on GameScene.create. Toolbar grows a `labelActive`/`setActive` pairing so hotkeys can sync the button state.
 **Spec ref:** Sections 2.4 (buildings), 2.7 (display modes).
 
+### 2026-04-24 — Speed controls widened to 1x/2x/3x/5x/10x/20x/50x; "Max" retained internally
+**Decision:** UI speed buttons become 1×/2×/3×/5×/10×/20×/50×. The `SimulationSpeed` type still includes `'max'` so tests and headless runs can drive the engine uncapped, but the HUD no longer surfaces it. `TICKS_PER_SECOND` widens to cover the new values at clean integer multiples (2, 4, 6, 10, 20, 40, 100 ticks/sec).
+**Alternatives:** Keep the small 1x/5x/20x/Max set (playtest says it felt arbitrary); or go fully continuous via a slider (loses the snappy preset feel).
+**Reasoning:** Clean integer multiples match player expectations and let researchers pick a pace that matches their attention span. Keeping `max` as an internal option avoids breaking existing tests that rely on it.
+**Affects:** GameConfig.SimulationSpeed, SimulationEngine.TICKS_PER_SECOND, Hud.SPEED_SPECS, SpeedControls.SPEED_BUTTONS.
+**Spec ref:** Section 2.10.
+
+### 2026-04-24 — End & Summarise lives in the HUD, not a floating toolbar
+**Decision:** The "End & Summarise" button moves from the map-corner floating toolbar into the HUD alongside the speed controls. The toolbar now hosts only the "Indoors/Outdoors" toggle. Hud gains an optional `onEndRun` callback.
+**Alternatives:** Keep the toolbar button; add a keyboard shortcut instead.
+**Reasoning:** Playtest note was that the toolbar floats on the map and occludes the scene. Putting meta-controls (pace, end-run) in the HUD where the rest of the top-bar system UI already lives is the consistent placement.
+**Affects:** ui/Hud.ts (grew optional HudOptions), ui/Toolbar.ts (unchanged; still used for Indoors toggle), main.ts wiring.
+**Spec ref:** Sections 2.6, 2.7.
+
+### 2026-04-24 — Start-screen Quick Play distributes population across all 5 brain types
+**Decision:** The Quick Play "Begin" button now assigns the rolled population evenly across all five brain types via a shuffled round-robin, instead of picking one brain for all agents. `defaultBrainType` falls back to `rule_based` for any unfilled slot.
+**Alternatives:** Keep single-brain Quick Play and rely on Custom mode for mixes; or always use a fixed "fair" distribution (3 per brain for 15 agents).
+**Reasoning:** The existing Quick Play picked one brain at random, producing a homogeneous run that hides the comparative nature of the project. Shuffled round-robin guarantees every type appears and varies which gets the remainder each run.
+**Affects:** ui/StartScreen.ts (renderQuick — mix builder).
+**Spec ref:** Section 2.2.
+
+### 2026-04-24 — Visual tuning pass: autumn palette, spring flower density, rain overlay
+**Decision:** Autumn grass palette shifted from olive to amber/orange. Spring flower tile spacing reduced from 1-in-8 to 1-in-32 tiles. Rain overlay alpha dropped 0.75 → 0.38, dot size reduced, and a checkerboard skip halves the number of tiles rendering rain. Added autumn falling-leaf particles in `GameScene.drawAutumnLeaves()`. Added a dry-soil tan wash on tiles where `soilMoisture < 0.25`.
+**Alternatives:** Rebake terrain per-moisture-state (too expensive); skip leaves (playtest asks for them).
+**Reasoning:** Playtest feedback. The palette, density, and alpha numbers are all tuned to named bugs from the session.
+**Affects:** scenes/pixelArt.ts GRASS/drawGrass, scenes/GameScene.ts (leaf layer + drawAutumnLeaves + dry-soil wash in drawWeatherOverlay).
+**Spec ref:** Section 2.3 (weather visualisation), 2.1 (terrain).
+
 ### 2026-04-24 — Markdown Chronicle export alongside JSON at game over
 **Decision:** End-game overlay exports in two formats side-by-side. JSON keeps the full structured data for analysis (as before). New Markdown export is a narrative report: "The Valley of {seed}: A Chronicle" title, summary paragraph, fallen list with death-day + T-MAE, brain comparison table with an analysis sentence (e.g. "rule_based proved the most resilient while evolutionary showed the strongest raw prediction skill"), notable villagers split into top-3 longest-lived + top-3 best forecasters, key milestones timeline including tech-tree unlocks, and a one-paragraph prediction-skill evolution narrative.
 **Alternatives:** (A) Replace JSON with Markdown — loses machine-readability for researchers. (B) Build the Markdown server-side or via pandoc — no server. (C) HTML export — less portable for notebooks and documentation.

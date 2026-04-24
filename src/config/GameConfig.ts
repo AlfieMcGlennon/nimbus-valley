@@ -22,8 +22,22 @@ export type BrainType =
   | 'neural_net'
   | 'evolutionary';
 
-/** Fixed simulation speeds. 'max' runs the simulation uncapped and skips rendering. */
-export type SimulationSpeed = 'paused' | '1x' | '5x' | '20x' | 'max';
+/**
+ * Fixed simulation speeds. The UI exposes integer multiples only.
+ * `max` is kept as an internal option for tests and headless runs — it
+ * uncaps the tick loop and skips rendering — but the UI no longer
+ * surfaces it.
+ */
+export type SimulationSpeed =
+  | 'paused'
+  | '1x'
+  | '2x'
+  | '3x'
+  | '5x'
+  | '10x'
+  | '20x'
+  | '50x'
+  | 'max';
 
 /** Named world-size presets exposed to the menu UI. */
 export type WorldSizePreset = 'small' | 'medium' | 'large';

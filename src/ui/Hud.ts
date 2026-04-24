@@ -23,7 +23,15 @@ const SEASON_COLOUR: Record<Season, string> = {
   winter: 'var(--nv-frost)',
 };
 
-export function mountHud(host: HTMLElement, engine: SimulationEngine): () => void {
+export interface HudOptions {
+  /**
+   * If provided, adds an "End & Summarise" button alongside the speed
+   * controls. Clicking it force-ends the run and opens the summary overlay.
+   */
+  onEndRun?: () => void;
+}
+
+export function mountHud(host: HTMLElement, engine: SimulationEngine, options: HudOptions = {}): () => void {
   ensureStyles();
 
   host.innerHTML = '';
@@ -56,6 +64,19 @@ export function mountHud(host: HTMLElement, engine: SimulationEngine): () => voi
 
   // Speed controls live inside the HUD, to the right of the tally.
   const speed = mountSpeedButtons(host, engine);
+
+  // "End & Summarise" sits alongside the speed controls. Moved here from the
+  // floating in-map toolbar so it's at the top of the UI, not over the map.
+  let endCleanup: () => void = () => {};
+  if (options.onEndRun) {
+    const endBtn = document.createElement('button');
+    endBtn.type = 'button';
+    endBtn.textContent = 'End & Summarise';
+    endBtn.className = 'nv-hud-end';
+    endBtn.addEventListener('click', options.onEndRun);
+    host.appendChild(endBtn);
+    endCleanup = () => endBtn.remove();
+  }
 
   const seasonStrip = document.createElement('div');
   seasonStrip.className = 'nv-hud-season-strip';
@@ -107,15 +128,19 @@ export function mountHud(host: HTMLElement, engine: SimulationEngine): () => voi
     unsubDied();
     unsubExtreme();
     speed();
+    endCleanup();
   };
 }
 
 const SPEED_SPECS: { label: string; value: SimulationSpeed }[] = [
-  { label: '⏸', value: 'paused' },
-  { label: '1×', value: '1x' },
-  { label: '5×', value: '5x' },
+  { label: '⏸',   value: 'paused' },
+  { label: '1×',  value: '1x' },
+  { label: '2×',  value: '2x' },
+  { label: '3×',  value: '3x' },
+  { label: '5×',  value: '5x' },
+  { label: '10×', value: '10x' },
   { label: '20×', value: '20x' },
-  { label: 'MAX', value: 'max' },
+  { label: '50×', value: '50x' },
 ];
 
 function mountSpeedButtons(host: HTMLElement, engine: SimulationEngine): () => void {

@@ -246,18 +246,27 @@ function renderQuick(onStart: StartScreenResultCallback): HTMLElement {
     const preset = presets[Math.floor(Math.random() * presets.length)]!;
     const pop = POP_OPTIONS[Math.floor(Math.random() * POP_OPTIONS.length)]!;
     const startSeason = Math.floor(Math.random() * 4) as 0 | 1 | 2 | 3;
-    const brainList = BRAIN_TYPES.map((b) => b.value);
-    const brain = brainList[Math.floor(Math.random() * brainList.length)]!;
     const size = WORLD_SIZE_PRESETS[preset];
+    // Quick Play is all about letting players see every brain type in a
+    // single run. Distribute the population roughly evenly across all five
+    // brain types (shuffled), with remainder going to whichever type the
+    // shuffle lands on first.
+    const brainList = BRAIN_TYPES.map((b) => b.value);
+    const shuffled = [...brainList].sort(() => Math.random() - 0.5);
+    const mix: Partial<Record<BrainType, number>> = {};
+    for (let i = 0; i < pop; i++) {
+      const kind = shuffled[i % shuffled.length]!;
+      mix[kind] = (mix[kind] ?? 0) + 1;
+    }
     const config: GameConfig = {
       ...DEFAULT_GAME_CONFIG,
       world: { width: size.width, height: size.height, seed: Math.floor(Math.random() * 0x7fff_ffff) },
       seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: startSeason },
       population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: pop },
-      brains: { ...DEFAULT_GAME_CONFIG.brains, defaultBrainType: brain },
+      // Default brain = rule_based so any unfilled slots fall back sensibly,
+      // and the mix itself is the true assignment.
+      brains: { ...DEFAULT_GAME_CONFIG.brains, defaultBrainType: 'rule_based' },
     };
-    const mix: Partial<Record<BrainType, number>> = {};
-    mix[brain] = pop;
     onStart({ config, brainMix: mix });
   });
   el.appendChild(button);

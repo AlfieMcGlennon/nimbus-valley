@@ -75,8 +75,12 @@ import {
 const TICKS_PER_SECOND: Record<SimulationSpeed, number> = {
   paused: 0,
   '1x': 2,
+  '2x': 4,
+  '3x': 6,
   '5x': 10,
+  '10x': 20,
   '20x': 40,
+  '50x': 100,
   max: Number.POSITIVE_INFINITY,
 };
 

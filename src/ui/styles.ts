@@ -82,11 +82,15 @@ html, body {
   --nv-dashboard-width-current: var(--nv-rail-collapsed);
 }
 
-.nv-shell-area-hud       { grid-area: hud; }
-.nv-shell-area-roster    { grid-area: roster; position: relative; }
+.nv-shell-area-hud       { grid-area: hud; overflow: hidden; }
+.nv-shell-area-roster    { grid-area: roster; position: relative; overflow: hidden; }
 .nv-shell-area-map       { grid-area: map; position: relative; overflow: hidden; background: var(--nv-bg-deep); }
-.nv-shell-area-dashboard { grid-area: dashboard; position: relative; }
-.nv-shell-area-status    { grid-area: status; }
+.nv-shell-area-dashboard { grid-area: dashboard; position: relative; overflow: hidden; }
+.nv-shell-area-status    { grid-area: status; overflow: hidden; }
+
+/* Explicitly prevent scrollbars from appearing on the Phaser canvas host. */
+.nv-map-host { overflow: hidden; }
+.nv-map-host canvas { display: block; }
 
 /* The map area hosts the Phaser canvas plus weather-effect overlays. */
 .nv-map-host {
@@ -180,6 +184,24 @@ html, body {
   color: var(--nv-ink-dim);
   font-size: 11px;
   font-family: var(--nv-font-mono);
+}
+.nv-hud-end {
+  background: transparent;
+  color: var(--nv-storm);
+  border: 1px solid rgba(216, 79, 79, 0.4);
+  padding: 5px 12px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+  margin-left: 8px;
+}
+.nv-hud-end:hover {
+  background: rgba(216, 79, 79, 0.14);
+  color: #f0a8a8;
 }
 
 /* Seasonal accent strip under the HUD. */
@@ -535,7 +557,10 @@ html, body {
    Agent inspector — inside dashboard rail now.
    ===================================================================== */
 
-.nv-inspector { }
+.nv-inspector {
+  position: relative; /* anchors the absolutely-positioned close button */
+  padding-top: 6px;    /* avoid the close button overlapping the h1 */
+}
 .nv-personality {
   margin-top: 8px;
   font-family: var(--nv-font-display);

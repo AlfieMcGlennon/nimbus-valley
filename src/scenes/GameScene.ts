@@ -45,6 +45,7 @@ export class GameScene extends Phaser.Scene {
 
   private weatherGraphics!: Phaser.GameObjects.Graphics;
   private windGraphics!: Phaser.GameObjects.Graphics;
+  private leafGraphics!: Phaser.GameObjects.Graphics;
   private buildingLayer!: Phaser.GameObjects.Container;
   private agentGraphics!: Phaser.GameObjects.Graphics;
 
@@ -96,6 +97,7 @@ export class GameScene extends Phaser.Scene {
     this.bakeTerrain();
     this.weatherGraphics = this.add.graphics();
     this.windGraphics = this.add.graphics();
+    this.leafGraphics = this.add.graphics().setDepth(2);
     this.buildingLayer = this.add.container();
     this.agentGraphics = this.add.graphics();
 
@@ -130,7 +132,40 @@ export class GameScene extends Phaser.Scene {
     this.drawWeatherOverlay();
     this.drawWindOverlay();
     this.drawAgents();
+    this.drawAutumnLeaves();
     this.frameCount++;
+  }
+
+  /**
+   * Gently drifting amber leaf particles during autumn. Pure cosmetic;
+   * deterministic by slot index so each frame paints the same handful of
+   * leaves with an advancing offset. Hidden in other seasons.
+   */
+  private drawAutumnLeaves(): void {
+    const g = this.leafGraphics;
+    g.clear();
+    if (this.engine.season !== 'autumn') return;
+    const cam = this.cameras.main.worldView;
+    const count = 14;
+    const px = this.tilePx;
+    // Colours — warm amber + brass + copper, cycled.
+    const palette = [0xd48840, 0xe8a050, 0xa06a2a, 0xd8733a];
+    for (let i = 0; i < count; i++) {
+      // Each leaf has its own wavelength/horizontal drift to avoid a grid.
+      const period = 240 + ((i * 37) % 120);
+      const t = (this.frameCount + i * 53) % period;
+      const lifecycle = t / period; // 0 → 1
+      const baseX = cam.x + ((i * 91 + this.frameCount * 0.05) % Math.max(1, cam.width));
+      const wobble = Math.sin(this.frameCount * 0.05 + i) * px * 0.8;
+      const x = baseX + wobble;
+      const y = cam.y - px + lifecycle * (cam.height + px * 3);
+      const colour = palette[i % palette.length]!;
+      const alpha = 0.65 + 0.25 * Math.sin(this.frameCount * 0.08 + i);
+      g.fillStyle(colour, alpha);
+      // 2×1 leaf pixel.
+      g.fillRect(x, y, 2, 1);
+      g.fillRect(x + 1, y + 1, 1, 1);
+    }
   }
 
   /**
@@ -275,14 +310,31 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    g.fillStyle(RAIN_COLOUR, 0.75);
-    const dotSize = Math.max(1, px * 0.25);
+    // Rain dots — thinner and more transparent after playtest said the
+    // rain overlay was too aggressive. Density halved via a
+    // checkerboard skip so drizzle still feels atmospheric without
+    // flattening the terrain underneath.
+    g.fillStyle(RAIN_COLOUR, 0.38);
+    const dotSize = Math.max(1, px * 0.18);
     const dotOffset = (px - dotSize) / 2;
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
+        // Skip every other tile in a checkerboard pattern — that's the "50%
+        // fewer particles" from the playtest note.
+        if (((x + y) & 1) !== 0) continue;
         if (precipView.get(x, y) > 0.25) {
           g.fillRect(x * px + dotOffset, y * px + dotOffset, dotSize, dotSize);
         }
+      }
+    }
+
+    // Dry-soil tile wash — tan tint on tiles where soil moisture has
+    // dropped below a threshold. Visible indicator for drought conditions.
+    const moistureView = this.engine.weather.soilMoistureView;
+    g.fillStyle(0xc8a266, 0.18);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (moistureView.get(x, y) < 0.25) g.fillRect(x * px, y * px, px, px);
       }
     }
   }

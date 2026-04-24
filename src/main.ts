@@ -100,7 +100,11 @@ function startSession(result: StartResult): void {
   });
 
   const cleanups: (() => void)[] = [];
-  cleanups.push(mountHud(shell.hud, engine));
+  cleanups.push(
+    mountHud(shell.hud, engine, {
+      onEndRun: () => engine.forceEnd('player_request'),
+    }),
+  );
   cleanups.push(
     mountRosterSidebar(shell.roster, engine, selection, {
       focus: (target) => {
@@ -131,11 +135,6 @@ function startSession(result: StartResult): void {
       labelActive: 'Outdoors',
       hint: 'Tab',
       onChange: (active) => setIndoorActive(active),
-    },
-    {
-      label: 'End & Summarise',
-      kind: 'danger',
-      onClick: () => engine.forceEnd('player_request'),
     },
   ]);
   cleanups.push(() => toolbar.dispose());
