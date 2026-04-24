@@ -13,6 +13,7 @@
 //   broken listener cannot halt the simulation tick.
 
 import type { Season } from './Season';
+import type { ExtremeEventKind } from './WeatherTypes';
 
 /** Core event shape. Every event carries the tick it was emitted on. */
 interface BaseEvent {
@@ -43,8 +44,6 @@ export interface WeatherUpdateEvent extends BaseEvent {
   regionalMeanCloudCover: number;
   z500Anomaly: number;
 }
-
-export type ExtremeEventKind = 'storm' | 'heatwave' | 'frost' | 'drought';
 
 export interface ExtremeWeatherEvent extends BaseEvent {
   type: 'extreme_weather';

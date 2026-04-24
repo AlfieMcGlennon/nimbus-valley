@@ -5,3 +5,6 @@ export * from './Season';
 export * from './EventBus';
 export * from './Terrain';
 export * from './World';
+export * from './WeatherTypes';
+export * from './WeatherProvider';
+export * from './ProceduralWeatherProvider';
