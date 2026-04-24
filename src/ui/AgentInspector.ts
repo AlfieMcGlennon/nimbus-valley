@@ -165,7 +165,130 @@ function renderTraits(root: HTMLElement, agent: Agent): void {
 function renderBrain(root: HTMLElement, agent: Agent): void {
   const inspect = agent.brain.getInspectionData();
   const action = inspect.lastAction?.kind ?? agent.lastAction.kind;
-  root.textContent = `${inspect.brainType} · last action: ${action}`;
+  root.innerHTML = '';
+
+  const summary = document.createElement('div');
+  summary.textContent = `${inspect.brainType} · last action: ${action}`;
+  root.appendChild(summary);
+
+  const detail = inspect.detail;
+  if (!detail) return;
+
+  // Q-learning detail: top actions list plus state/epsilon.
+  if (inspect.brainType === 'q_learning') {
+    const d = detail as {
+      stateKey: string;
+      statesVisited: number;
+      epsilon: number;
+      lastDelta: number;
+      topActions: { action: string; q: number }[];
+    };
+    const meta = document.createElement('div');
+    meta.className = 'nv-brain-meta';
+    meta.textContent = `states ${d.statesVisited} · ε ${d.epsilon} · last δ ${d.lastDelta}`;
+    root.appendChild(meta);
+    renderScoredList(root, 'Q-values for this state', d.topActions.map((a) => ({ label: a.action, value: a.q })));
+    return;
+  }
+
+  // PPO detail: state value plus top policy probabilities.
+  if (inspect.brainType === 'ppo') {
+    const d = detail as {
+      stateValue: number;
+      bufferSize: number;
+      updatesRun: number;
+      lastLoss: number;
+      topActions: { action: string; prob: number }[];
+    };
+    const meta = document.createElement('div');
+    meta.className = 'nv-brain-meta';
+    meta.textContent = `V(s) ${d.stateValue} · rollout ${d.bufferSize} · updates ${d.updatesRun} · loss ${d.lastLoss}`;
+    root.appendChild(meta);
+    renderScoredList(
+      root,
+      'Policy π(a|s)',
+      d.topActions.map((a) => ({ label: a.action, value: a.prob, barMax: 1 })),
+    );
+    return;
+  }
+
+  // Neural net: forecast preview + loss.
+  if (inspect.brainType === 'neural_net') {
+    const d = detail as {
+      rollingLoss: number;
+      trainedSteps: number;
+      predictedTempC: number | null;
+      predictedPrecip: number | null;
+      predictedWindMs: number | null;
+    };
+    const meta = document.createElement('div');
+    meta.className = 'nv-brain-meta';
+    meta.textContent = `steps ${d.trainedSteps} · loss ${d.rollingLoss}`;
+    root.appendChild(meta);
+    const forecast = document.createElement('div');
+    forecast.className = 'nv-brain-meta';
+    const t = d.predictedTempC !== null ? `${d.predictedTempC}°C` : '—';
+    const p = d.predictedPrecip !== null ? d.predictedPrecip : '—';
+    const w = d.predictedWindMs !== null ? `${d.predictedWindMs} m/s` : '—';
+    forecast.textContent = `forecast T=${t} P=${p} wind=${w}`;
+    root.appendChild(forecast);
+    return;
+  }
+
+  // Evolutionary: fitness + generation + top linear scores.
+  if (inspect.brainType === 'evolutionary') {
+    const d = detail as {
+      generation: number;
+      fitness: number;
+      temperature: number;
+      topScores: { action: string; score: number }[];
+    };
+    const meta = document.createElement('div');
+    meta.className = 'nv-brain-meta';
+    meta.textContent = `gen ${d.generation} · fitness ${d.fitness} · T ${d.temperature}`;
+    root.appendChild(meta);
+    renderScoredList(root, 'Linear scores', d.topScores.map((a) => ({ label: a.action, value: a.score })));
+    return;
+  }
+}
+
+function renderScoredList(
+  root: HTMLElement,
+  title: string,
+  items: { label: string; value: number; barMax?: number }[],
+): void {
+  const h = document.createElement('div');
+  h.className = 'nv-brain-meta';
+  h.textContent = title;
+  root.appendChild(h);
+  const list = document.createElement('div');
+  list.className = 'nv-brain-list';
+  // Normalise bar widths. If caller supplied barMax (e.g. 1 for probabilities)
+  // use it directly; otherwise stretch the largest absolute value across the bar.
+  let maxAbs = 0;
+  for (const it of items) if (Math.abs(it.value) > maxAbs) maxAbs = Math.abs(it.value);
+  for (const it of items) {
+    const row = document.createElement('div');
+    row.className = 'nv-brain-row';
+    const label = document.createElement('span');
+    label.textContent = it.label;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const fill = document.createElement('div');
+    fill.className = 'bar-fill';
+    const normBase = it.barMax ?? (maxAbs || 1);
+    const pct = Math.min(100, Math.max(0, (Math.abs(it.value) / normBase) * 100));
+    fill.style.width = `${pct}%`;
+    fill.style.background = it.value >= 0 ? '#8fd17a' : '#ff8c7a';
+    bar.appendChild(fill);
+    const val = document.createElement('span');
+    val.textContent = it.value.toFixed(2);
+    row.appendChild(label);
+    row.appendChild(bar);
+    row.appendChild(val);
+    list.appendChild(row);
+  }
+  root.appendChild(list);
 }
 
 function renderSkill(root: HTMLElement, engine: SimulationEngine, agent: Agent): void {

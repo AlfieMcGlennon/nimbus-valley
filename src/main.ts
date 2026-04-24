@@ -10,6 +10,7 @@ import { BootScene, GameScene, MenuScene } from '@/scenes';
 import {
   SelectionStore,
   mountAgentInspector,
+  mountBrainComparison,
   mountGameOverOverlay,
   mountSpeedControls,
   mountWeatherPanel,
@@ -43,6 +44,7 @@ function boot(): void {
     mountSpeedControls(uiRoot, engine);
     mountWeatherPanel(uiRoot, engine);
     mountAgentInspector(uiRoot, engine, selection);
+    mountBrainComparison(uiRoot, engine);
     mountGameOverOverlay(uiRoot, engine);
   }
 

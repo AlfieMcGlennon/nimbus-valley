@@ -240,6 +240,67 @@ const PANEL_STYLES = `
 .nv-gameover-buttons button + button:hover {
   background: rgba(255, 255, 255, 0.1);
 }
+
+.nv-brain-meta {
+  font-size: 11px;
+  opacity: 0.75;
+  margin-top: 3px;
+}
+
+.nv-brain-list {
+  margin-top: 4px;
+}
+
+.nv-brain-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 44px;
+  gap: 6px;
+  font-size: 11px;
+  margin: 2px 0;
+  align-items: center;
+}
+
+.nv-brain-row .bar {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.nv-brain-row .bar-fill {
+  height: 100%;
+  transition: width 150ms ease;
+}
+
+.nv-compare {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  min-width: 260px;
+  font-size: 11px;
+}
+
+.nv-compare table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.nv-compare th, .nv-compare td {
+  padding: 3px 6px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.nv-compare th {
+  opacity: 0.65;
+  font-weight: 500;
+  font-size: 10.5px;
+}
+
+.nv-compare td.num {
+  text-align: right;
+  font-family: ui-monospace, Consolas, monospace;
+}
 `;
 
 let injected = false;
