@@ -58,13 +58,109 @@ export interface SpeedChangeEvent extends BaseEvent {
   to: string;
 }
 
+// ---- Phase 1B events ----
+
+export type AgentDeathCause = 'starvation' | 'exposure' | 'dehydration' | 'health';
+export type AgentNeedName = 'food' | 'warmth' | 'health' | 'water' | 'energy';
+export type CropLossReason = 'frost' | 'drought' | 'storm' | 'out_of_season';
+export type BuildingKind = 'house' | 'farm' | 'storage' | 'well';
+
+export interface AgentSpawnedEvent extends BaseEvent {
+  type: 'agent_spawned';
+  agentId: number;
+  communityId: string;
+  archetype: string;
+  brainType: string;
+  x: number;
+  y: number;
+}
+
+export interface AgentActionEvent extends BaseEvent {
+  type: 'agent_action';
+  agentId: number;
+  action: string;
+  x: number;
+  y: number;
+}
+
+export interface AgentNeedCrossedEvent extends BaseEvent {
+  type: 'agent_need_crossed';
+  agentId: number;
+  need: AgentNeedName;
+  direction: 'critical' | 'recovered';
+}
+
+export interface AgentDiedEvent extends BaseEvent {
+  type: 'agent_died';
+  agentId: number;
+  cause: AgentDeathCause;
+}
+
+export interface AgentPredictionScoredEvent extends BaseEvent {
+  type: 'agent_prediction_scored';
+  agentId: number;
+  forTick: number;
+  temperatureError: number;
+  precipitationError: number;
+  brierComponent: number;
+}
+
+export interface CropPlantedEvent extends BaseEvent {
+  type: 'crop_planted';
+  cropId: number;
+  x: number;
+  y: number;
+  plantedBy: number;
+}
+
+export interface CropHarvestedEvent extends BaseEvent {
+  type: 'crop_harvested';
+  cropId: number;
+  x: number;
+  y: number;
+  yield: number;
+  harvestedBy: number;
+}
+
+export interface CropLostEvent extends BaseEvent {
+  type: 'crop_lost';
+  cropId: number;
+  x: number;
+  y: number;
+  reason: CropLossReason;
+}
+
+export interface BuildingPlacedEvent extends BaseEvent {
+  type: 'building_placed';
+  buildingId: number;
+  kind: BuildingKind;
+  x: number;
+  y: number;
+  communityId: string;
+}
+
+export interface BuildingDemolishedEvent extends BaseEvent {
+  type: 'building_demolished';
+  buildingId: number;
+}
+
 /** Discriminated union of every emittable event. Extend as phases land. */
 export type SimEvent =
   | TickEvent
   | SeasonChangeEvent
   | WeatherUpdateEvent
   | ExtremeWeatherEvent
-  | SpeedChangeEvent;
+  | SpeedChangeEvent
+  | AgentSpawnedEvent
+  | AgentActionEvent
+  | AgentNeedCrossedEvent
+  | AgentDiedEvent
+  | AgentPredictionScoredEvent
+  | CropPlantedEvent
+  | CropHarvestedEvent
+  | CropLostEvent
+  | BuildingPlacedEvent
+  | BuildingDemolishedEvent;
 
 export type SimEventType = SimEvent['type'];
 
