@@ -1428,8 +1428,42 @@ html, body {
 .nv-chronicle-toast[data-severity='celebration'] { border-left-color: var(--nv-brass-bright); }
 .nv-chronicle-toast[data-severity='dirge'] { border-left-color: var(--nv-storm); color: #e8c0c0; }
 
+.nv-chronicle-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nv-chronicle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+.nv-chronicle-chip {
+  background: transparent;
+  border: 1px solid var(--nv-hair);
+  color: var(--nv-ink-dim);
+  font-family: var(--nv-font-body);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.nv-chronicle-chip:hover {
+  color: var(--nv-ink);
+  border-color: var(--nv-hair-warm);
+}
+.nv-chronicle-chip.active {
+  color: var(--nv-bg-deep);
+  background: var(--nv-brass);
+  border-color: var(--nv-brass);
+}
+
 .nv-chronicle-log {
-  max-height: 220px;
+  max-height: 260px;
   overflow-y: auto;
   padding: 4px 0;
   font-family: var(--nv-font-display);

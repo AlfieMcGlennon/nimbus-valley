@@ -7,12 +7,24 @@
 // readable).
 //
 // Global throttle: at most one new entry every 20 ticks — prevents the
-// log from spamming during a run of frequent events.
+// log from spamming during a run of frequent events. Each kind has its own
+// 60-tick cooldown, so e.g. "a crop is harvested" can't dominate the feed.
+//
+// Text variants: each kind has several variants; the one picked is chosen
+// deterministically from the tick so repeated events read fresh.
 
 import type { SimulationEngine } from '@/simulation';
 import { TIER_META } from '@/simulation';
 
 export type ChronicleSeverity = 'info' | 'celebration' | 'warning' | 'dirge';
+
+/** Coarse categories used by the filterable log UI. */
+export type ChronicleCategory =
+  | 'weather'
+  | 'survival'
+  | 'research'
+  | 'social'
+  | 'daily';
 
 export interface ChronicleEntry {
   id: number;
@@ -21,13 +33,14 @@ export interface ChronicleEntry {
   text: string;
   severity: ChronicleSeverity;
   kind: string;
+  category: ChronicleCategory;
 }
 
 type Listener = (entries: readonly ChronicleEntry[], latest: ChronicleEntry) => void;
 
 const THROTTLE_TICKS = 20;
 const PER_KIND_COOLDOWN = 60; // each kind of event can fire at most once per 60 ticks
-const MAX_ENTRIES = 200;
+const MAX_ENTRIES = 300;
 
 export class ChronicleStore {
   private entries: ChronicleEntry[] = [];
@@ -53,6 +66,7 @@ export class ChronicleStore {
     severity: ChronicleSeverity,
     tick: number,
     day: number,
+    category: ChronicleCategory = 'daily',
   ): ChronicleEntry | null {
     if (tick - this.lastTick < THROTTLE_TICKS) return null;
     const last = this.lastKindTick.get(kind) ?? -PER_KIND_COOLDOWN;
@@ -64,6 +78,7 @@ export class ChronicleStore {
       text,
       severity,
       kind,
+      category,
     };
     this.entries.push(entry);
     while (this.entries.length > MAX_ENTRIES) this.entries.shift();
@@ -72,6 +87,16 @@ export class ChronicleStore {
     for (const l of [...this.listeners]) l(this.entries, entry);
     return entry;
   }
+}
+
+/** Pick one of N variants deterministically from a tick so repeats read fresh. */
+function variant(tick: number, kind: string, variants: readonly string[]): string {
+  if (variants.length === 0) return '';
+  // Simple hash of tick + kind
+  let h = tick | 0;
+  for (let i = 0; i < kind.length; i++) h = (h * 31 + kind.charCodeAt(i)) | 0;
+  const idx = Math.abs(h) % variants.length;
+  return variants[idx]!;
 }
 
 /**
@@ -87,8 +112,26 @@ export function attachChronicleDetectors(
 
   const unsubs: Array<() => void> = [];
 
-  // First crop planted in the whole run.
+  // ---- First-of-its-kind flags ----
   let firstCrop = false;
+  let firstComm = false;
+  let firstBarometerLine = false;
+
+  // ---- Exploration tracking ----
+  // We log a new record when an agent reaches a new furthest Manhattan
+  // distance from its community centre.
+  const explorationBest: Map<string, { distance: number; agentId: number }> = new Map();
+
+  // ---- Winter harshness tracking (for "coldest winter" chronicle) ----
+  let currentWinterMinTemp: number | null = null;
+  let currentWinterPopStart: number | null = null;
+  let coldestWinterSoFar = Infinity;
+
+  // ---- Per-agent prediction-skill thresholds (weather discovery) ----
+  // Each agent fires at most once per threshold crossed so the log keeps
+  // fresh moments instead of chirping every tick.
+  const discoveryFired: Map<number, Set<string>> = new Map();
+
   unsubs.push(engine.events.on('crop_planted', (ev) => {
     if (!firstCrop) {
       firstCrop = true;
@@ -98,33 +141,58 @@ export function attachChronicleDetectors(
         'celebration',
         ev.tick,
         day(ev.tick),
+        'survival',
       );
     }
   }));
 
   unsubs.push(engine.events.on('crop_harvested', (ev) => {
+    const lines = [
+      'A harvest comes in — hands full, stores heavier.',
+      'Mature crops are cut and carried home.',
+      'The fields give up their yield to the valley.',
+      'A basket of grain is brought in from the plot.',
+    ];
     store.record(
       'harvest',
-      'A crop is harvested — hands full, stores heavier.',
+      variant(ev.tick, 'harvest', lines),
       'info',
       ev.tick,
       day(ev.tick),
+      'survival',
     );
   }));
 
   unsubs.push(engine.events.on('crop_lost', (ev) => {
-    const reasons: Record<string, string> = {
-      frost: 'frost claims a field of crops — the ground hardens.',
-      drought: 'crops wither under a long dry spell.',
-      storm: 'the storm flattens a mature crop.',
-      out_of_season: 'a crop fails out of season.',
+    const lines: Record<string, string[]> = {
+      frost: [
+        'A bitter frost grips the valley — crops wither in the fields.',
+        'Frost claims a field of crops overnight.',
+        'The morning reveals a field blackened by cold.',
+      ],
+      drought: [
+        'Crops wither under a long dry spell.',
+        'The fields dry and yellow beneath the heat.',
+        'A drought-struck plot fails before harvest.',
+      ],
+      storm: [
+        'The storm flattens a mature crop.',
+        'Wind and rain batter a field to the ground.',
+        'A sudden squall lays a plot flat.',
+      ],
+      out_of_season: [
+        'A crop fails out of its proper season.',
+        'A late planting yields nothing but wilt.',
+      ],
     };
+    const pool = lines[ev.reason] ?? ['Crops falter.'];
     store.record(
       `crop_lost_${ev.reason}`,
-      `The valley’s ${reasons[ev.reason] ?? 'crops falter.'}`,
+      variant(ev.tick, `crop_lost_${ev.reason}`, pool),
       'warning',
       ev.tick,
       day(ev.tick),
+      'weather',
     );
   }));
 
@@ -137,41 +205,84 @@ export function attachChronicleDetectors(
       'celebration',
       ev.tick,
       day(ev.tick),
+      'research',
     );
   }));
 
-  // First observation shared between villagers.
-  let firstComm = false;
   unsubs.push(engine.events.on('observation_shared', (ev) => {
+    const fromName = engine.agents.get(ev.fromAgentId)?.name ?? 'A villager';
     if (!firstComm) {
       firstComm = true;
-      const name = engine.agents.get(ev.fromAgentId)?.name ?? 'A villager';
       store.record(
         'first_share',
-        `${name} offers the day's observation — knowledge begins to spread.`,
+        `${fromName} offers the day's observation — knowledge begins to spread.`,
         'celebration',
         ev.tick,
         day(ev.tick),
+        'social',
       );
+      return;
     }
+    // Pick a random peer from the community for flavour — deterministic from tick.
+    const community = engine.communities.get(ev.communityId);
+    let toName = 'a neighbour';
+    if (community) {
+      const others = community.livingAgents().filter((a) => a.id !== ev.fromAgentId);
+      if (others.length > 0) {
+        const peer = others[Math.abs(ev.tick) % others.length]!;
+        toName = peer.name;
+      }
+    }
+    const lines = [
+      `${fromName} shares a reading with ${toName} — knowledge travels.`,
+      `${fromName} passes a sky-note to ${toName} in the square.`,
+      `${fromName} offers figures to ${toName} — the valley's ledger grows.`,
+      `${fromName} and ${toName} compare observations of the day.`,
+    ];
+    store.record(
+      `share_${ev.fromAgentId}`,
+      variant(ev.tick, 'share', lines),
+      'info',
+      ev.tick,
+      day(ev.tick),
+      'social',
+    );
   }));
 
   // Building construction (agent-built, not engine-seeded).
   unsubs.push(engine.events.on('building_placed', (ev) => {
     if (ev.tick === 0) return; // engine-seeded starter buildings
-    const labels: Record<string, string> = {
-      house: 'A new home rises from the timberline.',
-      farm: 'A fresh plot is fenced and turned for planting.',
-      storage: 'A storehouse is raised against the coming season.',
-      well: 'A well is sunk — water close at hand.',
-      research: 'An observatory is founded. The sky is watched.',
+    const labels: Record<string, string[]> = {
+      house: [
+        'The village raised a new house — shelter for two more.',
+        'Fresh timbers become a home at the edge of the settlement.',
+        'A roof goes up against the coming season.',
+      ],
+      farm: [
+        'A fresh plot is fenced and turned for planting.',
+        'Rows are drawn in the fertile soil — a new farm opens.',
+      ],
+      storage: [
+        'A storehouse is raised against the coming season.',
+        'A storage shed is completed at the village centre.',
+      ],
+      well: [
+        'A well is sunk — water close at hand.',
+        'Fresh water is drawn from a newly-dug well.',
+      ],
+      research: [
+        'An observatory is founded. The sky is watched.',
+        'A study rises in the village — the weather has a reader now.',
+      ],
     };
+    const pool = labels[ev.kind] ?? [`A ${ev.kind} is completed.`];
     store.record(
       `built_${ev.kind}`,
-      labels[ev.kind] ?? `A ${ev.kind} is completed.`,
+      variant(ev.tick, `built_${ev.kind}`, pool),
       'info',
       ev.tick,
       day(ev.tick),
+      'daily',
     );
   }));
 
@@ -179,78 +290,251 @@ export function attachChronicleDetectors(
   unsubs.push(engine.events.on('agent_need_crossed', (ev) => {
     if (ev.direction !== 'critical') return;
     const name = engine.agents.get(ev.agentId)?.name ?? `Agent #${ev.agentId}`;
-    const verbs: Record<string, string> = {
-      food: 'hungers without recourse',
-      water: 'cannot find enough water',
-      warmth: 'is shivering without shelter',
-      energy: 'cannot stand for fatigue',
-      health: 'is gravely ill',
+    const phrases: Record<string, string[]> = {
+      food: [
+        `${name} hungers without recourse.`,
+        `${name}'s stores are gone — hunger sets in.`,
+        `${name} is dangerously thin; food is scarce.`,
+      ],
+      water: [
+        `${name}'s water stores are dangerously low.`,
+        `${name} has gone too long without water.`,
+        `${name} cannot find enough water.`,
+      ],
+      warmth: [
+        `${name} is shivering without shelter.`,
+        `${name} cannot keep warm out in the weather.`,
+        `${name}'s fingers ache — the cold is deep.`,
+      ],
+      energy: [
+        `${name} cannot stand for fatigue.`,
+        `${name} is near to collapse from exhaustion.`,
+      ],
+      health: [
+        `${name} is gravely ill.`,
+        `${name} takes to their bed — health is failing.`,
+      ],
     };
+    const pool = phrases[ev.need] ?? [`${name} is in crisis.`];
     store.record(
-      `crit_${ev.need}`,
-      `${name} ${verbs[ev.need] ?? 'is in crisis'}.`,
+      `crit_${ev.need}_${ev.agentId}`,
+      variant(ev.tick, `crit_${ev.need}`, pool),
       'warning',
       ev.tick,
       day(ev.tick),
+      'survival',
     );
   }));
 
-  // Deaths — short biography.
+  // Deaths — short biography using prediction skill if enough samples.
   unsubs.push(engine.events.on('agent_died', (ev) => {
     const agent = engine.agents.get(ev.agentId);
     const skill = agent ? engine.predictions.agentSkill(ev.agentId) : null;
     const name = agent?.name ?? `Agent #${ev.agentId}`;
-    const causes: Record<string, string> = {
-      starvation: 'was lost to hunger',
-      exposure: 'was lost to the cold',
-      dehydration: 'was lost to thirst',
-      health: 'succumbed to illness',
+    const daysLived = day(ev.tick);
+    const causes: Record<string, string[]> = {
+      starvation: [`${name} was lost to hunger on Day ${daysLived}.`],
+      exposure: [`${name} was lost to the cold on Day ${daysLived}.`],
+      dehydration: [`${name} was lost to thirst on Day ${daysLived}.`],
+      health: [`${name} succumbed to illness on Day ${daysLived}.`],
     };
-    const lineBase = `${name} ${causes[ev.cause] ?? 'was lost'}`;
+    const lineBase = (causes[ev.cause] ?? [`${name} was lost on Day ${daysLived}.`])[0]!;
     const tail = skill && skill.samples > 8
-      ? ` — their last forecasts carried a T-MAE of ${skill.meanTemperatureError.toFixed(1)}°C.`
-      : '.';
+      ? ` They predicted temperature within ${skill.meanTemperatureError.toFixed(2)}°C.`
+      : '';
     store.record(
       `death_${ev.agentId}`,
       lineBase + tail + ' They will be remembered.',
       'dirge',
       ev.tick,
       day(ev.tick),
+      'survival',
     );
   }));
 
-  // Extreme weather arrivals and ends.
+  // Extreme weather arrivals.
   unsubs.push(engine.events.on('extreme_weather', (ev) => {
     if (ev.phase !== 'start') return;
-    const lines: Record<string, string> = {
-      storm: 'The sky darkens. A storm breaks over the valley.',
-      heatwave: 'An oppressive heat settles on the fields.',
-      frost: 'Frost claims the dawn — the ground hardens in a night.',
-      drought: 'The rains do not return. The valley dries.',
+    const lines: Record<string, string[]> = {
+      storm: [
+        'The sky darkens. A storm breaks over the valley.',
+        'Rain and wind arrive together — the storm has come.',
+        'Thunder rolls across the ridge; a storm is on the valley.',
+      ],
+      heatwave: [
+        'An oppressive heat settles on the fields.',
+        'A hot, dry spell grips the valley — shade grows precious.',
+        'The sun climbs and does not yield — a heatwave.',
+      ],
+      frost: [
+        'Frost claims the dawn — the ground hardens in a night.',
+        'A bitter frost grips the valley — crops wither in the fields.',
+        'The morning is white and cruel — frost has come.',
+      ],
+      drought: [
+        'The rains do not return. The valley dries.',
+        'A long dry spell sets in — streams thin, soils crack.',
+      ],
     };
+    const pool = lines[ev.kind] ?? [`${ev.kind} arrives.`];
     store.record(
       `weather_${ev.kind}`,
-      lines[ev.kind] ?? `${ev.kind} arrives.`,
+      variant(ev.tick, `weather_${ev.kind}`, pool),
       'warning',
       ev.tick,
       day(ev.tick),
+      'weather',
     );
   }));
 
-  // Season change — flavour note once per transition.
+  // Season transitions — richer copy, with winter-survival milestone on spring.
   unsubs.push(engine.events.on('season_change', (ev) => {
-    const arrivals: Record<string, string> = {
-      spring: 'Spring arrives. Green pushes up through the thaw.',
-      summer: 'Summer settles — long days, bright fields.',
-      autumn: 'Autumn. The valley tilts warm and red.',
-      winter: 'Winter descends. The villagers draw close to shelter.',
+    if (ev.to === 'winter') {
+      currentWinterMinTemp = null;
+      currentWinterPopStart = engine.livingAgents().length;
+    }
+    if (ev.from === 'winter' && ev.to === 'spring') {
+      const survived = engine.livingAgents().length;
+      const started = currentWinterPopStart ?? survived;
+      const isColdest = currentWinterMinTemp !== null && currentWinterMinTemp < coldestWinterSoFar;
+      if (isColdest && currentWinterMinTemp !== null) {
+        coldestWinterSoFar = currentWinterMinTemp;
+        store.record(
+          'coldest_winter',
+          `The village endured its coldest winter yet (${currentWinterMinTemp.toFixed(1)}°C) — ${survived} souls remain of ${started}.`,
+          'celebration',
+          ev.tick,
+          day(ev.tick),
+          'survival',
+        );
+      } else if (survived < started) {
+        store.record(
+          'winter_toll',
+          `Spring returns to Nimbus Valley — ${survived} of ${started} walked out of winter.`,
+          'info',
+          ev.tick,
+          day(ev.tick),
+          'survival',
+        );
+      }
+    }
+    const arrivals: Record<string, string[]> = {
+      spring: [
+        'Spring returns to Nimbus Valley — the soil thaws.',
+        'Green pushes up through the thaw — spring has come.',
+        'The first soft days: spring settles on the valley.',
+      ],
+      summer: [
+        'Summer settles — long days, bright fields.',
+        'The valley warms into summer; the sun is high.',
+      ],
+      autumn: [
+        'Autumn. The valley tilts warm and red.',
+        'The air cools and the leaves turn — autumn is here.',
+      ],
+      winter: [
+        'Winter descends. The villagers draw close to shelter.',
+        'The first snow drifts in — winter has arrived.',
+      ],
     };
+    const pool = arrivals[ev.to] ?? [`${ev.to} arrives.`];
     store.record(
       `season_${ev.to}`,
-      arrivals[ev.to] ?? `${ev.to} arrives.`,
+      variant(ev.tick, `season_${ev.to}`, pool),
       'info',
       ev.tick,
       day(ev.tick),
+      'weather',
+    );
+  }));
+
+  // Track winter lows by sampling weather_update during winter.
+  unsubs.push(engine.events.on('weather_update', (ev) => {
+    if (engine.season === 'winter') {
+      if (currentWinterMinTemp === null || ev.regionalMeanTemperature < currentWinterMinTemp) {
+        currentWinterMinTemp = ev.regionalMeanTemperature;
+      }
+    }
+  }));
+
+  // ---- Exploration records ----
+  unsubs.push(engine.events.on('agent_action', (ev) => {
+    const agent = engine.agents.get(ev.agentId);
+    if (!agent) return;
+    const community = engine.communities.get(agent.communityId);
+    if (!community) return;
+    const dx = agent.x - community.centre.x;
+    const dy = agent.y - community.centre.y;
+    const distance = Math.abs(dx) + Math.abs(dy); // Manhattan feels right for a grid
+    const best = explorationBest.get(community.id);
+    // Only log on a clear new record — otherwise a wanderer trickles records every tick.
+    if (!best || distance > best.distance + 3) {
+      explorationBest.set(community.id, { distance, agentId: ev.agentId });
+      if (best && distance >= 8) {
+        const lines = [
+          `${agent.name} ventures further from the village than any before — ${distance} tiles out.`,
+          `${agent.name} sets a new record: ${distance} tiles from home.`,
+          `${agent.name} pushes past the valley's known edge — ${distance} tiles abroad.`,
+        ];
+        store.record(
+          `explore_${community.id}`,
+          variant(ev.tick, 'explore', lines),
+          'info',
+          ev.tick,
+          day(ev.tick),
+          'social',
+        );
+      }
+    }
+  }));
+
+  // ---- Weather discoveries ----
+  // When an agent's rolling prediction skill crosses a named threshold for
+  // temperature accuracy, log a single celebratory line. One-shot per agent
+  // per threshold (we track via discoveryFired).
+  unsubs.push(engine.events.on('agent_prediction_scored', (ev) => {
+    const agent = engine.agents.get(ev.agentId);
+    if (!agent) return;
+    const skill = engine.predictions.agentSkill(ev.agentId);
+    if (skill.samples < 20) return;
+    let threshold: string | null = null;
+    if (skill.meanTemperatureError < 0.8) threshold = 'temp_excellent';
+    else if (skill.meanTemperatureError < 1.5) threshold = 'temp_good';
+    if (!threshold) return;
+    const fired = discoveryFired.get(agent.id) ?? new Set<string>();
+    if (fired.has(threshold)) return;
+    fired.add(threshold);
+    discoveryFired.set(agent.id, fired);
+    // Special-case the first one in the whole run (the big "pressure predicts rain" moment).
+    if (!firstBarometerLine && threshold === 'temp_good') {
+      firstBarometerLine = true;
+      store.record(
+        'discovery_temp_first',
+        `${agent.name} finds a pattern: the sky's signs precede the weather. Forecasts sharpen.`,
+        'celebration',
+        ev.tick,
+        day(ev.tick),
+        'research',
+      );
+      return;
+    }
+    const lines: Record<string, string[]> = {
+      temp_excellent: [
+        `${agent.name}'s forecasts are now within half a degree of truth.`,
+        `${agent.name} reads the weather with uncanny precision.`,
+      ],
+      temp_good: [
+        `${agent.name}'s forecasts are consistently reliable now.`,
+        `${agent.name} holds a steady thread on the weather.`,
+      ],
+    };
+    store.record(
+      `discovery_${threshold}_${agent.id}`,
+      variant(ev.tick, `discovery_${threshold}`, lines[threshold]!),
+      'celebration',
+      ev.tick,
+      day(ev.tick),
+      'research',
     );
   }));
 
