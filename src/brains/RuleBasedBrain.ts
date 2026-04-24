@@ -31,6 +31,7 @@ import type {
 } from './BrainInterface';
 import type { WeatherPrediction } from '@/simulation';
 import { mulberry32, type Rng } from '@/utils';
+import { feelsLikeCentre } from './tierAwarePredict';
 
 const CRIT = 0.25;
 const LOW = 0.4;
@@ -424,18 +425,6 @@ function seasonalMeanTempC(season: string): number {
   }
 }
 
-/**
- * Best guess °C for each Tier-0 feelsLike bin — what a villager would say if
- * asked "how cold is it?" without a thermometer. These are deliberately
- * imprecise (offset inside each bin) so continuous real temperatures produce
- * errors of 2–5°C even when the bin is correct — the whole point of
- * instrumenting the sky is that this error should shrink when tiers unlock.
- */
-function feelsLikeCentre(feelsLike: -1 | 0 | 0.5 | 1): number {
-  switch (feelsLike) {
-    case -1:  return -3;  // cold bin — guess a hard frost
-    case 0:   return 8;   // cool bin (5–15°C) — guess below the mean
-    case 0.5: return 17;  // warm bin (15–24°C) — guess below the mean
-    case 1:   return 30;  // hot bin — guess high
-  }
-}
+// feelsLikeCentre is imported from `./tierAwarePredict` so every brain that
+// makes a persistence forecast maps the same feelsLike bins to the same
+// best-guess °C.

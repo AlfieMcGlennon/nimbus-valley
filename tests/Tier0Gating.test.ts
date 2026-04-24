@@ -64,6 +64,44 @@ describe('Tier-0 observation gating', () => {
     expect(pred!.confidence).toBeGreaterThan(0.2);
   });
 
+  it('rule-based and q-learning produce the same Tier-0 bin-centre predictions', () => {
+    // Sweep2-run1/1: non-NN brains now all share the tier-aware persistence
+    // forecast, so at Tier 0 their T-MAE should be in the same ballpark
+    // (2-5°C) rather than rule-based dominating.
+    const configBase = configWith({
+      world: { ...WORLD_SIZE_PRESETS.small, seed: 404 },
+      population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 4 },
+    });
+    const rb = new SimulationEngine({
+      ...configBase,
+      brains: { defaultBrainType: 'rule_based' },
+    });
+    const ql = new SimulationEngine({
+      ...configBase,
+      brains: { defaultBrainType: 'q_learning', training: { warmupDays: 0 } },
+    });
+    rb.stepTicks(60);
+    ql.stepTicks(60);
+    const meanMae = (engine: SimulationEngine): number => {
+      let sum = 0;
+      let n = 0;
+      for (const a of engine.livingAgents()) {
+        const s = engine.predictions.agentSkill(a.id);
+        if (s.samples >= 5) {
+          sum += s.meanTemperatureError;
+          n++;
+        }
+      }
+      return n > 0 ? sum / n : 0;
+    };
+    const rbMae = meanMae(rb);
+    const qlMae = meanMae(ql);
+    // Neither should have a precision advantage larger than ~2°C — both are
+    // bin-centre persistence.
+    expect(Math.abs(rbMae - qlMae)).toBeLessThan(2);
+    expect(qlMae).toBeGreaterThan(0.5);
+  });
+
   it('Tier 0 T-MAE stays above 2°C — no instrument, no precision', () => {
     // Run a small community at Tier 0 for several in-game days. The rule
     // brain's best guess is always a bin centre; real temperature varies

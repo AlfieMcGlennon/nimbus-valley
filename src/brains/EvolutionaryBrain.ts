@@ -19,6 +19,7 @@
 
 import { ACTION_DIM, CANONICAL_ACTIONS, isCanonicalAvailable } from './actionCanon';
 import { OBS_DIM, encodeObservation } from './encoding';
+import { tierAwarePersistenceForecast } from './tierAwarePredict';
 import type {
   Action,
   BrainInspectionData,
@@ -81,16 +82,9 @@ export class EvolutionaryBrain implements BrainInterface {
   }
 
   predict(forTick: number): WeatherPrediction {
-    // No weather model — persistence forecast.
-    const obs = this.lastObs;
-    const prediction: WeatherPrediction = obs
-      ? {
-          forTick,
-          temperatureC: obs.localWeather.temperatureC,
-          precipitation: obs.localWeather.precipitation,
-          confidence: 0.2,
-        }
-      : { forTick, temperatureC: 10, precipitation: 0, confidence: 0 };
+    // No weather model — use the shared tier-aware persistence forecast so
+    // Tier 0 agents aren't penalised for reading the zeroed numerical slot.
+    const prediction = tierAwarePersistenceForecast(this.lastObs, forTick, 0.2);
     this.lastPrediction = prediction;
     return prediction;
   }

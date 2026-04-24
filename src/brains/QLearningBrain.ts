@@ -39,6 +39,7 @@ import {
   isCanonicalAvailable,
   pickBestAvailable,
 } from './actionCanon';
+import { tierAwarePersistenceForecast } from './tierAwarePredict';
 
 export interface QLearningInit {
   rng?: Rng;
@@ -93,17 +94,11 @@ export class QLearningBrain implements BrainInterface {
   }
 
   predict(forTick: number): WeatherPrediction {
-    // Tabular Q does not model weather. Fall back to persistence so the
-    // PredictionTracker has something to score.
-    const obs = this.lastObs;
-    const prediction: WeatherPrediction = obs
-      ? {
-          forTick,
-          temperatureC: obs.localWeather.temperatureC,
-          precipitation: obs.localWeather.precipitation,
-          confidence: 0.2,
-        }
-      : { forTick, temperatureC: 10, precipitation: 0, confidence: 0 };
+    // Tabular Q doesn't model weather. Fall back to the shared tier-aware
+    // persistence forecast — feelsLike bin at Tier 0, numerical at Tier 1+ —
+    // so Q-learning starts on equal footing with the rule-based baseline
+    // instead of blindly reading the zero-at-Tier-0 numerical slot.
+    const prediction = tierAwarePersistenceForecast(this.lastObs, forTick, 0.2);
     this.lastPrediction = prediction;
     return prediction;
   }

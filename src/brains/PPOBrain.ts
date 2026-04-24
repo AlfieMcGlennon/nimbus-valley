@@ -27,6 +27,7 @@
 
 import { Mlp, type MlpSnapshot } from './nn/Mlp';
 import { OBS_DIM, encodeObservation } from './encoding';
+import { tierAwarePersistenceForecast } from './tierAwarePredict';
 import {
   ACTION_DIM,
   CANONICAL_ACTIONS,
@@ -135,15 +136,10 @@ export class PPOBrain implements BrainInterface {
   }
 
   predict(forTick: number): WeatherPrediction {
-    const obs = this.lastObs;
-    const prediction: WeatherPrediction = obs
-      ? {
-          forTick,
-          temperatureC: obs.localWeather.temperatureC,
-          precipitation: obs.localWeather.precipitation,
-          confidence: 0.2,
-        }
-      : { forTick, temperatureC: 10, precipitation: 0, confidence: 0 };
+    // PPO doesn't forecast; use the shared tier-aware persistence forecast so
+    // Tier 0 agents fall back to the feelsLike bin centre rather than reading
+    // the zeroed numerical slot.
+    const prediction = tierAwarePersistenceForecast(this.lastObs, forTick, 0.2);
     this.lastPrediction = prediction;
     return prediction;
   }
