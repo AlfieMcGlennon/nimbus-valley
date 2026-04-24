@@ -6,10 +6,10 @@
 
 ## Current Status
 
-**Phase:** 1A — World + Weather. **Complete.**
+**Phase:** 1B — Agents + Survival. **In progress.**
 **Date:** 2026-04-24
-**Last session:** 2026-04-24 — Phase 1A landed end-to-end.
-**Build state:** green (`npm run build`, `npm run typecheck`, `npm test` all passing; 44 unit tests).
+**Last session:** 2026-04-24 — Phase 1A complete; grid-size refactor done; starting 1B.
+**Build state:** green (47 unit tests).
 
 ## What Has Been Completed
 
@@ -67,22 +67,85 @@
 
 ## What Is In Progress
 
-_Nothing — Phase 1A is complete and ready to tag._
+Phase 1B — see implementation plan below.
 
 ## What Is Blocked
 
 _Nothing._
 
-## What To Pick Up Next (Phase 1B preview)
+---
 
-Per spec Section "Phase 1B":
-1. `simulation/Agent.ts` — needs (food/warmth/health/water/energy), archetype traits, brain property typed against a stub `BrainInterface` that returns rule-based actions only.
-2. `simulation/Crops.ts` — plant/grow/harvest tied to season and weather.
-3. Buildings layer (separate from terrain) — houses, farms, storage, wells.
-4. `brains/BrainInterface.ts` + `RuleBasedBrain.ts` (the other four brain types arrive in 1C but the interface lives now).
-5. `data/archetypes.ts` — Cautious/Explorer/Social/Industrious/Analytical presets.
-6. Click-an-agent inspector.
-7. Sprite assets to replace 1A's coloured-rectangle palette.
+## Phase 1B Implementation Plan
+
+### Goal
+
+Living agents survive on the terrain and react to weather. Rule-based brains only (the baseline). Every agent predicts next-tick weather and is scored against reality. Every action emits on the EventBus. Crops, buildings, and communities have working abstractions — even if only one of each exists to start.
+
+### Test criteria (spec)
+
+1. Agents survive longer in mild weather than extreme.
+2. Agents cluster near resources (water tiles, forest, fertile soil, houses).
+3. Farming cycle works — plant in spring, grow through summer, harvest in autumn; frost in winter destroys unharvested crops.
+
+### Architectural invariants (new to 1B)
+
+- **Brains are swap-in.** `BrainInterface` is stable from 1B onward. 1C adds Q-learning/PPO/NN/Evolutionary behind the same interface.
+- **`predict()` every tick.** Even the rule-based brain emits a `WeatherPrediction` for the next tick. A `PredictionTracker` scores it against reality one tick later and records the result. This is the v3 verification seedbed.
+- **Agent action emission.** Every time an agent commits to an action, it emits `agent_action` through the EventBus. Downstream (event log, inspector, exporter) subscribe — the agent does not know who listens.
+- **Memory stub.** `Agent.memory` is a typed reference to a `MemoryStore` with `append(entry)` and `recent(n)`. v1 uses a bounded ring buffer; v2A replaces the implementation in-place.
+- **Community as owner.** Agents belong to a `Community`. 1D's multi-settlement support drops in by adding more Community instances. For 1B there is exactly one.
+- **Buildings as a separate layer.** `BuildingLayer` tracks placement over the `World` grid; terrain is still immutable. Agents query the layer for shelter, wells, farms.
+- **Population knob.** `config.population.startingPopulation` drives Agent spawn at SimulationEngine construction. Default moves from 0 to 12 (spec's "Small" preset lower bound).
+
+### New events
+
+- `agent_spawned` `{ agentId, communityId, archetype, brainType, x, y }`
+- `agent_action` `{ agentId, action, x, y }` — every tick
+- `agent_need_crossed` `{ agentId, need, direction: 'critical' | 'recovered' }`
+- `agent_died` `{ agentId, cause: 'starvation' | 'exposure' | 'dehydration' | 'health' }`
+- `agent_prediction_scored` `{ agentId, forTick, error, brierComponent }`
+- `crop_planted` / `crop_harvested` / `crop_lost` with reason
+- `building_placed` / `building_demolished`
+
+### Execution order (committed incrementally)
+
+1. **Data: archetypes** — `src/data/archetypes.ts` with the five archetypes and per-trait numeric ranges. Pure data; testable. Commit: `1b/data: archetype presets`.
+2. **BrainInterface + shared types** — `src/brains/BrainInterface.ts` defining `BrainInterface`, `Observation`, `Action`, `BrainInspectionData`, `BrainType` (already in config), `WeatherPrediction` re-export from simulation. Commit: `1b/brains: brain interface and shared types`.
+3. **PredictionTracker** — `src/simulation/PredictionTracker.ts` — holds pending predictions keyed by (agentId, forTick), matches them against regional reality one tick later, emits `agent_prediction_scored`. Commit: `1b/sim: prediction tracker`.
+4. **Agent** — `src/simulation/Agent.ts` with five needs (food, warmth, health, water, energy in [0,1]), archetype-derived traits, memory stub, brain property. Per-tick update: depletion based on weather and activity, replenishment from actions, crossed-threshold events, death. Commit: `1b/sim: agent with five needs and memory stub`.
+5. **Community** — `src/simulation/Community.ts` — id, agents list, shared resource pool (wood, food, water), spawn location. Commit: `1b/sim: community abstraction`.
+6. **BuildingLayer** — `src/simulation/Buildings.ts` with `Building` union (house, farm, storage, well), placement rules (farm only on fertile soil, well only near water), capacity, serialisation. Commit: `1b/sim: buildings layer`.
+7. **Crops** — `src/simulation/Crops.ts` — one generic crop, growth stages tied to season + temperature band + water access, yield on harvest, kill conditions (frost, drought, storm). Commit: `1b/sim: crop planting and growth`.
+8. **RuleBasedBrain** — `src/brains/RuleBasedBrain.ts` implementing `BrainInterface`. Action priorities: critical-need actions > shelter in storms > plant/harvest in season > gather > wander. `predict()`: "tomorrow looks like today" Markov baseline, adjusted by z500 sign if visible. Commit: `1b/brains: rule-based baseline brain`.
+9. **SimulationEngine integration** — spawn agents from config into the single default community at construction, run the per-agent tick sequence (observe → predict → decide → act → learn → deplete), include agents in `getFullState()`. Commit: `1b/sim: engine runs agents`.
+10. **Renderer** — draw agents as small coloured circles (colour = archetype, ring = critical-need warning), buildings as outlined squares. Click-to-select on agents; selected agent highlighted. Commit: `1b/render: agents and buildings sprites`.
+11. **AgentInspector UI** — DOM panel that appears when an agent is selected: needs bars, trait values, archetype, brain type, current action, most recent 10 memory entries, recent prediction accuracy. Commit: `1b/ui: agent inspector`.
+12. **Tests** — Vitest:
+    - Archetype trait ranges respected
+    - Agent need depletion/replenishment arithmetic
+    - Agent death conditions
+    - Community construction and agent membership
+    - Crop full lifecycle, frost kill, drought kill
+    - Building placement rules
+    - PredictionTracker scoring
+    - RuleBasedBrain acts plausibly (e.g. seeks shelter when warmth critical)
+    - SimulationEngine: agents actually tick, emit events, die under sustained extreme weather, survive in mild weather
+    Commit: `1b/tests: 1B coverage`.
+13. **Docs sweep + tag `v0.1-phase1b`** — ARCHITECTURE, DECISIONS, MEMORY. Commit: `1b/docs: end-of-phase sweep`.
+
+### Sprite strategy
+
+Placeholders: small filled circles per agent (archetype colour + health ring). Outlined squares for buildings. All drawn as Phaser `Graphics` and (for agents) baked to per-archetype textures so each agent is a single `Image` draw. Real sprites arrive when someone picks an asset pack or generates them.
+
+### Reference mapping (spec Section 5)
+
+- Needs/health: Mountaincore `HappinessComponent`, `HungerComponent`, `BodyComponent` — simplify from ~10 to 5 needs.
+- Action selection: Mountaincore GOAP as a mental model, but we implement a priority-queue rule brain rather than a planner. Planners arrive in 1C as the learned brains.
+- Settler behaviour state machine: Mountaincore `entities/behaviour/creature/` — state transitions (working / resting / sheltering / moving).
+- Farming: Mountaincore crop system, stripped to one crop with growth/yield/kill rules.
+- Building placement: Mountaincore `rooms/` — placement validation, but no rooms (just tiles).
+- Perception: Stanford `perceive.py` — Tier-0 senses (nearby tiles + own body) only; tiers unlock in 1D.
+
 
 ## Bugs, Gotchas & Unexpected Findings
 
