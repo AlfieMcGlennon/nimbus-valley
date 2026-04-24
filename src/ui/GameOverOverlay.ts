@@ -361,6 +361,7 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
     alive: number;
     tMae: number;
     brier: number;
+    composite: number;
     samples: number;
   };
   const rows = new Map<string, Row>();
@@ -368,7 +369,7 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
     const key = agent.brain.type;
     let row = rows.get(key);
     if (!row) {
-      row = { type: key, total: 0, alive: 0, tMae: 0, brier: 0, samples: 0 };
+      row = { type: key, total: 0, alive: 0, tMae: 0, brier: 0, composite: 0, samples: 0 };
       rows.set(key, row);
     }
     row.total++;
@@ -377,6 +378,7 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
     if (skill.samples > 0) {
       row.tMae += skill.meanTemperatureError * skill.samples;
       row.brier += skill.brierMean * skill.samples;
+      row.composite += skill.composite * skill.samples;
       row.samples += skill.samples;
     }
   }
@@ -387,7 +389,7 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
   table.style.fontFamily = 'var(--nv-font-mono)';
   table.style.fontSize = '11px';
   const head = document.createElement('tr');
-  for (const h of ['Brain', 'Alive', 'T-MAE', 'Brier']) {
+  for (const h of ['Brain', 'Alive', 'Skill', 'T-MAE', 'Brier']) {
     const th = document.createElement('th');
     th.textContent = h;
     th.style.padding = '4px 8px';
@@ -416,6 +418,10 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
     };
     tr.appendChild(td(row.type));
     tr.appendChild(td(`${row.alive}/${row.total}`, true));
+    tr.appendChild(td(
+      row.samples > 0 ? `${Math.round((row.composite / row.samples) * 100)}%` : '—',
+      true,
+    ));
     tr.appendChild(td(row.samples > 0 ? (row.tMae / row.samples).toFixed(2) : '—', true));
     tr.appendChild(td(row.samples > 0 ? (row.brier / row.samples).toFixed(3) : '—', true));
     table.appendChild(tr);
@@ -585,12 +591,13 @@ function buildMarkdownReport(
   if (brainSummary.rows.length > 0) {
     lines.push('## Brain-type comparison');
     lines.push('');
-    lines.push('| Brain | Alive | T-MAE (°C) | Brier | Samples |');
-    lines.push('| --- | ---: | ---: | ---: | ---: |');
+    lines.push('| Brain | Alive | Skill | T-MAE (°C) | Brier | Samples |');
+    lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
     for (const r of brainSummary.rows) {
       const tMae = r.samples > 0 ? (r.tMae / r.samples).toFixed(2) : '—';
       const brier = r.samples > 0 ? (r.brier / r.samples).toFixed(3) : '—';
-      lines.push(`| ${r.type} | ${r.alive}/${r.total} | ${tMae} | ${brier} | ${r.samples} |`);
+      const skill = r.samples > 0 ? `${Math.round((r.composite / r.samples) * 100)}%` : '—';
+      lines.push(`| ${r.type} | ${r.alive}/${r.total} | ${skill} | ${tMae} | ${brier} | ${r.samples} |`);
     }
     lines.push('');
     if (brainSummary.analysis) {
@@ -682,6 +689,7 @@ interface BrainRow {
   alive: number;
   tMae: number;
   brier: number;
+  composite: number;
   samples: number;
 }
 
@@ -694,7 +702,7 @@ function summariseBrains(engine: SimulationEngine): {
     const key = agent.brain.type;
     let row = rows.get(key);
     if (!row) {
-      row = { type: key, total: 0, alive: 0, tMae: 0, brier: 0, samples: 0 };
+      row = { type: key, total: 0, alive: 0, tMae: 0, brier: 0, composite: 0, samples: 0 };
       rows.set(key, row);
     }
     row.total++;
@@ -703,6 +711,7 @@ function summariseBrains(engine: SimulationEngine): {
     if (skill.samples > 0) {
       row.tMae += skill.meanTemperatureError * skill.samples;
       row.brier += skill.brierMean * skill.samples;
+      row.composite += skill.composite * skill.samples;
       row.samples += skill.samples;
     }
   }
@@ -713,17 +722,19 @@ function summariseBrains(engine: SimulationEngine): {
   if (hasMultiple) {
     // Most resilient — highest alive/total ratio.
     const resilient = [...list].sort((a, b) => (b.alive / Math.max(1, b.total)) - (a.alive / Math.max(1, a.total)))[0]!;
-    // Best forecaster — lowest T-MAE with meaningful samples.
+    // Best forecaster — highest composite skill with meaningful samples.
     const withSamples = list.filter((r) => r.samples > 10);
     const bestForecaster = withSamples.length > 0
-      ? [...withSamples].sort((a, b) => (a.tMae / Math.max(1, a.samples)) - (b.tMae / Math.max(1, b.samples)))[0]!
+      ? [...withSamples].sort((a, b) => (b.composite / Math.max(1, b.samples)) - (a.composite / Math.max(1, a.samples)))[0]!
       : null;
     const resPct = Math.round((resilient.alive / Math.max(1, resilient.total)) * 100);
-    const bestMae = bestForecaster ? (bestForecaster.tMae / Math.max(1, bestForecaster.samples)).toFixed(2) : null;
+    const bestSkill = bestForecaster
+      ? Math.round((bestForecaster.composite / Math.max(1, bestForecaster.samples)) * 100)
+      : null;
     if (bestForecaster && bestForecaster.type !== resilient.type) {
-      analysis = `${resilient.type} agents proved the most resilient (${resPct}% survived), while ${bestForecaster.type} agents showed the strongest raw prediction skill (T-MAE ${bestMae}°C).`;
+      analysis = `${resilient.type} agents proved the most resilient (${resPct}% survived), while ${bestForecaster.type} agents showed the strongest composite forecast skill (${bestSkill}%).`;
     } else if (bestForecaster) {
-      analysis = `${resilient.type} agents dominated both survival (${resPct}% alive) and forecasting (T-MAE ${bestMae}°C).`;
+      analysis = `${resilient.type} agents dominated both survival (${resPct}% alive) and forecasting (skill ${bestSkill}%).`;
     } else {
       analysis = `${resilient.type} agents dominated survival (${resPct}% alive); no brain type accumulated enough forecasts for a skill verdict.`;
     }

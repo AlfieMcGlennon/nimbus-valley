@@ -44,6 +44,7 @@ export function mountBrainComparison(
       total: number;
       tMae: number;
       brier: number;
+      composite: number;
       samples: number;
     };
     const rows = new Map<string, Row>();
@@ -52,7 +53,7 @@ export function mountBrainComparison(
       const key = agent.brain.type;
       let row = rows.get(key);
       if (!row) {
-        row = { type: key, alive: 0, total: 0, tMae: 0, brier: 0, samples: 0 };
+        row = { type: key, alive: 0, total: 0, tMae: 0, brier: 0, composite: 0, samples: 0 };
         rows.set(key, row);
       }
       row.total++;
@@ -61,6 +62,7 @@ export function mountBrainComparison(
       if (skill.samples > 0) {
         row.tMae += skill.meanTemperatureError * skill.samples;
         row.brier += skill.brierMean * skill.samples;
+        row.composite += skill.composite * skill.samples;
         row.samples += skill.samples;
       }
     }
@@ -73,7 +75,7 @@ export function mountBrainComparison(
 
     table.innerHTML = '';
     const thead = document.createElement('tr');
-    for (const h of ['Brain', 'Alive', 'T-MAE', 'Brier']) {
+    for (const h of ['Brain', 'Alive', 'Skill', 'T-MAE', 'Brier']) {
       const th = document.createElement('th');
       th.textContent = h;
       thead.appendChild(th);
@@ -88,6 +90,10 @@ export function mountBrainComparison(
       const tAlive = document.createElement('td');
       tAlive.className = 'num';
       tAlive.textContent = `${row.alive}/${row.total}`;
+      const tComposite = document.createElement('td');
+      tComposite.className = 'num';
+      tComposite.textContent =
+        row.samples > 0 ? ((row.composite / row.samples) * 100).toFixed(0) + '%' : '—';
       const tMae = document.createElement('td');
       tMae.className = 'num';
       tMae.textContent =
@@ -98,6 +104,7 @@ export function mountBrainComparison(
         row.samples > 0 ? (row.brier / row.samples).toFixed(3) : '—';
       tr.appendChild(tType);
       tr.appendChild(tAlive);
+      tr.appendChild(tComposite);
       tr.appendChild(tMae);
       tr.appendChild(tBrier);
       table.appendChild(tr);

@@ -90,4 +90,53 @@ describe('PredictionTracker', () => {
     revived.restoreFromSnapshot(snap);
     expect(revived.agentSkill(1).samples).toBe(1);
   });
+
+  it('scores optional wind / pressure / humidity when the brain predicts them', () => {
+    const bus = new EventBus();
+    const tracker = new PredictionTracker(bus);
+    tracker.record(42, {
+      forTick: 1,
+      temperatureC: 10,
+      precipitation: 0.2,
+      confidence: 0.5,
+      windSpeed: 5,
+      pressureAnomalyHpa: 3,
+      humidity: 0.5,
+    });
+    tracker.resolve(1, {
+      temperatureC: 12,
+      precipitation: 0.4,
+      pressureAnomalyHpa: 7,
+      windSpeed: 6,
+      windDirection: 0,
+      humidity: 0.6,
+      cloudCover: 0.5,
+      z500Anomaly: 0,
+      season: 'spring',
+    });
+    const s = tracker.agentSkill(42);
+    expect(s.meanWindError).toBeCloseTo(1);
+    expect(s.meanPressureError).toBeCloseTo(4);
+    expect(s.meanHumidityError).toBeCloseTo(0.1);
+    expect(s.windSamples).toBe(1);
+    expect(s.pressureSamples).toBe(1);
+    expect(s.humiditySamples).toBe(1);
+    // Composite is in [0, 1].
+    expect(s.composite).toBeGreaterThan(0);
+    expect(s.composite).toBeLessThan(1);
+  });
+
+  it('composite averages only the components the brain forecasts', () => {
+    const bus = new EventBus();
+    const tracker = new PredictionTracker(bus);
+    // Brain with only temp+precip forecasts.
+    tracker.record(1, mkPrediction(5, 10, 0.1));
+    tracker.resolve(5, mkReality(5, 11, 0.1));
+    const skillSparse = tracker.agentSkill(1);
+    // Should use 2 components (temp, precip) — no wind/pressure/humidity.
+    expect(skillSparse.windSamples).toBe(0);
+    expect(skillSparse.pressureSamples).toBe(0);
+    expect(skillSparse.humiditySamples).toBe(0);
+    expect(skillSparse.composite).toBeGreaterThan(0);
+  });
 });

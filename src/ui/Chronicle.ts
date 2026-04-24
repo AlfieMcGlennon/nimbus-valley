@@ -364,7 +364,7 @@ export function attachChronicleDetectors(
     };
     const lineBase = (causes[ev.cause] ?? [`${name} was lost on Day ${daysLived}.`])[0]!;
     const tail = skill && skill.samples > 8
-      ? ` They predicted temperature within ${skill.meanTemperatureError.toFixed(2)}°C.`
+      ? ` Forecast skill ${Math.round(skill.composite * 100)}% (T-MAE ${skill.meanTemperatureError.toFixed(2)}°C).`
       : '';
     store.record(
       `death_${ev.agentId}`,

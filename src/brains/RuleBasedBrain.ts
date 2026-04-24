@@ -147,6 +147,11 @@ export class RuleBasedBrain implements BrainInterface {
       temperatureC: tempPredict,
       precipitation: Math.max(0, precipPredict),
       confidence,
+      // Optional per-variable forecasts — only filled where the tier's
+      // instrument is unlocked, mirroring the data the brain can observe.
+      ...(hasTier(2) ? { windSpeed: obs.localWeather.windSpeed * 0.9 } : {}),
+      ...(hasTier(3) ? { pressureAnomalyHpa: obs.localWeather.pressureAnomalyHpa * 0.85 } : {}),
+      ...(hasTier(4) ? { humidity: obs.localWeather.humidity } : {}),
     };
     this.lastPrediction = prediction;
     return prediction;

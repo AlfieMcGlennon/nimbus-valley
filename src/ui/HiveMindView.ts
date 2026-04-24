@@ -31,7 +31,7 @@ export function mountHiveMindView(host: HTMLElement, engine: SimulationEngine): 
     section.style.display = '';
     table.innerHTML = '';
     const head = document.createElement('tr');
-    for (const h of ['Village', 'Pop', 'Tier', 'T-MAE', 'Brier']) {
+    for (const h of ['Village', 'Pop', 'Tier', 'Skill', 'T-MAE']) {
       const th = document.createElement('th');
       th.textContent = h;
       th.style.padding = '4px 6px';
@@ -48,18 +48,18 @@ export function mountHiveMindView(host: HTMLElement, engine: SimulationEngine): 
       const tr = document.createElement('tr');
       const living = c.livingAgents();
       let tmaeSum = 0;
-      let brierSum = 0;
+      let compSum = 0;
       let n = 0;
       for (const a of living) {
         const s = engine.predictions.agentSkill(a.id);
         if (s.samples > 0) {
           tmaeSum += s.meanTemperatureError;
-          brierSum += s.brierMean;
+          compSum += s.composite;
           n++;
         }
       }
       const tMae = n > 0 ? (tmaeSum / n).toFixed(2) : '—';
-      const brier = n > 0 ? (brierSum / n).toFixed(2) : '—';
+      const skill = n > 0 ? `${Math.round((compSum / n) * 100)}%` : '—';
       const td = (text: string): HTMLElement => {
         const c = document.createElement('td');
         c.textContent = text;
@@ -71,8 +71,8 @@ export function mountHiveMindView(host: HTMLElement, engine: SimulationEngine): 
       tr.appendChild(td(c.name));
       tr.appendChild(td(`${living.length}/${c.size}`));
       tr.appendChild(td(String(c.research.currentTier)));
+      tr.appendChild(td(skill));
       tr.appendChild(td(tMae));
-      tr.appendChild(td(brier));
       table.appendChild(tr);
     }
   };

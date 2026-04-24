@@ -56,10 +56,21 @@ export interface TileWeather {
   cloudCover: number;
 }
 
-/** Predicted weather for a future tick. v3 verification reads these. */
+/**
+ * Predicted weather for a future tick. Optional fields are populated only
+ * when the forecasting brain has the corresponding instrument tier unlocked.
+ * `PredictionTracker` scores each available field against reality and
+ * combines them into a composite skill score.
+ */
 export interface WeatherPrediction {
   forTick: number;
   temperatureC: number;
   precipitation: number;
   confidence: number; // [0, 1]
+  /** Tier 2+ — wind speed forecast in m/s. */
+  windSpeed?: number;
+  /** Tier 3+ — pressure anomaly forecast in hPa relative to 1013. */
+  pressureAnomalyHpa?: number;
+  /** Tier 4+ — humidity forecast in [0, 1]. */
+  humidity?: number;
 }

@@ -532,16 +532,20 @@ export class SimulationEngine {
         if (c.research.currentTier < 6) { allOmniscient = false; break; }
       }
       if (allOmniscient) {
-        let brierSum = 0;
-        let brierN = 0;
+        // Victory bar: mean composite skill over predictors with enough
+        // samples must clear 0.80. Composite covers every variable the
+        // community has an instrument for, so at Tier 6 this captures the
+        // whole forecasting picture (not just precipitation via Brier).
+        let compSum = 0;
+        let compN = 0;
         for (const a of this.livingAgents()) {
           const s = this.predictions.agentSkill(a.id);
           if (s.samples >= 10) {
-            brierSum += s.brierMean;
-            brierN++;
+            compSum += s.composite;
+            compN++;
           }
         }
-        if (brierN > 0 && brierSum / brierN < 0.1) {
+        if (compN > 0 && compSum / compN >= 0.80) {
           this.gameOver = true;
           let total = 0;
           for (const v of Object.values(this.deathsByCause)) total += v ?? 0;

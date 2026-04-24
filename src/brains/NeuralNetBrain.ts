@@ -56,6 +56,7 @@ export class NeuralNetBrain implements BrainInterface {
   private readonly learningRate: number;
 
   private lastInput: Float32Array | null = null;
+  private lastObs: Observation | null = null;
   private lastPrediction: WeatherPrediction | null = null;
   private lastNNOutput: Float32Array | null = null;
   private lastAction: Action = { kind: 'rest' };
@@ -74,6 +75,7 @@ export class NeuralNetBrain implements BrainInterface {
   }
 
   observe(observation: Observation): void {
+    this.lastObs = observation;
     const enc = encodeObservation(observation);
     this.lastInput = Float32Array.from(enc);
     this.lastNNOutput = Float32Array.from(this.mlp.forward(enc));
@@ -95,17 +97,29 @@ export class NeuralNetBrain implements BrainInterface {
 
   predict(forTick: number): WeatherPrediction {
     const nn = this.lastNNOutput;
-    if (!nn) {
+    const obs = this.lastObs;
+    if (!nn || !obs) {
       this.lastPrediction = { forTick, temperatureC: 10, precipitation: 0, confidence: 0 };
       return this.lastPrediction;
     }
+    const tiers = obs.unlockedTiers;
     const tempC = denormTemp(nn[0]!);
     const precip = Math.max(0, Math.min(1, nn[1]!));
+    const humidity = Math.max(0, Math.min(1, nn[2]!));
+    const wind = denormWind(nn[3]!);
     // Confidence grows with training — saturates around 0.7 so the brain
     // stays honest about its limits.
     const confidence = Math.min(0.7, this.trainedSteps / 5000);
-    this.lastPrediction = { forTick, temperatureC: tempC, precipitation: precip, confidence };
-    return this.lastPrediction;
+    const out: WeatherPrediction = { forTick, temperatureC: tempC, precipitation: precip, confidence };
+    // Only report per-variable forecasts the community has the instruments
+    // to score against — same tier gating the other brains use.
+    if (tiers.includes(2)) out.windSpeed = wind;
+    if (tiers.includes(4)) out.humidity = humidity;
+    // Pressure isn't a direct NN output, so we borrow from the community's
+    // observation at Tier 3 (it has a barometer) — simple persistence.
+    if (tiers.includes(3)) out.pressureAnomalyHpa = obs.localWeather.pressureAnomalyHpa;
+    this.lastPrediction = out;
+    return out;
   }
 
   decideAction(available: readonly Action[]): Action {

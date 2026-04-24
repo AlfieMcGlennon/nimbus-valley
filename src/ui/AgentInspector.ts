@@ -360,11 +360,18 @@ function renderSkill(root: HTMLElement, engine: SimulationEngine, agent: Agent):
     root.textContent = 'Prediction skill: no samples yet';
     return;
   }
-  root.textContent =
-    `Prediction skill — ${skill.samples} samples · ` +
-    `T-MAE ${skill.meanTemperatureError.toFixed(2)}°C · ` +
-    `P-MAE ${skill.meanPrecipitationError.toFixed(2)} · ` +
-    `Brier ${skill.brierMean.toFixed(3)}`;
+  // Composite headline, then per-variable breakdown on its own line.
+  const compositePct = Math.round(skill.composite * 100);
+  const parts: string[] = [
+    `T ${skill.meanTemperatureError.toFixed(2)}°C`,
+    `P ${skill.meanPrecipitationError.toFixed(2)}`,
+  ];
+  if (skill.windSamples > 0) parts.push(`W ${skill.meanWindError.toFixed(1)} m/s`);
+  if (skill.pressureSamples > 0) parts.push(`hPa ${skill.meanPressureError.toFixed(1)}`);
+  if (skill.humiditySamples > 0) parts.push(`H ${skill.meanHumidityError.toFixed(2)}`);
+  root.innerHTML =
+    `<div><strong>Forecast skill ${compositePct}%</strong> — ${skill.samples} samples</div>` +
+    `<div style="color: var(--nv-ink-dim); font-family: var(--nv-font-mono); font-size: 10.5px;">${parts.join(' · ')} · Brier ${skill.brierMean.toFixed(3)}</div>`;
 }
 
 function renderMemory(root: HTMLElement, agent: Agent): void {

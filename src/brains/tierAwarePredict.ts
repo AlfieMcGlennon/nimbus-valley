@@ -45,13 +45,20 @@ export function tierAwarePersistenceForecast(
   if (!obs) return { forTick, temperatureC: 10, precipitation: 0, confidence: 0 };
   const tiers = obs.unlockedTiers;
   const hasTemp = tiers.includes(1);
-  const hasPrecip = tiers.includes(2);
+  const hasWindPrecip = tiers.includes(2);
+  const hasPressure = tiers.includes(3);
+  const hasHumidity = tiers.includes(4);
   const temperatureC = hasTemp
     ? obs.localWeather.temperatureC
     : feelsLikeCentre(obs.tier0Sense.feelsLike);
-  const precipitation = hasPrecip
+  const precipitation = hasWindPrecip
     ? obs.localWeather.precipitation
     : obs.tier0Sense.isWet ? 0.3 : 0;
   const confidence = hasTemp ? confidenceAtTier1 : 0.12;
-  return { forTick, temperatureC, precipitation, confidence };
+  const out: WeatherPrediction = { forTick, temperatureC, precipitation, confidence };
+  // Optional fields — only forecast what an instrument is available to read.
+  if (hasWindPrecip) out.windSpeed = obs.localWeather.windSpeed;
+  if (hasPressure) out.pressureAnomalyHpa = obs.localWeather.pressureAnomalyHpa;
+  if (hasHumidity) out.humidity = obs.localWeather.humidity;
+  return out;
 }
