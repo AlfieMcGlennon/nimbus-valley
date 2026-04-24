@@ -8,7 +8,7 @@ import Phaser from 'phaser';
 
 import type { BrainType, GameConfig } from '@/config';
 import { SimulationEngine } from '@/simulation';
-import { BootScene, GameScene, MenuScene } from '@/scenes';
+import { BootScene, GameScene, IndoorHubScene, MenuScene } from '@/scenes';
 import {
   ChronicleStore,
   SelectionStore,
@@ -83,7 +83,7 @@ function startSession(result: StartResult): void {
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
-    scene: [BootScene, MenuScene, GameScene],
+    scene: [BootScene, MenuScene, GameScene, IndoorHubScene],
     render: { antialias: false, pixelArt: true },
     fps: { target: 60, forceSetTimeOut: false },
     callbacks: {
@@ -113,15 +113,44 @@ function startSession(result: StartResult): void {
   cleanups.push(mountDashboard(shell.dashboard, engine, selection, chronicle));
   cleanups.push(mountWeatherEffects(shell.mapHost, engine));
   cleanups.push(mountChronicleToast(shell.mapHost, chronicle));
-  cleanups.push(
-    mountToolbar(shell.mapHost, [
-      {
-        label: 'End & Summarise',
-        kind: 'danger',
-        onClick: () => engine.forceEnd('player_request'),
-      },
-    ]),
-  );
+  // "Indoors" toggle — swaps the outdoor map camera with the Indoor Hub
+  // scene. The simulation keeps ticking in the outdoor scene regardless.
+  let indoorActive = false;
+  const setIndoorActive = (active: boolean): void => {
+    if (indoorActive === active) return;
+    indoorActive = active;
+    const gameScene = game.scene.getScene('Game') as GameScene | null;
+    const hubScene = game.scene.getScene('IndoorHub') as IndoorHubScene | null;
+    if (gameScene) gameScene.setOutdoorVisible(!active);
+    if (hubScene) hubScene.setViewVisible(active);
+    toolbar.setActive('Indoors', active);
+  };
+  const toolbar = mountToolbar(shell.mapHost, [
+    {
+      label: 'Indoors',
+      labelActive: 'Outdoors',
+      hint: 'Tab',
+      onChange: (active) => setIndoorActive(active),
+    },
+    {
+      label: 'End & Summarise',
+      kind: 'danger',
+      onClick: () => engine.forceEnd('player_request'),
+    },
+  ]);
+  cleanups.push(() => toolbar.dispose());
+
+  // Tab key toggles the hub. Ignored while typing into inputs (start screen,
+  // seed field) so it doesn't interfere with text entry elsewhere.
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.key !== 'Tab') return;
+    const target = ev.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+    ev.preventDefault();
+    setIndoorActive(!indoorActive);
+  };
+  window.addEventListener('keydown', onKey);
+  cleanups.push(() => window.removeEventListener('keydown', onKey));
 
   // Status bar — stubbed for now; could surface per-tile hover info later.
   const status = shell.status;

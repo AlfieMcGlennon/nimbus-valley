@@ -277,6 +277,20 @@
 **Affects:** ui/Chronicle.ts + ChronicleToast + ChronicleLog. main.ts constructs a store per session; Dashboard consumes it.
 **Spec ref:** Sections 2.11 (event log), 4B (climate playbook).
 
+### 2026-04-24 — Indoor Hub as a parallel Phaser scene, one universal interior
+**Decision:** The hub is a separate `IndoorHubScene` launched alongside `GameScene`. Both scenes run `update()` every frame; only the camera toggles per view. Engine ticks live in `GameScene.update` (unchanged). The hub shows ONE shared interior with named stations — not per-building interiors — so the valley's collective indoor life reads at a glance.
+**Alternatives:** (A) Per-building interior, entering one house at a time (more realistic but hides the social fabric, and the village has 4 starter houses — most of them would be empty). (B) A DOM overlay with 2D-canvas instead of a Phaser scene (works, but loses texture caching and conflicts with the existing pixel-art pipeline). (C) Stop the outdoor scene while indoor is active (breaks the "simulation keeps running while you're inside" invariant).
+**Reasoning:** One universal interior gives the player a single lens onto "what's happening inside" regardless of house distribution. Sheltering agents are bucketed onto stations by recent action + needs so the placement feels meaningful, not random. Running both scenes in parallel and toggling cameras keeps the engine ticking in one place (GameScene) and matches how Phaser expects multi-scene apps to work.
+**Affects:** `IndoorHubScene`, `GameScene.setOutdoorVisible`, `scene.launch('IndoorHub')` on GameScene.create. Toolbar grows a `labelActive`/`setActive` pairing so hotkeys can sync the button state.
+**Spec ref:** Sections 2.4 (buildings), 2.7 (display modes).
+
+### 2026-04-24 — Hub art is procedural Canvas 2D (same pipeline as terrain)
+**Decision:** The interior background is baked at boot via `interiorCanvas(season)` into a 480×240 canvas. Furniture is drawn as fixed pixel art (study desk, food table, fireplace, workbench, notice board, tier board). Dynamic overlays (fireplace glow alpha, tier-light pips, empty-seat outlines, speech bubbles) are painted each frame with Phaser `Graphics`.
+**Alternatives:** Hand-draw an interior sprite sheet (introduces an asset pipeline for one view); use DOM + CSS for the hub (breaks pixel-art cohesion).
+**Reasoning:** The project's existing determinism-from-seed + no-asset-pipeline promise applies as much to indoor art as outdoor. Seasonal window tints ship as palette shifts in the same generator. Dynamic bits that change per-tick (fireplace glow strength, tier-board fill) stay out of the bake and get painted in the scene each frame — cheap and lets them animate smoothly.
+**Affects:** `scenes/pixelArt.ts` grows `interiorCanvas`, `villagerSpriteLarge`, `weatherGlyph`, and an `INTERIOR_STATIONS` layout record.
+**Spec ref:** Section 3.1 (stack).
+
 ### 2026-04-24 — TypeScript strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes`
 **Decision:** Enable both stricter-than-default flags in tsconfig.
 **Alternatives:** Plain `"strict": true` only.

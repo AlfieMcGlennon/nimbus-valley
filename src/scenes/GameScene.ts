@@ -99,6 +99,11 @@ export class GameScene extends Phaser.Scene {
     this.buildingLayer = this.add.container();
     this.agentGraphics = this.add.graphics();
 
+    // Launch the Indoor Hub alongside this scene. The hub runs in parallel,
+    // reads the same engine state, and keeps its camera hidden until the
+    // player toggles "Indoors" from the toolbar or Tab key.
+    if (!this.scene.isActive('IndoorHub')) this.scene.launch('IndoorHub');
+
     // Mount existing buildings.
     for (const b of this.engine.buildings.allBuildings()) this.addBuildingSprite(b);
 
@@ -126,6 +131,15 @@ export class GameScene extends Phaser.Scene {
     this.drawWindOverlay();
     this.drawAgents();
     this.frameCount++;
+  }
+
+  /**
+   * Hide or show the outdoor view. Engine keeps advancing regardless —
+   * `update()` is still called, only the camera is toggled. Called by the
+   * Indoor Hub toggle in main.ts.
+   */
+  setOutdoorVisible(visible: boolean): void {
+    this.cameras.main.setVisible(visible);
   }
 
   /** Centre the camera on the given tile — used by the roster sidebar. */

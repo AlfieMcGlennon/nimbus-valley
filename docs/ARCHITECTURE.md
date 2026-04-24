@@ -4,25 +4,32 @@
 
 ---
 
-## Current State: Phase 1C complete — five learning brains behind one interface
+## Current State: Phase 1D complete — tech tree, multi-settlement, victory; pixel/feel pass on top
 
-Every brain type the project targets is now live behind the stable `BrainInterface`: RuleBasedBrain (1B baseline), QLearningBrain (tabular), NeuralNetBrain (supervised weather forecaster), EvolutionaryBrain (linear-policy genome + community population), and PPOBrain (actor-critic with clipped surrogate). `BrainFactory` centralises construction and deserialisation, closing the agent save/load round-trip. The DOM UI gained a per-brain detail section in the inspector (top Q-values, policy probabilities, forecast preview, fitness/genome summary) and a `BrainComparison` dashboard that ranks live brain types by alive/total, T-MAE, and Brier. 105 tests pass across 17 files.
+Phase 1D (tagged `v0.1-phase1d`) landed per-community `TechTree` with six linear tiers, a research action + research building, dynamic `Observation` widening keyed off `unlockedTiers`, a Tier-4 shared-observation pool in `Observation.extensions`, multi-settlement support via `config.settlements`, a `HiveMindView` dashboard section, and a victory condition (all communities at Tier 6 + mean Brier ≤ 0.1). The `game_over` discriminated union now carries `extinction | player_ended | victory`.
 
-The Phase 1B baseline was also tuned — agents now survive 30+ days in mild spring with the rule-based brain — after adding Tier-0 resource direction hints to `Observation` and seeding every community with starter houses, a storage, and a well.
+A seven-commit **pixel/feel pass** landed on top of 1D (not separately tagged). All world imagery is now generated at boot via Canvas 2D → `CanvasTexture`: pixel-art terrain tiles with seasonal variants, 2×-footprint building sprites with roof-snow overlays, two-frame walk-cycle villager sprites with archetype body colour, and a pixel-art valley hero scene on the start screen. Storms now damage building `condition`; heatwaves/droughts drain water from every agent. Personality-driven behaviour reads traits (curiosity, cooperation, resilience) into shelter threshold / drift / rest decisions. A UI-layer `ChronicleStore` converts curated engine events into transient toasts + a dashboard log. The start screen is rebuilt as Quick Play / Scenarios / Custom tabs.
+
+All five brain types remain live behind `BrainInterface`: RuleBasedBrain (baseline), QLearningBrain (tabular), NeuralNetBrain (supervised forecaster), EvolutionaryBrain (linear genome + community-level population), PPOBrain (actor-critic, clipped surrogate). `BrainFactory` centralises construction and deserialisation.
+
+**115 tests pass across 19 files. Build is green.**
 
 ## Module Map
 
 ```
 src/
-├── main.ts                               — Builds SimulationEngine + SelectionStore, hands them
-│                                           to Phaser's registry, mounts DOM UI. COMPLETE
+├── main.ts                               — Session closure: builds SimulationEngine, Shell,
+│                                           SelectionStore, ChronicleStore; mounts Phaser; tears down
+│                                           cleanly on restart / change-setup. COMPLETE
 ├── config/
-│   ├── GameConfig.ts                     — Master configuration; WORLD_SIZE_PRESETS. COMPLETE
-│   ├── defaults.ts                       — Medium world, 12 starting agents, rule-based brain. COMPLETE
+│   ├── GameConfig.ts                     — Master config. WORLD_SIZE_PRESETS. brains.mix + training,
+│   │                                       settlements[], research params. COMPLETE
+│   ├── defaults.ts                       — Medium world, 12 pop, rule-based default. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── simulation/                           — INVARIANT: no Phaser / renderer imports here.
-│   ├── SimulationEngine.ts               — Tick loop, speed, agent per-tick sequence (observe →
-│   │                                       predict → decide → apply → passive tick), snapshots. COMPLETE
+│   ├── SimulationEngine.ts               — Tick loop, speed, staged agent activation, snapshots,
+│   │                                       forceEnd(), victory predicate, research side-effects,
+│   │                                       community-level sharedObservations pool. COMPLETE
 │   ├── World.ts                          — Configurable grid (small/medium/large), fBm terrain. COMPLETE
 │   ├── Terrain.ts                        — TerrainType + isPassable/isFarmable/isShelter. COMPLETE
 │   ├── WeatherProvider.ts                — Swap-in interface for weather sources. COMPLETE
@@ -30,57 +37,93 @@ src/
 │   ├── ProceduralWeatherProvider.ts      — AR(1) regional + advecting fBm anomaly + emergent
 │   │                                       storm / heatwave / frost / drought. COMPLETE
 │   ├── Season.ts                         — Calendar helpers. COMPLETE
-│   ├── EventBus.ts                       — Discriminated-union pub/sub covering 1A + 1B events. COMPLETE
-│   ├── Memory.ts                         — Bounded ring buffer; replaced in-place in v2A. COMPLETE (1B)
-│   ├── Agent.ts                          — Five needs, traits, memory, brain ref, action emission,
-│   │                                       death checks, shelter-aware weather drain. COMPLETE (1B)
-│   ├── Community.ts                      — Slim settlement grouping (v3 ensemble + v4 multiplayer
-│   │                                       hook). COMPLETE (1B)
-│   ├── Buildings.ts                      — BuildingLayer over terrain: house/farm/storage/well
-│   │                                       with per-kind placement rules. COMPLETE (1B)
+│   ├── EventBus.ts                       — Discriminated-union pub/sub covering 1A/1B/1C/1D events. COMPLETE
+│   ├── Memory.ts                         — Bounded ring buffer; replaced in-place in v2A. COMPLETE
+│   ├── Agent.ts                          — Five needs, traits, memory, brain ref, shelter-aware
+│   │                                       weather drain, winter cold-tolerance bonus from
+│   │                                       wintersSurvived, trait-tuned behaviour inputs. COMPLETE
+│   ├── Community.ts                      — Settlement grouping. Owns ResearchLog +
+│   │                                       sharedObservations pool (Tier 4). COMPLETE
+│   ├── Buildings.ts                      — BuildingLayer: house/farm/storage/well/research with
+│   │                                       placement rules, condition field, damage/repair,
+│   │                                       shelter threshold. COMPLETE
 │   ├── Crops.ts                          — CropField with bell-curve growth, frost/drought/storm
-│   │                                       failures, yield-on-harvest. COMPLETE (1B)
+│   │                                       failures, yield-on-harvest. COMPLETE
 │   ├── PredictionTracker.ts              — Scores brain predictions against regional reality. COMPLETE
-│   ├── Reward.ts                         — Survival-outcome reward (spec 5.3). COMPLETE (1C)
-│   ├── TechTree.ts                       — NOT STARTED (Phase 1D)
+│   ├── Reward.ts                         — Survival-outcome reward (spec 5.3). COMPLETE
+│   ├── TechTree.ts                       — Per-community ResearchLog with six linear tiers,
+│   │                                       tick-cost progression, tech_unlocked emission. COMPLETE (1D)
 │   └── index.ts                          — Barrel.
 ├── brains/
-│   ├── BrainInterface.ts                 — Stable contract (incl. Tier-0 nearby hints). COMPLETE
-│   ├── encoding.ts                       — Observation → Float32Array(OBS_DIM=22). COMPLETE (1C)
-│   ├── actionCanon.ts                    — CANONICAL_ACTIONS(17) + availability helpers. COMPLETE (1C)
-│   ├── RuleBasedBrain.ts                 — Priority-ordered heuristic with goal-seeking. COMPLETE
-│   ├── QLearningBrain.ts                 — Tabular Q, discretised state, epsilon-greedy. COMPLETE (1C)
-│   ├── NeuralNetBrain.ts                 — MLP supervised weather forecaster. COMPLETE (1C)
-│   ├── EvolutionaryBrain.ts              — Linear-policy genome, softmax sampling. COMPLETE (1C)
-│   ├── EvolutionaryPopulation.ts         — Community-level tournament + mutation. COMPLETE (1C)
-│   ├── PPOBrain.ts                       — Actor-critic, clipped surrogate, entropy bonus. COMPLETE (1C)
-│   ├── BrainFactory.ts                   — createBrain / deserializeBrain. COMPLETE (1C)
-│   ├── nn/Mlp.ts                         — Hand-rolled 2-hidden-layer MLP. COMPLETE (1C)
+│   ├── BrainInterface.ts                 — Stable contract. Observation carries unlockedTiers +
+│   │                                       extensions bag for tier widening. COMPLETE
+│   ├── encoding.ts                       — Observation → Float32Array. Length varies with
+│   │                                       unlockedTiers but is deterministic given the set. COMPLETE
+│   ├── actionCanon.ts                    — CANONICAL_ACTIONS + availability helpers. COMPLETE
+│   ├── RuleBasedBrain.ts                 — Priority-ordered heuristic. Seasonal awareness
+│   │                                       (autumn build, winter drift-home). Trait-tuned thresholds,
+│   │                                       curious-agent mild-day exception. COMPLETE
+│   ├── QLearningBrain.ts                 — Tabular Q, discretised state, epsilon-greedy. COMPLETE
+│   ├── NeuralNetBrain.ts                 — MLP supervised weather forecaster. COMPLETE
+│   ├── EvolutionaryBrain.ts              — Linear-policy genome, softmax sampling. COMPLETE
+│   ├── EvolutionaryPopulation.ts         — Community-level tournament + mutation. COMPLETE
+│   ├── PPOBrain.ts                       — Actor-critic, clipped surrogate, entropy bonus. COMPLETE
+│   ├── BrainFactory.ts                   — createBrain / deserializeBrain. COMPLETE
+│   ├── nn/Mlp.ts                         — Hand-rolled 2-hidden-layer MLP. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── scenes/
 │   ├── BootScene.ts                      — Forwards to GameScene. COMPLETE
 │   ├── MenuScene.ts                      — Placeholder forward. COMPLETE
-│   ├── GameScene.ts                      — Baked terrain texture, batched weather overlay,
-│   │                                       buildings, agents, click-select, pan + zoom. COMPLETE
-│   ├── palette.ts                        — Placeholder colour palette, incl. building + selection
-│   │                                       colours. COMPLETE
+│   ├── GameScene.ts                      — Pixel-art terrain CanvasTexture baked per season,
+│   │                                       per-building Image sprites, per-agent two-frame walk
+│   │                                       villager sprites, click-select, pan + zoom. Launches
+│   │                                       IndoorHubScene on create; exposes setOutdoorVisible(). COMPLETE
+│   ├── IndoorHubScene.ts                 — Parallel Phaser scene: communal interior showing all
+│   │                                       sheltering agents at activity stations (Study/Table/
+│   │                                       Hearth/Bench) with seasonal window tint, fireplace
+│   │                                       glow tied to warmth, tier-board lights tied to
+│   │                                       research, speech bubbles with weather glyphs on
+│   │                                       observation_shared. COMPLETE (polish commit 1)
+│   ├── pixelArt.ts                       — All procedural art primitives: terrain tiles (seasonal
+│   │                                       variants), building sprites, villager sprites (+Large
+│   │                                       for hub), start-screen hero scene, interior hub
+│   │                                       canvas + station layout + weather glyphs. COMPLETE
+│   ├── palette.ts                        — Legacy colour reference; selection + building accents. COMPLETE
 │   └── index.ts                          — Barrel.
-├── ui/                                   — DOM overlay; no Phaser UI.
-│   ├── StartScreen.ts                    — Pre-game config form (size, pop, brain, season). COMPLETE (UX pass)
-│   ├── Hud.ts                            — Persistent top bar (day/season/pop/deaths). COMPLETE (UX pass)
-│   ├── RosterSidebar.ts                  — Left sidebar, Agents/Buildings tabs, click-to-focus. COMPLETE (UX pass)
-│   ├── Analytics.ts                      — Population / mean-needs / pred-skill sparklines. COMPLETE (UX pass)
-│   ├── Toolbar.ts                        — Top-right Brains / Analytics toggles. COMPLETE (UX pass)
+├── ui/                                   — DOM overlay; no Phaser UI imports.
+│   ├── Shell.ts                          — CSS-Grid dock: HUD / roster rail / mapHost / dashboard
+│   │                                       rail / status bar. ResizeObserver bridges panel resize
+│   │                                       → Phaser canvas. COMPLETE
+│   ├── StartScreen.ts                    — Quick Play / Scenarios / Custom tabs with pixel-art
+│   │                                       valley hero scene (seasonal). Brain-mix sliders. COMPLETE
+│   ├── Hud.ts                            — Persistent top bar (day / season / pop / deaths). COMPLETE
+│   ├── RosterSidebar.ts                  — Left rail, Agents / Buildings tabs, click-to-focus. COMPLETE
+│   ├── Dashboard.ts                      — Right rail host: Analytics, BrainComparison, HiveMind,
+│   │                                       ChronicleLog. COMPLETE
+│   ├── Analytics.ts                      — Population / mean-needs / pred-skill sparklines. COMPLETE
+│   ├── BrainComparison.ts                — Per-brain-type skill + survival table. COMPLETE
+│   ├── HiveMindView.ts                   — Per-community skill curves + tech tier + strategy
+│   │                                       snapshot. Cross-settlement convergence view. COMPLETE (1D)
+│   ├── Toolbar.ts                        — Toggles + End & Summarise button (calls forceEnd). COMPLETE
 │   ├── SpeedControls.ts                  — Pause / 1x / 5x / 20x / Max. COMPLETE
 │   ├── WeatherPanel.ts                   — Live regional readout + sparkline + extremes. COMPLETE
-│   ├── AgentInspector.ts                 — Needs bars, traits, brain detail, memory, skill. COMPLETE
-│   ├── BrainComparison.ts                — Per-brain-type skill + survival table (toggleable). COMPLETE
-│   ├── GameOverOverlay.ts                — Summary (causes / longest-lived / day-timeline) + restart/change-setup. COMPLETE
+│   ├── WeatherEffects.ts                 — DOM overlay on mapHost: rain streaks, heatwave wash,
+│   │                                       frost vignette, drought desaturation, transient banner. COMPLETE
+│   ├── AgentInspector.ts                 — Needs bars, traits, brain detail, memory, skill,
+│   │                                       personality blurb. COMPLETE
+│   ├── Chronicle.ts                      — ChronicleStore + detectors. UI-side narrative log built
+│   │                                       from engine events. Throttle + per-kind cooldown. COMPLETE
+│   ├── ChronicleToast.ts                 — Transient Cormorant-italic toast above mapHost. COMPLETE
+│   ├── ChronicleLog.ts                   — Scrollable narrative log in dashboard rail. COMPLETE
+│   ├── GameOverOverlay.ts                — Summary: causes / longest-lived / biographies / brain
+│   │                                       table / curves / JSON export. Restart / change-setup. COMPLETE
 │   ├── selection.ts                      — SelectionStore (subscribe + select). COMPLETE
-│   ├── styles.ts                         — Shared panel CSS injected once. COMPLETE
+│   ├── styles.ts                         — Full design system: Cormorant / Manrope / IBM Plex Mono,
+│   │                                       brass / ink palette, hairline borders, grain overlay. COMPLETE
 │   └── index.ts                          — Barrel.
 ├── data/
-│   ├── archetypes.ts                     — 5 archetypes + trait ranges + rollTraits/neutralTraits. COMPLETE (1B)
+│   ├── archetypes.ts                     — 5 archetypes + trait ranges + rollTraits/neutralTraits. COMPLETE
+│   ├── names.ts                          — Deterministic agent name roll. COMPLETE
 │   └── index.ts                          — Barrel.
 └── utils/
     ├── prng.ts                           — Mulberry32 + combineSeeds + hashInt. COMPLETE
@@ -89,7 +132,7 @@ src/
     ├── grid.ts                           — Grid<T> + FloatGrid with ReadonlyGrid view. COMPLETE
     └── index.ts                          — Barrel.
 
-tests/                                    — Vitest (105 passing as of 1C).
+tests/                                    — Vitest (115 passing across 19 files).
 ├── EventBus.test.ts
 ├── Season.test.ts
 ├── prng.test.ts
@@ -102,11 +145,13 @@ tests/                                    — Vitest (105 passing as of 1C).
 ├── Buildings.test.ts
 ├── Crops.test.ts
 ├── RuleBasedBrain.test.ts
-├── QLearningBrain.test.ts                — Q-learning converges on toy two-state world.
-├── Mlp.test.ts                           — SGD descent on y = x1 + 2 x2.
-├── BrainFactory.test.ts                  — Every brain type round-trips through JSON.
+├── QLearningBrain.test.ts
+├── Mlp.test.ts
+├── BrainFactory.test.ts
 ├── PredictionTracker.test.ts
-└── EngineAgentIntegration.test.ts        — Incl. loadFullState with learning brains.
+├── EngineAgentIntegration.test.ts
+├── TechTree.test.ts                     — Per-community tier unlock, cost progression, snapshot round-trip.
+└── Phase1D.test.ts                       — Multi-settlement spawn, Tier-4 shared obs, victory predicate.
 ```
 
 ## Key Interfaces
@@ -132,7 +177,7 @@ interface WeatherProvider {
 
 ### `BrainInterface` (src/brains/BrainInterface.ts)
 
-Every agent brain implements this. Stable from 1B. 1C adds the four learning brains without modifying the interface:
+Stable since 1B. All five brain types live behind it:
 
 ```
 interface BrainInterface {
@@ -148,7 +193,7 @@ interface BrainInterface {
 
 ### `Observation` and `Action`
 
-`Observation` carries self-state, Tier-0 local weather, shelter flag, terrain, season, tick, and a reserved `extensions` bag. Later tiers grow this without changing the interface. `Action` is a discriminated union over the full spec 2.2 action space; 1B implements a subset, and `availableActions` in the engine restricts what a brain can choose on each tile.
+`Observation` carries self-state, Tier-0 local weather, shelter flag, terrain, season, tick, `nearby` direction hints, `unlockedTiers` (1D), and a reserved `extensions` bag (Tier-4 `sharedObservations` lands here). Later tiers grow this without changing the interface. Tier 5 exposes z500 anomaly. `Action` is a discriminated union over the spec 2.2 action space; `availableActions` in the engine restricts what a brain can choose on each tile.
 
 ### `EventBus` (src/simulation/EventBus.ts)
 
@@ -162,18 +207,30 @@ Phase 1B:
 - `agent_prediction_scored`
 - `crop_planted`, `crop_harvested`, `crop_lost`
 - `building_placed`, `building_demolished`
+- `game_over` (reason: `extinction | player_ended | victory`)
+
+Phase 1C:
+- `brain_learned`, `brain_generation`
+
+Phase 1D:
+- `tech_unlocked` (communityId, tier)
+- `observation_shared` (fromAgentId, communityId, temperatureC, precipitation)
+
+### `ResearchLog` (src/simulation/TechTree.ts)
+
+Per-community tier progression. `contribute(ticks, events, engineTick)` accumulates progress from research actions; when thresholds in `TIER_COST_TICKS` are crossed it emits `tech_unlocked`. Engine reads `researchLog.currentTier` to populate `Observation.unlockedTiers`.
 
 ### `ReadonlyGrid<T>` (src/utils/grid.ts)
 
-Read-only access to a 2D field. Exposed by `World` (terrain, elevation, moisture) and `WeatherProvider` (seven weather fields). Renderer and UI read via this; they cannot mutate simulation state.
+Read-only access to a 2D field. Exposed by `World` (terrain, elevation, moisture) and `WeatherProvider` (seven weather fields).
 
 ### `Rng` (src/utils/prng.ts)
 
-Deterministic seeded PRNG. Every stochastic subsystem gets a forked RNG via `rng.fork(salt)` or a fresh `mulberry32(combineSeeds(seed, salt))` so draw orders do not cross-contaminate.
+Deterministic seeded PRNG. Every stochastic subsystem gets a forked RNG via `rng.fork(salt)` so draw orders do not cross-contaminate.
 
 ### `GameConfig` (src/config/GameConfig.ts)
 
-Single source of truth for all toggleable options. Serialised with saves. Extended (not mutated) by later phases — reserved fields (`population`, `brains`, `research`) are already declared so downstream code does not need migrations.
+Single source of truth. 1D additions: `brains.mix` per-type agent allocation, `brains.training` cadence knobs, optional `settlements: SettlementConfig[]` (when absent, spawns one default community), research params.
 
 ## Data Flow (per tick)
 
@@ -184,8 +241,14 @@ SimulationEngine.advance(deltaMs)
         ├── 2. weather.step(tick, season, yearFraction)
         ├── 3. emit tick → season_change? → weather_update → extreme_weather transitions
         ├── 4. crops.tick (growth, frost/drought/storm failures)
-        ├── 5. for each living agent — STAGED activation (Mesa-style):
-        │       (a) build observation (reads weather + terrain + shelter)
+        ├── 5. extreme-weather damage pass: storms sap building condition + exposed agents'
+        │                                   health/warmth; heatwaves/droughts drain water
+        │                                   from every agent
+        ├── 6. for each community: drain sharedObservations older than N ticks
+        ├── 7. for each living agent — STAGED activation (Mesa-style):
+        │       (a) build observation (weather + terrain + shelter + nearby hints +
+        │                              unlockedTiers + extensions.sharedObservations +
+        │                              z500 if Tier 5)
         │       (b) brain.observe
         │       (c) brain.predict(t+1) — predictions.record
         │       (d) append 'prediction' to agent memory
@@ -193,36 +256,53 @@ SimulationEngine.advance(deltaMs)
         │     then per agent:
         │       (e) brain.decideAction — chooses from availableActions(agent)
         │       (f) agent.applyAction — mutates self + emits agent_action
-        │       (g) applySideEffects — plant/harvest into CropField, seek_shelter
-        │                              steps toward nearest house
+        │       (g) applySideEffects:
+        │            - plant/harvest → CropField
+        │            - seek_shelter → steps toward nearest house
+        │            - build:house → consumes wood, places building
+        │            - research → researchLog.contribute(1, ...) if on research tile
+        │              (or sheltering agents accrue indoor research)
+        │            - share_observation (Tier 4) → community.sharedObservations push
         │       (h) agent.tick — passive drain + weather damage + death check
         │       (i) brain.learn(reward, next) — no-op for rule-based
-        └── 6. predictions.resolve(t, regional) — scores predictions whose
-               forTick == t and emits agent_prediction_scored
+        ├── 8. predictions.resolve(t, regional) — scores predictions whose
+        │      forTick == t and emits agent_prediction_scored
+        └── 9. victory check: every community Tier 6 AND mean Brier ≤ threshold →
+               forceEnd('victory')
 
 Phaser GameScene.update(time, deltaMs)
   ├── engine.advance(deltaMs)
-  ├── drawWeatherOverlay() — reads weather grid views (viewport-culled, batched)
-  ├── drawWindOverlay()    — reads windUView, windVView
-  ├── drawBuildings()      — reads engine.buildings
-  ├── drawAgents()         — reads engine.livingAgents + SelectionStore
-  └── updateHud()          — reads engine.weather.regional()
+  ├── (on season_change) rebake terrain CanvasTexture with seasonal palette
+  ├── drawWeatherOverlay() — reads weather grid views (viewport-culled)
+  ├── drawBuildings()      — per-building Phaser Image, with condition-based tint
+  ├── drawAgents()         — per-agent Phaser Image, two-frame walk cycle
+  └── (no Phaser HUD — DOM owns that)
 
 DOM UI
-  ├── SpeedControls   — listens for speed_change
-  ├── WeatherPanel    — listens for tick, weather_update, extreme_weather
-  └── AgentInspector  — reads SelectionStore + engine.agents + engine.predictions;
-                        refreshes on tick / agent_died
+  ├── SpeedControls        — listens for speed_change
+  ├── WeatherPanel         — listens for tick, weather_update, extreme_weather
+  ├── WeatherEffects       — listens for extreme_weather; animates rain / vignettes / banner
+  ├── Hud                  — listens for tick, agent_died
+  ├── RosterSidebar        — reads engine.agents + engine.buildings; refreshes on tick
+  ├── AgentInspector       — reads SelectionStore + engine; refreshes on tick / agent_died
+  ├── Analytics            — subscribes to tick + agent_prediction_scored
+  ├── BrainComparison      — aggregates prediction skill + survival per brain type
+  ├── HiveMindView         — per-community tier + skill + strategy snapshot
+  ├── ChronicleStore       — detectors subscribe to curated engine events → narrative lines
+  │                          → ChronicleToast (transient) + ChronicleLog (scrollable)
+  └── GameOverOverlay      — listens for game_over; builds summary screen
 ```
 
 ## State Management
 
 Simulation state is owned by `SimulationEngine`. Nothing mutates it outside the engine's tick path.
 
-- `World` is constructed once and never mutated after generation (Phase 1B will add a separate Buildings layer instead of mutating terrain).
+- `World` is constructed once and never mutated after generation. Buildings live in a separate `BuildingLayer`.
 - `WeatherProvider` owns its regional state vector and per-tile grids; `step()` is the only writer.
+- `ResearchLog` lives on `Community`; only the engine's research-action side-effect writes to it.
 - The renderer and UI receive only `ReadonlyGrid` views or immutable snapshots.
-- `getFullState()` returns a JSON-safe snapshot. Tested via `JSON.parse(JSON.stringify(...))` round-trip.
+- `getFullState()` returns a JSON-safe snapshot including community tech tiers. Tested via `JSON.parse(JSON.stringify(...))` round-trip.
+- `main.ts` owns a "session" closure that tears down the Phaser game + every DOM panel + Chronicle subscriptions on restart so nothing leaks.
 
 ## Dependencies Between Modules
 
@@ -233,21 +313,26 @@ utils/*                     → (no internal deps — pure helpers)
 data/*                      → utils (for RNG), (no simulation deps)
 brains/*                    → simulation (types), data (traits), utils
   BrainInterface            → simulation types only
-  RuleBasedBrain            → BrainInterface, utils (Rng)
+  RuleBasedBrain            → BrainInterface, utils (Rng), WeatherTypes
+  learning brains           → BrainInterface, encoding, actionCanon, nn/Mlp, utils
 simulation/*                → config, utils, brains (only for the Brain types used at construction)
   SimulationEngine          → World, Weather, Agent, Community, Buildings, Crops,
-                              PredictionTracker, brains, data
+                              PredictionTracker, Reward, TechTree, brains, data
   ProceduralWeatherProvider → WeatherProvider, WeatherTypes, Season, utils
   Agent                     → brains (types), data (traits), utils, EventBus, Memory
-  Community                 → Agent
+  Community                 → Agent, TechTree
   Buildings                 → Terrain, EventBus
   Crops                     → WeatherProvider, Season, EventBus
   PredictionTracker         → EventBus, WeatherTypes
+  TechTree                  → EventBus (emit only), Community (id type)
   World                     → Terrain, utils
   EventBus                  → Season, WeatherTypes
 scenes/*                    → simulation, config, data, ui (SelectionStore), phaser
-ui/*                        → simulation, config (NO phaser)
-brains/* (empty)            → reserved — will depend on simulation types only
+  GameScene                 → pixelArt, simulation, SelectionStore, phaser
+  pixelArt                  → utils (prng, noise); pure Canvas 2D, no Phaser
+ui/*                        → simulation, config, data (NO phaser)
+  Chronicle                 → simulation (EventBus subscriber only)
+  WeatherEffects            → simulation (EventBus subscriber only)
 ```
 
 No circular dependencies. The simulation module tree does not import from `scenes/`, `ui/`, or `phaser`.
@@ -256,8 +341,11 @@ No circular dependencies. The simulation module tree does not import from `scene
 
 | Spec Section | Deviation | Reason | Decision Ref |
 |-------------|-----------|--------|-------------|
-| 2.1 specifies 64×64 grid | Configurable — small (64), medium (128, default), large (256). World accepts non-square dims. | Multi-settlement scenarios need more room; preset is still available for tests and quick iteration. | DECISIONS 2026-04-24 — Grid size configurable |
-| File layout (3.3) shows `Weather.ts` as a single file | Split into `WeatherTypes.ts` + `WeatherProvider.ts` + `ProceduralWeatherProvider.ts` | Keeps the swap-in seam explicit and provider-specific state private to its class. | DECISIONS 2026-04-24 — Weather module split |
-| Spec mentions "river carves" in terrain generation | Deferred — Phase 1A uses sea-level + elevation to form water bodies | Lake-like water bodies from elevation already demonstrate "weather moves over water". Carves can land in 1B with no architectural change. | DECISIONS 2026-04-24 — Terrain v1 scope |
-| UI could live as Phaser scenes | DOM-based overlay instead | Accessibility (keyboard focus, copy/paste, native form controls), simpler dev loop, and zero asset pipeline for 1A. | DECISIONS 2026-04-24 — DOM UI |
-| Tick-to-time mapping "suggest 10–20 ticks per day" | Settled on 12 | Middle of the range, divisible by 2, 3, 4, 6 — convenient for sub-daily cycles later (dawn/midday/dusk/night). | DECISIONS 2026-04-24 — Default tick cadence |
+| 2.1 specifies 64×64 grid | Configurable — small (64), medium (128, default), large (256). | Multi-settlement scenarios need more room; preset is still available. | DECISIONS 2026-04-24 — Grid size configurable |
+| File layout (3.3) shows `Weather.ts` as a single file | Split into `WeatherTypes.ts` + `WeatherProvider.ts` + `ProceduralWeatherProvider.ts` | Keeps swap-in seam explicit; provider-specific state private. | DECISIONS 2026-04-24 — Weather module split |
+| "River carves" in terrain generation | Deferred — 1A uses sea-level + elevation for water bodies | Lake-like water bodies already demo weather-over-water. | DECISIONS 2026-04-24 — Terrain v1 scope |
+| UI could live as Phaser scenes | DOM-based dock-grid overlay instead | Accessibility, CSS theming, zero asset pipeline. | DECISIONS 2026-04-24 — DOM UI / Full UX redesign |
+| 3.1 stack names TensorFlow.js for PPO/NN | Hand-rolled MLP in `brains/nn/Mlp.ts` — no tfjs bundle | ~200 LoC MLP avoids a ~1 MB dep for a feature we implement anyway. | DECISIONS 2026-04-24 — Hand-rolled MLP |
+| 2.1 visual style "Zelda-style pixel art" | Procedural Canvas 2D → CanvasTexture; no sprite sheets | Determinism from seed; zero asset pipeline; seasonal variants as palette shifts. | DECISIONS 2026-04-24 — Pixel-art world via procedural CanvasTexture |
+| Tick-to-time mapping "suggest 10–20 ticks per day" | Settled on 12 | Middle of range; divisible by 2/3/4/6. | DECISIONS 2026-04-24 — Default tick cadence |
+| Narrative / story mode is a v2B feature | Shipped a `ChronicleStore` as a UI-side detector layer in 1D | Narrative copy is UI-only; detectors subscribe to existing events. No sim coupling. | DECISIONS 2026-04-24 — Narrative events live in a UI store |

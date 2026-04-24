@@ -1017,3 +1017,581 @@ export function bakeTerrainCanvas(
   }
   return canvas;
 }
+
+// =====================================================================
+// Indoor Hub — pixel-art communal interior
+// =====================================================================
+
+/** Canvas size of the indoor hub — wide hall proportions. Rendered once
+ *  per (season, tier) combination and re-baked only on season change. */
+export const INTERIOR_WIDTH = 480;
+export const INTERIOR_HEIGHT = 240;
+
+/** Fixed layout: where each station's agents stand/sit, in interior pixels. */
+export interface InteriorStationSlot {
+  x: number;
+  y: number;
+  facing: 'left' | 'right';
+}
+
+export const INTERIOR_STATIONS: Readonly<Record<
+  'research' | 'table' | 'fireplace' | 'bench' | 'notice',
+  { label: string; labelX: number; labelY: number; slots: InteriorStationSlot[] }
+>> = {
+  research: {
+    label: 'Study',
+    labelX: 66,
+    labelY: 70,
+    slots: [
+      { x: 42, y: 198, facing: 'right' },
+      { x: 64, y: 198, facing: 'right' },
+      { x: 86, y: 198, facing: 'right' },
+    ],
+  },
+  table: {
+    label: 'Table',
+    labelX: 170,
+    labelY: 140,
+    slots: [
+      { x: 144, y: 198, facing: 'right' },
+      { x: 166, y: 198, facing: 'right' },
+      { x: 196, y: 198, facing: 'left' },
+      { x: 218, y: 198, facing: 'left' },
+    ],
+  },
+  fireplace: {
+    label: 'Hearth',
+    labelX: 280,
+    labelY: 70,
+    slots: [
+      { x: 254, y: 198, facing: 'right' },
+      { x: 276, y: 198, facing: 'left' },
+      { x: 298, y: 198, facing: 'left' },
+    ],
+  },
+  bench: {
+    label: 'Bench',
+    labelX: 398,
+    labelY: 140,
+    slots: [
+      { x: 358, y: 198, facing: 'right' },
+      { x: 380, y: 198, facing: 'right' },
+      { x: 408, y: 198, facing: 'left' },
+      { x: 432, y: 198, facing: 'left' },
+    ],
+  },
+  notice: {
+    // Notice board is wall-mounted — no seats. Label only for reference.
+    label: 'Chronicle',
+    labelX: 170,
+    labelY: 22,
+    slots: [],
+  },
+};
+
+export type InteriorStationKey = keyof typeof INTERIOR_STATIONS;
+
+/** Season-specific window-pane colour (what the window is "showing"). */
+const WINDOW_BY_SEASON: Record<Season, { sky: string; trim: string }> = {
+  spring: { sky: '#8ea8bc', trim: '#a8cde0' },
+  summer: { sky: '#c8a868', trim: '#f0c880' },
+  autumn: { sky: '#7a5a3a', trim: '#c48848' },
+  winter: { sky: '#4a5a6a', trim: '#7a90a8' },
+};
+
+/**
+ * Bake the indoor hub background — stone walls, wooden floor, fixed
+ * furniture (research desk, food table, fireplace, workbench, notice
+ * board, tier board). Dynamic elements (fireplace glow alpha, agents,
+ * speech bubbles, tier board text) are drawn by the scene on top.
+ */
+export function interiorCanvas(season: Season): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = INTERIOR_WIDTH;
+  canvas.height = INTERIOR_HEIGHT;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  // ---- Floor (wooden planks) — bottom band ----
+  const floorTop = 180;
+  const plankHeight = 12;
+  for (let y = floorTop; y < INTERIOR_HEIGHT; y += plankHeight) {
+    const shade = (y - floorTop) / plankHeight % 2 === 0 ? '#6a4a2a' : '#7a5a35';
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, y, INTERIOR_WIDTH, plankHeight);
+    // Plank lines — darker grain
+    ctx.fillStyle = '#4a3018';
+    ctx.fillRect(0, y, INTERIOR_WIDTH, 1);
+    // Knots every ~50 px, deterministic from y
+    for (let k = (y * 13) % 60; k < INTERIOR_WIDTH; k += 60) {
+      ctx.fillRect(k, y + 5, 2, 1);
+    }
+  }
+
+  // Single strong floor-line shadow under furniture
+  const grad = ctx.createLinearGradient(0, floorTop - 10, 0, floorTop + 4);
+  grad.addColorStop(0, 'rgba(20, 12, 6, 0)');
+  grad.addColorStop(1, 'rgba(20, 12, 6, 0.55)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, floorTop - 10, INTERIOR_WIDTH, 14);
+
+  // ---- Walls (stone blocks) — top 180 rows ----
+  // Block pattern: 40×20 px blocks with 1-px mortar
+  const blockW = 40;
+  const blockH = 20;
+  for (let y = 0; y < floorTop; y += blockH) {
+    const rowOffset = Math.floor(y / blockH) % 2 === 1 ? blockW / 2 : 0;
+    for (let x = -rowOffset; x < INTERIOR_WIDTH; x += blockW) {
+      // Block body colour — slight variation per block
+      const h = hashInt(x * 7 + y * 13 + 123);
+      const shadeN = (h % 6);
+      let base = '#5a5548';
+      if (shadeN === 0) base = '#62594a';
+      else if (shadeN === 1) base = '#54503f';
+      else if (shadeN === 2) base = '#5f5645';
+      else if (shadeN === 3) base = '#52473c';
+      ctx.fillStyle = base;
+      ctx.fillRect(x, y, blockW, blockH);
+      // Highlight edge
+      ctx.fillStyle = '#706650';
+      ctx.fillRect(x, y, blockW, 1);
+      ctx.fillRect(x, y, 1, blockH);
+      // Shadow edge
+      ctx.fillStyle = '#3a342a';
+      ctx.fillRect(x + blockW - 1, y + 1, 1, blockH - 1);
+      ctx.fillRect(x + 1, y + blockH - 1, blockW - 1, 1);
+      // Speckle — 1-2 darker pixels for aging
+      const sh = hashInt(h + 77);
+      ctx.fillStyle = '#3a332a';
+      ctx.fillRect(x + (sh % (blockW - 2)) + 1, y + ((sh >> 4) % (blockH - 2)) + 1, 1, 1);
+    }
+  }
+
+  // Wall-to-floor baseboard
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(0, floorTop - 3, INTERIOR_WIDTH, 3);
+  ctx.fillStyle = '#5a4228';
+  ctx.fillRect(0, floorTop - 4, INTERIOR_WIDTH, 1);
+
+  // ---- Three arched windows across the top wall ----
+  const windowY = 34;
+  const windowH = 44;
+  const windowW = 36;
+  const windowXs = [54, 222, 390];
+  const windowPal = WINDOW_BY_SEASON[season];
+  for (const wx of windowXs) {
+    // Frame (dark wood)
+    ctx.fillStyle = '#3a2818';
+    ctx.fillRect(wx - 2, windowY - 2, windowW + 4, windowH + 4);
+    // Arched top — single-pixel approx
+    ctx.fillRect(wx - 4, windowY + 2, 2, windowH - 4);
+    ctx.fillRect(wx + windowW + 2, windowY + 2, 2, windowH - 4);
+    ctx.fillStyle = '#5a4228';
+    ctx.fillRect(wx - 1, windowY - 3, windowW + 2, 2);
+    // Sky
+    ctx.fillStyle = windowPal.sky;
+    ctx.fillRect(wx, windowY, windowW, windowH);
+    // Light band near the top
+    ctx.fillStyle = windowPal.trim;
+    ctx.fillRect(wx, windowY, windowW, 4);
+    // Crossbars (mullions)
+    ctx.fillStyle = '#3a2818';
+    ctx.fillRect(wx + windowW / 2 - 1, windowY, 2, windowH);
+    ctx.fillRect(wx, windowY + windowH / 2 - 1, windowW, 2);
+    // Window sill
+    ctx.fillStyle = '#8a6a4a';
+    ctx.fillRect(wx - 3, windowY + windowH + 2, windowW + 6, 3);
+    ctx.fillStyle = '#5a4228';
+    ctx.fillRect(wx - 3, windowY + windowH + 5, windowW + 6, 1);
+  }
+
+  // ---- Ceiling beam (single dark horizontal line near the top) ----
+  ctx.fillStyle = '#2a1a10';
+  ctx.fillRect(0, 14, INTERIOR_WIDTH, 3);
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(0, 17, INTERIOR_WIDTH, 1);
+
+  // ---- Station 1: Research desk (left) ----
+  drawResearchDesk(ctx, 30, 160);
+
+  // ---- Tier board — on wall above research desk ----
+  drawTierBoard(ctx, 30, 92);
+
+  // ---- Station 2: Food table + barrels (centre-left) ----
+  drawFoodTable(ctx, 130, 170);
+
+  // ---- Notice board — wall above the table ----
+  drawNoticeBoard(ctx, 140, 96);
+
+  // ---- Station 3: Fireplace (centre-right, slightly recessed into the wall) ----
+  drawFireplace(ctx, 240, 100, season);
+
+  // ---- Station 4: Repair workbench (right) ----
+  drawWorkbench(ctx, 340, 168);
+
+  // ---- Station labels painted in brass at their label positions ----
+  // These serve as placed decor; the Phaser scene may overlay its own
+  // Cormorant-italic text via a DOM/Text object for better typography.
+  // We keep pixel glyphs here minimal — just three pixels denoting the label.
+
+  return canvas;
+}
+
+function drawTierBoard(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  // Dark pinboard with six tier dots and a corner brass tack
+  ctx.fillStyle = '#2a1a10';
+  ctx.fillRect(x, y, 92, 38);
+  ctx.fillStyle = '#5a4228';
+  ctx.fillRect(x, y, 92, 2);
+  ctx.fillRect(x, y + 36, 92, 2);
+  ctx.fillRect(x, y, 2, 38);
+  ctx.fillRect(x + 90, y, 2, 38);
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(x + 2, y + 2, 2, 2);
+  ctx.fillRect(x + 88, y + 2, 2, 2);
+  ctx.fillRect(x + 2, y + 34, 2, 2);
+  ctx.fillRect(x + 88, y + 34, 2, 2);
+  // Six circular tier indicator slots (unlit by default; scene paints fill)
+  for (let i = 0; i < 6; i++) {
+    const cx = x + 10 + i * 13;
+    const cy = y + 18;
+    // Ring
+    ctx.fillStyle = '#6a5a3a';
+    ctx.fillRect(cx - 3, cy - 3, 6, 6);
+    // Unlit centre
+    ctx.fillStyle = '#1a120a';
+    ctx.fillRect(cx - 2, cy - 2, 4, 4);
+  }
+}
+
+function drawNoticeBoard(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  // Cork-textured board with pinned sheets — sheets drawn as off-white rects
+  ctx.fillStyle = '#7a5a3a';
+  ctx.fillRect(x, y, 80, 30);
+  ctx.fillStyle = '#5a4228';
+  ctx.fillRect(x, y, 80, 2);
+  ctx.fillRect(x, y + 28, 80, 2);
+  // Two pinned sheets
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 10, y + 8, 16, 14);
+  ctx.fillRect(x + 46, y + 10, 20, 12);
+  // Lines on sheets
+  ctx.fillStyle = '#8a8072';
+  for (let i = 0; i < 3; i++) {
+    ctx.fillRect(x + 12, y + 10 + i * 3, 12, 1);
+    ctx.fillRect(x + 48, y + 12 + i * 3, 16, 1);
+  }
+  // Brass pins
+  ctx.fillStyle = '#f0c266';
+  ctx.fillRect(x + 17, y + 7, 1, 1);
+  ctx.fillRect(x + 55, y + 9, 1, 1);
+}
+
+function drawResearchDesk(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  // Wide desk
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(x, y, 100, 20);
+  ctx.fillStyle = '#8a6a45';
+  ctx.fillRect(x, y, 100, 3);
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(x, y + 18, 100, 2);
+  // Legs
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(x + 2, y + 20, 3, 14);
+  ctx.fillRect(x + 95, y + 20, 3, 14);
+  // Books stacked (1)
+  ctx.fillStyle = '#8a4028';
+  ctx.fillRect(x + 12, y - 8, 10, 8);
+  ctx.fillStyle = '#5a2818';
+  ctx.fillRect(x + 12, y - 1, 10, 1);
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(x + 12, y - 6, 10, 1);
+  // Books stacked (2)
+  ctx.fillStyle = '#3a4e6a';
+  ctx.fillRect(x + 26, y - 6, 8, 6);
+  ctx.fillStyle = '#2a3850';
+  ctx.fillRect(x + 26, y - 1, 8, 1);
+  // Paper sheet / open ledger
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 45, y - 4, 16, 4);
+  ctx.fillStyle = '#8a8072';
+  for (let i = 0; i < 3; i++) ctx.fillRect(x + 46, y - 3 + i, 14, 1);
+  // Quill
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 68, y - 7, 1, 7);
+  ctx.fillRect(x + 68, y - 8, 2, 1);
+  // Candle
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 84, y - 6, 2, 6);
+  ctx.fillStyle = '#f0c266';
+  ctx.fillRect(x + 84, y - 9, 2, 3);
+  ctx.fillStyle = '#ffd96d';
+  ctx.fillRect(x + 84, y - 10, 2, 1);
+  // Glow around candle (soft)
+  ctx.fillStyle = 'rgba(240, 194, 102, 0.18)';
+  ctx.fillRect(x + 80, y - 12, 10, 14);
+}
+
+function drawFoodTable(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  // Two barrels on the left
+  drawBarrel(ctx, x - 12, y - 24, '#8a5a3a', '#5a3a20');
+  drawBarrel(ctx, x, y - 24, '#8a5a3a', '#5a3a20');
+  // Long table
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(x + 24, y - 8, 110, 16);
+  ctx.fillStyle = '#8a6a45';
+  ctx.fillRect(x + 24, y - 8, 110, 3);
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(x + 24, y + 6, 110, 2);
+  // Legs
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(x + 26, y + 8, 3, 22);
+  ctx.fillRect(x + 131, y + 8, 3, 22);
+  // Plates on table
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 40, y - 12, 10, 4);
+  ctx.fillStyle = '#c8bda5';
+  ctx.fillRect(x + 40, y - 11, 10, 1);
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 68, y - 11, 8, 3);
+  ctx.fillStyle = '#e8ddc7';
+  ctx.fillRect(x + 98, y - 12, 10, 4);
+  // Bread / fruit (orange pixels)
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(x + 56, y - 10, 4, 2);
+  ctx.fillStyle = '#8aa77a';
+  ctx.fillRect(x + 85, y - 10, 3, 2);
+}
+
+function drawBarrel(ctx: CanvasRenderingContext2D, x: number, y: number, base: string, dark: string): void {
+  ctx.fillStyle = base;
+  ctx.fillRect(x, y, 12, 18);
+  ctx.fillStyle = dark;
+  ctx.fillRect(x, y, 12, 2);      // top rim
+  ctx.fillRect(x, y + 16, 12, 2); // bottom rim
+  ctx.fillRect(x, y + 8, 12, 1);  // middle band
+  // Highlight
+  ctx.fillStyle = '#a87a4a';
+  ctx.fillRect(x + 1, y + 3, 2, 12);
+  // Lid texture
+  ctx.fillStyle = '#5a3a20';
+  ctx.fillRect(x + 5, y + 1, 2, 1);
+}
+
+function drawFireplace(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  season: Season,
+): void {
+  // Stone arch surround — darker stones, more ornate than wall
+  const w = 80;
+  const h = 80;
+  ctx.fillStyle = '#3a342a';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#4a443a';
+  // Mantel blocks
+  for (let i = 0; i < 5; i++) {
+    ctx.fillRect(x + 6 + i * 14, y, 12, 8);
+  }
+  ctx.fillStyle = '#5a544a';
+  ctx.fillRect(x, y, w, 2);
+  ctx.fillRect(x, y + h - 4, w, 3);
+  // Inner firebox (dark cavity)
+  const fx = x + 16;
+  const fy = y + 14;
+  const fw = w - 32;
+  const fh = h - 24;
+  ctx.fillStyle = '#0a0a10';
+  ctx.fillRect(fx, fy, fw, fh);
+  // Arched top of firebox
+  ctx.fillStyle = '#3a342a';
+  ctx.fillRect(fx, fy, 4, 6);
+  ctx.fillRect(fx + fw - 4, fy, 4, 6);
+  // Logs — dark brown silhouettes
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(fx + 6, fy + fh - 14, fw - 12, 4);
+  ctx.fillStyle = '#5a4228';
+  ctx.fillRect(fx + 8, fy + fh - 14, fw - 16, 1);
+  // Fire (base — scene paints dynamic glow on top via a translucent overlay)
+  const fireBaseCol = season === 'winter' ? '#e68a4a' : '#d4733a';
+  ctx.fillStyle = fireBaseCol;
+  ctx.fillRect(fx + 10, fy + fh - 22, fw - 20, 10);
+  ctx.fillStyle = '#f0c266';
+  ctx.fillRect(fx + 14, fy + fh - 20, fw - 28, 4);
+  ctx.fillStyle = '#ffd96d';
+  ctx.fillRect(fx + 18, fy + fh - 18, fw - 36, 2);
+  // Hearth ledge (stone jutting out to the floor)
+  ctx.fillStyle = '#5a544a';
+  ctx.fillRect(x - 2, y + h - 4, w + 4, 4);
+  ctx.fillStyle = '#3a342a';
+  ctx.fillRect(x - 2, y + h, w + 4, 2);
+  // Logs stacked beside the hearth
+  ctx.fillStyle = '#5a3a20';
+  ctx.fillRect(x - 10, y + h + 2, 8, 4);
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(x - 10, y + h + 2, 8, 1);
+}
+
+function drawWorkbench(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  // Heavy workbench
+  ctx.fillStyle = '#4a3525';
+  ctx.fillRect(x, y, 100, 16);
+  ctx.fillStyle = '#7a5a3a';
+  ctx.fillRect(x, y, 100, 3);
+  ctx.fillStyle = '#2a1a10';
+  ctx.fillRect(x, y + 14, 100, 2);
+  // Legs
+  ctx.fillStyle = '#2a1a10';
+  ctx.fillRect(x + 2, y + 16, 3, 22);
+  ctx.fillRect(x + 95, y + 16, 3, 22);
+  // Vice (iron)
+  ctx.fillStyle = '#5a5a6a';
+  ctx.fillRect(x + 70, y - 4, 6, 6);
+  ctx.fillStyle = '#7a7a8a';
+  ctx.fillRect(x + 71, y - 3, 4, 1);
+  ctx.fillStyle = '#2a2a30';
+  ctx.fillRect(x + 73, y - 2, 1, 3);
+  // Hammer
+  ctx.fillStyle = '#5a5a6a';
+  ctx.fillRect(x + 14, y - 6, 8, 4);
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(x + 17, y - 2, 2, 12);
+  // Saw
+  ctx.fillStyle = '#a8a8b0';
+  ctx.fillRect(x + 30, y - 5, 16, 3);
+  // Teeth — dark 1-pixel saw edge
+  ctx.fillStyle = '#2a2a30';
+  for (let i = 0; i < 8; i++) ctx.fillRect(x + 30 + i * 2, y - 2, 1, 1);
+  // Handle
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(x + 28, y - 6, 2, 5);
+  // Nails / bits
+  ctx.fillStyle = '#c8c8d0';
+  ctx.fillRect(x + 54, y - 3, 1, 3);
+  ctx.fillRect(x + 57, y - 4, 1, 4);
+  ctx.fillRect(x + 60, y - 3, 1, 3);
+  // Board of hanging tools on the wall above
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(x + 8, y - 28, 84, 12);
+  ctx.fillStyle = '#5a3f25';
+  ctx.fillRect(x + 8, y - 28, 84, 1);
+  // Hanging silhouettes
+  ctx.fillStyle = '#5a5a6a';
+  ctx.fillRect(x + 20, y - 26, 2, 9);
+  ctx.fillRect(x + 19, y - 18, 4, 2);
+  ctx.fillStyle = '#8a5a3a';
+  ctx.fillRect(x + 40, y - 25, 10, 2);
+  ctx.fillRect(x + 42, y - 23, 2, 6);
+  ctx.fillStyle = '#a8a8b0';
+  ctx.fillRect(x + 66, y - 25, 10, 2);
+}
+
+/** Larger (2x) villager sprite for the indoor hub — same figure, bigger canvas. */
+export function villagerSpriteLarge(
+  archetype: ArchetypeKey,
+  frame: 0 | 1,
+): HTMLCanvasElement {
+  const small = villagerSprite(archetype, frame);
+  const canvas = document.createElement('canvas');
+  canvas.width = small.width * 2;
+  canvas.height = small.height * 2;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/**
+ * Small weather-glyph sprite used in indoor hub speech bubbles.
+ * Kinds: 'sun', 'cloud', 'rain', 'thermo', 'wind'.
+ */
+export function weatherGlyph(kind: 'sun' | 'cloud' | 'rain' | 'thermo' | 'wind'): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 14;
+  canvas.height = 14;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  switch (kind) {
+    case 'sun': {
+      ctx.fillStyle = '#f0c266';
+      ctx.fillRect(5, 3, 4, 1);
+      ctx.fillRect(4, 4, 6, 1);
+      ctx.fillRect(3, 5, 8, 4);
+      ctx.fillRect(4, 9, 6, 1);
+      ctx.fillRect(5, 10, 4, 1);
+      ctx.fillStyle = '#ffd96d';
+      ctx.fillRect(5, 5, 4, 4);
+      // Rays
+      ctx.fillStyle = '#f0c266';
+      ctx.fillRect(7, 0, 1, 2);
+      ctx.fillRect(7, 12, 1, 2);
+      ctx.fillRect(0, 6, 2, 1);
+      ctx.fillRect(12, 6, 2, 1);
+      ctx.fillRect(2, 2, 1, 1);
+      ctx.fillRect(11, 2, 1, 1);
+      ctx.fillRect(2, 11, 1, 1);
+      ctx.fillRect(11, 11, 1, 1);
+      break;
+    }
+    case 'cloud': {
+      ctx.fillStyle = '#c8bda5';
+      ctx.fillRect(4, 5, 6, 1);
+      ctx.fillRect(3, 6, 8, 1);
+      ctx.fillRect(2, 7, 10, 2);
+      ctx.fillRect(3, 9, 8, 1);
+      ctx.fillRect(5, 4, 4, 1);
+      ctx.fillStyle = '#e8ddc7';
+      ctx.fillRect(4, 6, 2, 1);
+      ctx.fillRect(3, 7, 2, 1);
+      break;
+    }
+    case 'rain': {
+      // Small cloud with drops
+      ctx.fillStyle = '#8a8072';
+      ctx.fillRect(3, 2, 8, 1);
+      ctx.fillRect(2, 3, 10, 2);
+      ctx.fillRect(3, 5, 8, 1);
+      ctx.fillStyle = '#7db4cd';
+      ctx.fillRect(4, 8, 1, 3);
+      ctx.fillRect(7, 9, 1, 3);
+      ctx.fillRect(10, 8, 1, 3);
+      ctx.fillStyle = '#a8d4e8';
+      ctx.fillRect(4, 8, 1, 1);
+      ctx.fillRect(7, 9, 1, 1);
+      ctx.fillRect(10, 8, 1, 1);
+      break;
+    }
+    case 'thermo': {
+      // Thermometer silhouette
+      ctx.fillStyle = '#c8c8d0';
+      ctx.fillRect(6, 2, 2, 8);
+      ctx.fillRect(5, 10, 4, 3);
+      ctx.fillStyle = '#d84f4f';
+      ctx.fillRect(6, 6, 2, 4);
+      ctx.fillRect(5, 10, 4, 3);
+      ctx.fillStyle = '#e8ddc7';
+      ctx.fillRect(6, 2, 1, 1);
+      // Tick marks
+      ctx.fillStyle = '#8a8072';
+      ctx.fillRect(4, 4, 1, 1);
+      ctx.fillRect(4, 7, 1, 1);
+      break;
+    }
+    case 'wind': {
+      ctx.fillStyle = '#c8bda5';
+      ctx.fillRect(2, 4, 7, 1);
+      ctx.fillRect(8, 4, 2, 1);
+      ctx.fillRect(9, 5, 1, 1);
+      ctx.fillRect(8, 6, 2, 1);
+      ctx.fillRect(2, 6, 7, 1);
+      ctx.fillRect(3, 8, 9, 1);
+      ctx.fillRect(11, 8, 1, 1);
+      ctx.fillRect(12, 9, 1, 1);
+      ctx.fillRect(11, 10, 1, 1);
+      ctx.fillRect(3, 10, 9, 1);
+      break;
+    }
+  }
+  return canvas;
+}
