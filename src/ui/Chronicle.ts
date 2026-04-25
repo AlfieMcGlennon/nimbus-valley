@@ -38,8 +38,11 @@ export interface ChronicleEntry {
 
 type Listener = (entries: readonly ChronicleEntry[], latest: ChronicleEntry) => void;
 
-const THROTTLE_TICKS = 20;
-const PER_KIND_COOLDOWN = 60; // each kind of event can fire at most once per 60 ticks
+// v3.x/balance/8 — relaxed from 20/60 to 5/30 so the chronicle reads as a
+// living journal rather than a sparse summary. Target density 2-3 entries
+// per in-game season (~30 days = 360 ticks).
+const THROTTLE_TICKS = 5;
+const PER_KIND_COOLDOWN = 30;
 const MAX_ENTRIES = 300;
 
 export class ChronicleStore {
@@ -498,7 +501,7 @@ export function attachChronicleDetectors(
     const distance = Math.abs(dx) + Math.abs(dy); // Manhattan feels right for a grid
     const best = explorationBest.get(community.id);
     // Only log on a clear new record — otherwise a wanderer trickles records every tick.
-    if (!best || distance > best.distance + 3) {
+    if (!best || distance > best.distance + 2) {
       explorationBest.set(community.id, { distance, agentId: ev.agentId });
       if (best && distance >= 8) {
         const lines = [
@@ -526,7 +529,7 @@ export function attachChronicleDetectors(
     const agent = engine.agents.get(ev.agentId);
     if (!agent) return;
     const skill = engine.predictions.agentSkill(ev.agentId);
-    if (skill.samples < 20) return;
+    if (skill.samples < 10) return; // v3.x/balance/8 — was 20, lowered for earlier discovery beats.
     // v3.x/2 — Composite-skill thresholds replace T-MAE thresholds. Keeps
     // the chronicle consistent with the player-facing primary metric.
     let threshold: string | null = null;
@@ -567,6 +570,43 @@ export function attachChronicleDetectors(
       day(ev.tick),
       'research',
     );
+  }));
+
+  // ---- Village forecast skill milestones (v3.x/balance/8) ----
+  // One-shot beats when the village's mean composite skill first crosses
+  // 50%, 75%, and 90%. Computed lazily on prediction-scored events to
+  // avoid per-tick polling cost. Each band fires at most once per run.
+  const villageSkillFired = new Set<number>();
+  unsubs.push(engine.events.on('agent_prediction_scored', (ev) => {
+    let compSum = 0;
+    let compN = 0;
+    for (const a of engine.livingAgents()) {
+      const skill = engine.predictions.agentSkill(a.id);
+      if (skill.samples >= 5) {
+        compSum += skill.composite;
+        compN++;
+      }
+    }
+    if (compN < 3) return;
+    const meanSkill = compSum / compN;
+    const bands: [number, string][] = [
+      [0.50, 'Village forecast skill exceeded 50% for the first time — the sky begins to feel known.'],
+      [0.75, 'Village forecast skill crossed 75% — the valley reads tomorrow with confidence.'],
+      [0.90, 'Village forecast skill broke 90% — the weather has met its match.'],
+    ];
+    for (const [threshold, line] of bands) {
+      if (meanSkill >= threshold && !villageSkillFired.has(threshold)) {
+        villageSkillFired.add(threshold);
+        store.record(
+          `village_skill_${Math.round(threshold * 100)}`,
+          line,
+          'celebration',
+          ev.tick,
+          day(ev.tick),
+          'research',
+        );
+      }
+    }
   }));
 
   // ---- Extreme-weather warnings (v3.x) ----
