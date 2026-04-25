@@ -34,10 +34,12 @@ describe('TechTree', () => {
     expect(unlockedTiersFor(log)).toEqual([0, 1, 2]);
   });
 
-  it('stops at tier 6', () => {
+  it('stops at tier 6 once every node is unlocked', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c0');
-    log.contribute(99_999, bus, 0);
+    // v3.x/balance/7 — all 19 nodes summed cost ~273k RP; pump enough to
+    // cross every threshold along the autopick path.
+    log.contribute(400_000, bus, 0);
     expect(log.currentTier).toBe(6);
   });
 

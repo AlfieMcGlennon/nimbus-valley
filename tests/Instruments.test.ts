@@ -30,8 +30,9 @@ describe('Instruments', () => {
     const events = vi.fn();
     engine.events.on('instrument_placed', events);
     const community = engine.communities.get('community-0')!;
-    // v3.x — Tier 1 cost lifted to 5000 RP under the multi-source system.
-    community.research.contribute(5500, engine.events, 0);
+    // v3.x/balance/7 — Tier 1 cost lifted to 15000 RP for the 30-40 min
+    // wall-clock pacing target.
+    community.research.contribute(16000, engine.events, 0);
     // After the tier 1 unlock fires, the engine's own listener places the
     // matching instruments.
     const placed = engine.instruments.all();
@@ -42,7 +43,7 @@ describe('Instruments', () => {
     expect(events).toHaveBeenCalled();
   });
 
-  it('tier 5 unlock produces observatory and radar', () => {
+  it('high-tier unlocks produce observatory and radar', () => {
     const engine = new SimulationEngine(
       configWith({
         world: { ...WORLD_SIZE_PRESETS.small, seed: 313 },
@@ -50,8 +51,9 @@ describe('Instruments', () => {
       }),
     );
     const community = engine.communities.get('community-0')!;
-    // Large contribution crosses every tier — engine places everything.
-    community.research.contribute(99_999, engine.events, 0);
+    // v3.x/balance/7 — costs lifted 3×; ~250k RP gets us through to T7
+    // (circulation_maps which carries the radar sprite).
+    community.research.contribute(300_000, engine.events, 0);
     const kinds = engine.instruments.all().map((i) => i.kind);
     expect(kinds).toContain('observatory');
     expect(kinds).toContain('radar');
@@ -63,9 +65,8 @@ describe('Instruments', () => {
       population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 2 },
     });
     const a = new SimulationEngine(config);
-    // v3.x — RP costs lifted; we want at least one instrument unlocked, so
-    // cross the Tier 1 threshold (5000 RP) plus a margin.
-    a.communities.get('community-0')!.research.contribute(6000, a.events, 0);
+    // v3.x/balance/7 — Tier 1 cost is now 15000 RP; we cross + margin.
+    a.communities.get('community-0')!.research.contribute(16000, a.events, 0);
     const snap = JSON.parse(JSON.stringify(a.getFullState()));
     const b = new SimulationEngine(config);
     b.loadFullState(snap);

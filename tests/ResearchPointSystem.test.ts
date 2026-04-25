@@ -20,11 +20,10 @@ function configWith(overrides: Partial<GameConfig> = {}): GameConfig {
 }
 
 describe('Research point system (v3.x)', () => {
-  it('a 7-agent rule_based community unlocks Tier 1 within ~150 in-game days', () => {
-    // Tight test of the playtest target: with the new multi-source RP system,
-    // a small village should reach the thermometer in roughly the first
-    // in-game year. Run for 150 days and assert at least one tech_unlocked
-    // event has fired.
+  it('a 7-agent rule_based community unlocks Tier 1 within ~3 in-game years', () => {
+    // v3.x/balance/7 lifted T1 to 15000 RP for the 30-40 min wall-clock
+    // pacing target. With multi-source RP, T1 should still unlock within
+    // the first 2-3 in-game years (90-360 days).
     const engine = new SimulationEngine(
       configWith({
         world: { ...WORLD_SIZE_PRESETS.small, seed: 4242 },
@@ -33,8 +32,8 @@ describe('Research point system (v3.x)', () => {
     );
     const unlocks = vi.fn();
     engine.events.on('tech_unlocked', unlocks);
-    // 150 days × 12 ticks/day = 1800 ticks.
-    engine.stepTicks(1800);
+    // 360 days × 12 ticks/day = 4320 ticks (3 in-game years at 4 seasons × 30 days).
+    engine.stepTicks(4320);
     expect(unlocks).toHaveBeenCalled();
   });
 

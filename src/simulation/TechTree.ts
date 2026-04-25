@@ -136,31 +136,32 @@ export const NODE_PREREQS: Readonly<Record<TechNode, readonly TechNode[]>> = Obj
 // ---- Costs (research POINTS) ----
 
 /**
- * Cost to unlock each node. Lifted ~10× over the original `docs/TECH_TREE.md`
- * single-source ticks values to absorb the multi-source RP system. With a
- * 7-agent community, T1 unlocks at ~120 in-game days; the full tree to T9
- * along the shortest path takes 25–35 in-game years.
+ * Cost to unlock each node. v3.x/balance/7 lifted these another 3× over
+ * the previous balance (15000 RP for T1 vs 5000) so a full T0→T9 run at
+ * 10× speed takes ~30–40 minutes of real wall-clock time. Pacing target:
+ * Year 1 = survival only; Year 2-3 = first instruments; Year 4-5 =
+ * mid-tree branching; Year 8-10 = advanced tiers; Year 12-15 = omniscience.
  */
 export const NODE_COST_TICKS: Readonly<Record<TechNode, number>> = Object.freeze({
   innate: 0,
-  thermometer: 5000,
-  precipwind: 4000,
-  barometer: 4000,
-  wind_patterns: 3000,
-  soil_moisture: 3000,
-  hygrometer: 3000,
-  pressure_tendency: 3000,
-  station: 6000,
-  pattern_analysis: 6000,
-  communication: 8000,
-  signal_tower: 4000,
-  shared_records: 4000,
-  observation_network: 10000,
-  upper_air: 6000,
-  spatial_coverage: 6000,
-  circulation_maps: 8000,
-  numerical_prediction: 10000,
-  omniscience: 12000,
+  thermometer: 15000,
+  precipwind: 12000,
+  barometer: 12000,
+  wind_patterns: 9000,
+  soil_moisture: 9000,
+  hygrometer: 9000,
+  pressure_tendency: 9000,
+  station: 18000,
+  pattern_analysis: 18000,
+  communication: 24000,
+  signal_tower: 12000,
+  shared_records: 12000,
+  observation_network: 30000,
+  upper_air: 18000,
+  spatial_coverage: 18000,
+  circulation_maps: 24000,
+  numerical_prediction: 30000,
+  omniscience: 36000,
 });
 
 /** Legacy alias kept so old tests that index by tier number still work. */

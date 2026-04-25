@@ -47,10 +47,9 @@ describe('Phase 1D — multi-settlement + tech tree', () => {
     // fires `tech_unlocked` with tier 1 exactly, given the exponential cost
     // curve introduced in the post-1D polish pass.
     community.research.contribute(
-      // v3.x — costs were lifted 10× to absorb the multi-source RP system.
-      // Enough RP to cross Tier 1 (cost 5000) but not Tier 2 (next slot
-      // costs 4500; remainder after T1 unlock is ~500, well short).
-      5500,
+      // v3.x/balance/7 — Tier 1 = 15000 RP; T2 next slot = 12000 RP.
+      // 16000 RP crosses T1 (1000 RP remainder, well short of T2).
+      16000,
       engine.events,
       0,
     );
