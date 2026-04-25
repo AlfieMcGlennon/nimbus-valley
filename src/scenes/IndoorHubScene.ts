@@ -18,7 +18,7 @@ import Phaser from 'phaser';
 
 import type { ArchetypeId } from '@/data';
 import type { Agent, SimulationEngine } from '@/simulation';
-import { TIER_META } from '@/simulation';
+import { NODE_META, TIER_META, type TechNode } from '@/simulation';
 import type { SelectionStore } from '@/ui';
 
 import { instrumentSprite, villagerSprite, weatherGlyph } from './pixelArt';
@@ -132,6 +132,40 @@ interface AgentWalker {
   frameCount: number;
 }
 
+/**
+ * Real-world history blurbs shown in the celebration overlay's "Learn more"
+ * disclosure. Concise — ~50 words each — so they read in a single beat
+ * without slowing the player down. These are educational asides, not
+ * lecture material.
+ */
+const HISTORY_FOR_NODE: Readonly<Record<string, string>> = {
+  thermometer:
+    'The mercury thermometer was perfected by Daniel Gabriel Fahrenheit in 1714. For the first time, temperature could be precisely measured and compared between places — the foundation of scientific meteorology.',
+  precipwind:
+    'Robert Hooke designed the first practical anemometer in 1664; rain gauges were standardised by Christopher Wren around the same era. Together they made wind and water quantifiable, not just felt.',
+  barometer:
+    'Evangelista Torricelli built the first barometer in 1643. Within a century, falling pressure was understood as a precursor to storms — the first instrument that could see the weather coming before it arrived.',
+  station:
+    'The Stevenson screen was invented in the 1860s by Thomas Stevenson — Robert Louis Stevenson\'s father. It shelters instruments from sun and rain so readings reflect the ambient air, not the box.',
+  communication:
+    'The 1850s telegraph let weather reports travel faster than the storms themselves. Robert FitzRoy used these networks to issue the first storm warnings to ships in 1861 — the birth of forecasting as public service.',
+  circulation:
+    'In the 1940s upper-air balloons revealed the jet stream and the great circulation of the atmosphere. The Rossby wave model explained why mid-latitude weather moves the way it does.',
+  omniscience:
+    'Modern numerical weather prediction couples thousands of stations, satellites, and radars into a single physics simulation. The valley\'s instrument network has reached the same coverage that produced the first reliable global forecasts.',
+};
+
+/** Which instrument sprites illustrate each node in the celebration. */
+const ILLUSTRATION_FOR_NODE: Readonly<Record<string, readonly string[]>> = {
+  thermometer: ['thermometer'],
+  precipwind: ['rain_gauge', 'anemometer', 'wind_vane'],
+  barometer: ['barometer'],
+  station: ['stevenson_screen', 'hygrometer'],
+  communication: ['signal_tower'],
+  circulation: ['observatory', 'radar'],
+  omniscience: ['observatory', 'barometer', 'thermometer'],
+};
+
 export class IndoorHubScene extends Phaser.Scene {
   private engine!: SimulationEngine;
   private selection!: SelectionStore;
@@ -228,7 +262,7 @@ export class IndoorHubScene extends Phaser.Scene {
     this.engine.events.on('agent_action', (ev) => {
       this.lastAction.set(ev.agentId, { action: ev.action, tick: ev.tick });
     });
-    this.engine.events.on('tech_unlocked', (ev) => this.openTierCelebration(ev.tier));
+    this.engine.events.on('tech_unlocked', (ev) => this.openTierCelebration(ev.tier, ev.node));
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!this.visible) return;
@@ -805,8 +839,11 @@ export class IndoorHubScene extends Phaser.Scene {
   // --------------------------------------------------------------------
   // Tier-unlock celebration — pauses the engine until dismissed.
 
-  private openTierCelebration(tier: number): void {
-    const meta = TIER_META[tier as 0 | 1 | 2 | 3 | 4 | 5 | 6];
+  private openTierCelebration(tier: number, node?: string): void {
+    // Prefer node-keyed meta so communication and circulation produce
+    // distinct celebrations.
+    const nodeMeta = node ? NODE_META[node as TechNode] : undefined;
+    const meta = nodeMeta ?? TIER_META[tier as 0 | 1 | 2 | 3 | 4 | 5 | 6];
     if (!meta) return;
     // Pause the engine. Remember the previous speed so we can restore it.
     if (!this.pauseLatched) {
@@ -824,9 +861,15 @@ export class IndoorHubScene extends Phaser.Scene {
     panel.className = 'nv-hub-panel nv-hub-celebrate-panel';
     scrim.appendChild(panel);
 
+    // Pixel-art instrument illustration. The instrument sprite is rendered
+    // at large scale via image-rendering: pixelated.
+    const illoNode = nodeMeta?.node ?? null;
+    const illustration = this.makeCelebrationIllustration(illoNode);
+    if (illustration) panel.appendChild(illustration);
+
     const eyebrow = document.createElement('div');
     eyebrow.className = 'nv-hub-eyebrow';
-    eyebrow.textContent = `Year ${this.engine.year}, day ${this.engine.gameDay}`;
+    eyebrow.textContent = `Year ${this.engine.year}, Day ${this.engine.gameDay}`;
     panel.appendChild(eyebrow);
 
     const title = document.createElement('h2');
@@ -845,10 +888,39 @@ export class IndoorHubScene extends Phaser.Scene {
     sub.textContent = meta.grants;
     panel.appendChild(sub);
 
+    // Skill estimate — composite before / projected after.
+    const composite = this.currentMeanComposite();
+    const projection = this.projectedComposite(composite, illoNode);
+    if (composite > 0 || projection > 0) {
+      const skillRow = document.createElement('div');
+      skillRow.className = 'nv-hub-skill-row';
+      skillRow.innerHTML =
+        `<span class="nv-hub-skill-label">Forecast skill</span>` +
+        `<span class="nv-hub-skill-from">${Math.round(composite * 100)}%</span>` +
+        `<span class="nv-hub-skill-arrow">→</span>` +
+        `<span class="nv-hub-skill-to">~${Math.round(projection * 100)}% with this instrument</span>`;
+      panel.appendChild(skillRow);
+    }
+
+    // Expandable real-world history.
+    const history = HISTORY_FOR_NODE[illoNode ?? ''];
+    if (history) {
+      const details = document.createElement('details');
+      details.className = 'nv-hub-history';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Learn more — a note from the historians';
+      details.appendChild(summary);
+      const body = document.createElement('div');
+      body.className = 'nv-hub-history-body';
+      body.textContent = history;
+      details.appendChild(body);
+      panel.appendChild(details);
+    }
+
     const resume = document.createElement('button');
     resume.className = 'nv-hub-resume';
     resume.type = 'button';
-    resume.textContent = 'Resume the valley';
+    resume.textContent = 'Resume the Valley';
     panel.appendChild(resume);
 
     const cleanup = (): void => {
@@ -866,6 +938,52 @@ export class IndoorHubScene extends Phaser.Scene {
     };
     window.addEventListener('keydown', keyHandler);
     this.activePanelCleanup = cleanup;
+  }
+
+  /** Build the pixel-art illustration for a celebration. Each instrument
+   *  node maps to one or two instrument sprites scaled up large. */
+  private makeCelebrationIllustration(node: string | null): HTMLElement | null {
+    const kinds = ILLUSTRATION_FOR_NODE[node ?? ''];
+    if (!kinds || kinds.length === 0) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'nv-hub-illustration';
+    for (const kind of kinds) {
+      const canvas = instrumentSprite(kind as Parameters<typeof instrumentSprite>[0]);
+      const img = document.createElement('img');
+      img.src = canvas.toDataURL();
+      img.className = 'nv-hub-illustration-img';
+      img.alt = kind;
+      wrap.appendChild(img);
+    }
+    return wrap;
+  }
+
+  /** Mean composite skill across living agents — for the "before" number. */
+  private currentMeanComposite(): number {
+    let sum = 0;
+    let n = 0;
+    for (const agent of this.engine.livingAgents()) {
+      const s = this.engine.predictions.agentSkill(agent.id);
+      if (s.samples >= 5) { sum += s.composite; n++; }
+    }
+    return n > 0 ? sum / n : 0;
+  }
+
+  /** Coarse projection — how much the new instrument typically adds to
+   *  composite skill, calibrated against the per-variable accuracy weights
+   *  in PredictionTracker. Returns a clamped target in [composite+0.02, 0.95]. */
+  private projectedComposite(current: number, node: string | null): number {
+    const bumps: Record<string, number> = {
+      thermometer: 0.10,
+      precipwind: 0.06,
+      barometer: 0.10,
+      station: 0.05,
+      communication: 0.05,
+      circulation: 0.06,
+      omniscience: 0.08,
+    };
+    const bump = (node && bumps[node]) || 0.04;
+    return Math.max(current + bump * 0.5, Math.min(0.95, current + bump));
   }
 
   // --------------------------------------------------------------------

@@ -1595,6 +1595,17 @@ html, body {
   border: 1px solid var(--nv-hair-warm);
   border-radius: 2px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 162, 86, 0.4) transparent;
+}
+.nv-hub-panel::-webkit-scrollbar { width: 8px; }
+.nv-hub-panel::-webkit-scrollbar-track { background: transparent; }
+.nv-hub-panel::-webkit-scrollbar-thumb {
+  background: rgba(212, 162, 86, 0.35);
+  border-radius: 2px;
+}
+.nv-hub-panel::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 162, 86, 0.6);
 }
 .nv-hub-panel::before,
 .nv-hub-panel::after {
@@ -1723,14 +1734,102 @@ html, body {
 }
 
 /* Tier-unlock celebration — larger, brass-trimmed, glow. */
+.nv-hub-celebration {
+  /* Cover the FULL viewport, not just the map area, so nothing bleeds
+     through the celebration. */
+  position: fixed;
+  z-index: 1500;
+}
 .nv-hub-celebration .nv-hub-celebrate-panel {
-  width: min(540px, calc(100% - 40px));
+  width: min(560px, calc(100% - 40px));
   padding: 32px 40px 28px;
   text-align: center;
   background:
     radial-gradient(ellipse at top, rgba(240, 194, 102, 0.18) 0%, transparent 70%),
     var(--nv-bg-panel);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 48px rgba(240, 194, 102, 0.15);
+}
+.nv-hub-illustration {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 0 0 18px;
+  padding: 16px 8px;
+  background: rgba(8, 10, 19, 0.4);
+  border-top: 1px solid var(--nv-hair-warm);
+  border-bottom: 1px solid var(--nv-hair-warm);
+}
+.nv-hub-illustration-img {
+  width: 96px;
+  height: 96px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  filter: drop-shadow(0 0 8px rgba(240, 194, 102, 0.35));
+}
+.nv-hub-skill-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin: 16px 0 4px;
+  font-family: var(--nv-font-mono);
+  font-size: 12.5px;
+}
+.nv-hub-skill-label {
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 10.5px;
+}
+.nv-hub-skill-from {
+  color: var(--nv-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.nv-hub-skill-arrow {
+  color: var(--nv-brass);
+  margin: 0 4px;
+}
+.nv-hub-skill-to {
+  color: var(--nv-brass-bright);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nv-hub-history {
+  margin-top: 18px;
+  text-align: left;
+  border-top: 1px solid var(--nv-hair);
+  padding-top: 14px;
+}
+.nv-hub-history > summary {
+  cursor: pointer;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--nv-brass);
+  letter-spacing: 0.02em;
+  list-style: none;
+  outline: none;
+  user-select: none;
+}
+.nv-hub-history > summary::-webkit-details-marker { display: none; }
+.nv-hub-history > summary::before {
+  content: "▸ ";
+  color: var(--nv-brass);
+  display: inline-block;
+  width: 1em;
+  transition: transform 160ms ease;
+}
+.nv-hub-history[open] > summary::before { content: "▾ "; }
+.nv-hub-history-body {
+  margin-top: 10px;
+  padding: 10px 14px;
+  background: rgba(8, 10, 19, 0.5);
+  border-left: 2px solid var(--nv-brass);
+  font-family: var(--nv-font-display);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--nv-ink-soft);
 }
 .nv-hub-celebrate-title {
   font-size: 38px;
