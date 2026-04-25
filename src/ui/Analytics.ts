@@ -19,17 +19,20 @@ export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
 
   const popSvg = createSparkline('var(--nv-brass-bright)');
   const needsSvg = createSparkline('var(--nv-leaf)');
-  const skillSvg = createSparkline('var(--nv-frost)');
+  const skillSvg = createSparkline('var(--nv-brass)');
+  const tmaeSvg = createSparkline('var(--nv-frost)');
 
   host.appendChild(row('Population', popSvg.el));
   host.appendChild(row('Needs (mean)', needsSvg.el));
-  host.appendChild(row('Pred T-MAE', skillSvg.el));
+  host.appendChild(row('Forecast skill', skillSvg.el));
+  host.appendChild(row('T-MAE °C', tmaeSvg.el));
 
   let attachedCleanup: (() => void) | null = null;
 
   const attach = (engine: SimulationEngine): (() => void) => {
     const population: number[] = [];
     const meanNeeds: number[] = [];
+    const meanComposite: number[] = [];
     const meanTmae: number[] = [];
 
     const sample = (): void => {
@@ -37,6 +40,7 @@ export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
       population.push(living.length);
       if (living.length === 0) {
         meanNeeds.push(0);
+        meanComposite.push(0);
         meanTmae.push(0);
       } else {
         let sum = 0;
@@ -47,21 +51,31 @@ export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
         meanNeeds.push(sum / living.length);
         let tmaeSum = 0;
         let tmaeN = 0;
+        let compSum = 0;
+        let compN = 0;
         for (const a of living) {
           const skill = engine.predictions.agentSkill(a.id);
           if (skill.samples > 0) {
             tmaeSum += skill.meanTemperatureError;
             tmaeN += 1;
+            compSum += skill.composite;
+            compN += 1;
           }
         }
         meanTmae.push(tmaeN > 0 ? tmaeSum / tmaeN : 0);
+        meanComposite.push(compN > 0 ? compSum / compN : 0);
       }
       while (population.length > MAX_SAMPLES) population.shift();
       while (meanNeeds.length > MAX_SAMPLES) meanNeeds.shift();
+      while (meanComposite.length > MAX_SAMPLES) meanComposite.shift();
       while (meanTmae.length > MAX_SAMPLES) meanTmae.shift();
       popSvg.draw(population, `${population[population.length - 1]}`);
       needsSvg.draw(meanNeeds, meanNeeds[meanNeeds.length - 1]!.toFixed(2));
-      skillSvg.draw(meanTmae, meanTmae[meanTmae.length - 1]!.toFixed(2));
+      skillSvg.draw(
+        meanComposite,
+        `${Math.round((meanComposite[meanComposite.length - 1]! ?? 0) * 100)}%`,
+      );
+      tmaeSvg.draw(meanTmae, meanTmae[meanTmae.length - 1]!.toFixed(2));
     };
 
     let lastDay = -1;

@@ -18,12 +18,21 @@ import type { SimulationEngine } from '@/simulation';
 
 import { ensureStyles } from './styles';
 
-const TECH_LABELS: Readonly<Record<number, string>> = {
+const NODE_LABELS: Readonly<Record<string, string>> = {
+  thermometer: 'Thermometer unlocked',
+  precipwind: 'Rain gauge & anemometer unlocked',
+  barometer: 'Barometer unlocked',
+  station: 'Weather station unlocked',
+  communication: 'Communication networks unlocked',
+  circulation: 'Circulation charts unlocked',
+  omniscience: 'Omniscience reached',
+};
+const TIER_LABELS: Readonly<Record<number, string>> = {
   1: 'Thermometer unlocked',
   2: 'Rain gauge & anemometer unlocked',
   3: 'Barometer unlocked',
   4: 'Weather station unlocked',
-  5: 'Circulation charts unlocked',
+  5: 'Tier 5 research unlocked',
   6: 'Omniscience reached',
 };
 
@@ -101,7 +110,11 @@ export function mountGameOverOverlay(
     }
   });
   const unsubTech = engine.events.on('tech_unlocked', (ev) => {
-    const label = TECH_LABELS[ev.tier] ?? `Tier ${ev.tier} unlocked`;
+    // Prefer the node-specific label so communication and circulation
+    // (both numeric tier 5) get distinct timeline entries.
+    const label = (ev.node && NODE_LABELS[ev.node])
+      ?? TIER_LABELS[ev.tier]
+      ?? `Tier ${ev.tier} unlocked`;
     milestones.push({
       day: Math.floor(ev.tick / Math.max(1, engine.config.time.ticksPerDay)),
       label,

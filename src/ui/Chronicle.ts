@@ -14,7 +14,7 @@
 // deterministically from the tick so repeated events read fresh.
 
 import type { SimulationEngine } from '@/simulation';
-import { TIER_META } from '@/simulation';
+import { NODE_META, TIER_META, type TechNode } from '@/simulation';
 
 export type ChronicleSeverity = 'info' | 'celebration' | 'warning' | 'dirge';
 
@@ -198,9 +198,15 @@ export function attachChronicleDetectors(
 
   // Tech unlocks — evocative, instrument-named flavour per tier.
   unsubs.push(engine.events.on('tech_unlocked', (ev) => {
-    const meta = TIER_META[ev.tier as 0 | 1 | 2 | 3 | 4 | 5 | 6];
+    // Prefer the node-specific meta (sweep4/4) so the two Tier-5 branches
+    // — communication and circulation — produce DIFFERENT chronicle lines
+    // and unique kind keys. Fall back to the legacy tier-keyed meta only
+    // for events that didn't carry a node.
+    const nodeMeta = ev.node ? NODE_META[ev.node as TechNode] : undefined;
+    const meta = nodeMeta ?? TIER_META[ev.tier as 0 | 1 | 2 | 3 | 4 | 5 | 6];
+    const kind = ev.node ? `tech_${ev.node}` : `tech_${ev.tier}`;
     store.record(
-      `tech_${ev.tier}`,
+      kind,
       meta ? meta.chronicle : `Tier ${ev.tier} research complete.`,
       'celebration',
       ev.tick,
