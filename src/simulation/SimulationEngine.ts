@@ -104,6 +104,10 @@ const AGENT_MENTOR_SEED_SALT = 0x5afe_1337;
 
 /** Wood inventory required for an agent to build a house. */
 const HOUSE_WOOD_COST = 2;
+/** Wood spent per tick on a repair_building action. */
+const REPAIR_WOOD_COST = 0.5;
+/** Condition restored per repair tick. */
+const REPAIR_CONDITION_PER_TICK = 0.10;
 
 /**
  * Research-point rates and amounts. Multi-source RP system (v3.x) replaces
@@ -1091,6 +1095,13 @@ export class SimulationEngine {
       actions.push({ kind: 'share_observation', targetAgentId: 0 });
     }
 
+    // v3.x — Repair building: agent stands on a damaged building tile and
+    // carries enough wood. Restores 10% per tick — see applyActionSideEffects.
+    const here = this.buildings.at(agent.x, agent.y);
+    if (here && here.condition < 1 && agent.inventory.wood >= REPAIR_WOOD_COST) {
+      actions.push({ kind: 'repair_building' });
+    }
+
     return actions;
   }
 
@@ -1154,6 +1165,15 @@ export class SimulationEngine {
         if (t - lastRead < RP_INSTRUMENT_COOLDOWN) break;
         agent.lastInstrumentReadAt.set(inst.id, t);
         community.research.contribute(RP_INSTRUMENT_READ, this.events, t);
+        break;
+      }
+      case 'repair_building': {
+        const here = this.buildings.at(agent.x, agent.y);
+        if (!here || here.condition >= 1) break;
+        if (agent.inventory.wood < REPAIR_WOOD_COST) break;
+        agent.inventory.wood -= REPAIR_WOOD_COST;
+        this.buildings.repair(here.id, REPAIR_CONDITION_PER_TICK);
+        agent.activityNote = `repairing the ${here.kind}`;
         break;
       }
       case 'share_observation': {

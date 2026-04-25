@@ -31,6 +31,7 @@ export type Action =
   | { kind: 'share_observation'; targetAgentId: number }
   | { kind: 'research' }
   | { kind: 'read_instrument' }
+  | { kind: 'repair_building' }
   | { kind: 'use_tool'; tool: string };
 
 export type ActionKind = Action['kind'];

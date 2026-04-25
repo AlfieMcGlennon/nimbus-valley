@@ -455,6 +455,18 @@ html, body {
   font-size: 13px;
 }
 
+.nv-building-condition {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  padding: 1px 6px;
+  border-radius: 8px;
+  border: 1px solid currentColor;
+}
+.nv-cond-good { color: var(--nv-leaf); }
+.nv-cond-fair { color: var(--nv-brass); }
+.nv-cond-bad { color: var(--nv-storm); }
+
 .nv-roster-role {
   font-family: var(--nv-font-mono);
   font-size: 9.5px;

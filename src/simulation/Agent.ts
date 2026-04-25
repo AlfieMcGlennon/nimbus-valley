@@ -243,10 +243,11 @@ export class Agent {
       case 'share_observation':
       case 'research':
       case 'read_instrument':
+      case 'repair_building':
       case 'use_tool':
-        // 1B leaves these as state transitions handled by surrounding systems
-        // (Crops.plantAt, BuildingLayer.buildAt, etc.). The Agent records the
-        // intent; the systems apply the effect.
+        // Phase 1B leaves these as state transitions handled by surrounding
+        // systems (Crops.plantAt, BuildingLayer.buildAt / repair, etc.).
+        // The Agent records the intent; the systems apply the effect.
         break;
     }
     this.memory.append({ tick, type: 'action', action });

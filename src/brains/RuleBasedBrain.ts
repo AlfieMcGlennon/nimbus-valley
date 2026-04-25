@@ -218,6 +218,16 @@ export class RuleBasedBrain implements BrainInterface {
       }
     }
 
+    // v3.x Rule 2-pre — repair before research. If the agent is standing
+    // on a damaged building AND has wood AND no urgent needs, prioritise
+    // repair_building. This is what makes the storm/repair loop self-sustaining.
+    if (
+      needs.food > LOW && needs.water > LOW && needs.warmth > LOW && needs.energy > CRIT &&
+      available.some((a) => a.kind === 'repair_building')
+    ) {
+      return this.commit({ kind: 'repair_building' }, available);
+    }
+
     // Rule 2c — research when safe. If needs are fine, warmth is OK, and the
     // agent is standing at a research building, spend a tick on research.
     if (

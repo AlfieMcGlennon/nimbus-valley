@@ -245,6 +245,19 @@ function renderBuildingRow(b: Building, callbacks: RosterCallbacks): HTMLElement
   body.appendChild(sub);
   row.appendChild(body);
 
+  // v3.x — building condition. Coloured pill: green ≥ 75%, brass 25–75%,
+  // red < 25% (the SHELTER_CONDITION_THRESHOLD). Title attribute shows
+  // exact percentage on hover.
+  const meta = document.createElement('div');
+  meta.className = 'nv-roster-meta';
+  const conditionPct = Math.round(b.condition * 100);
+  const tone = b.condition >= 0.75 ? 'good'
+    : b.condition >= 0.25 ? 'fair'
+    : 'bad';
+  meta.innerHTML = `<div class="nv-building-condition nv-cond-${tone}">${conditionPct}%</div>`;
+  row.title = `Condition: ${conditionPct}%`;
+  row.appendChild(meta);
+
   row.addEventListener('click', () => callbacks.focus({ x: b.x, y: b.y }));
   return row;
 }
