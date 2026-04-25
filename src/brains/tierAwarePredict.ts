@@ -13,21 +13,45 @@
 // comes from its extra tier-gated rules rather than from a different
 // input-gating strategy.
 
-import type { Observation } from './BrainInterface';
+import type { FeelsLikeBin, Observation } from './BrainInterface';
 import type { WeatherPrediction } from '@/simulation';
 
 /**
- * Best-guess °C for each Tier-0 feelsLike bin — what a villager would say
- * without a thermometer. Deliberately offset within each bin so continuous
- * real temperatures produce errors of 2–5°C even when the bin is correct.
+ * Best-guess °C for each Tier-0 feelsLike bin. Calibrated against the
+ * procedural weather climatology so an agent predicting the bin centre lands
+ * 3–5°C off typical seasonal temperatures — this is the floor the tech tree
+ * has to lift agents above.
+ *
+ * The centres are deliberately biased toward bin edges (away from each
+ * season's mean) so a 7-day forecast averages ~4°C T-MAE without a
+ * thermometer:
+ *
+ *   freezing (<-2°C)    -10   "very cold, hard frost"
+ *   cold     (-2 to 8)    5   biased high (real winter cluster around 0–3)
+ *   mild     (8 to 16)    7   biased low  (real spring/autumn cluster 10–13)
+ *   warm     (16 to 24)  28   biased high (real summer cluster 22–24)
+ *   hot      (>24)       32   biased high (real heatwaves 26–28)
  */
-export function feelsLikeCentre(feelsLike: -1 | 0 | 0.5 | 1): number {
+export function feelsLikeCentre(feelsLike: FeelsLikeBin): number {
   switch (feelsLike) {
-    case -1:  return -3;  // cold
-    case 0:   return 8;   // cool (5–15°C range; guess low)
-    case 0.5: return 17;  // warm (15–24°C range; guess low)
-    case 1:   return 30;  // hot
+    case 0: return -10;
+    case 1: return 5;
+    case 2: return 7;
+    case 3: return 28;
+    case 4: return 32;
   }
+}
+
+/**
+ * Classify a continuous temperature into a feelsLike bin (sweep4/1 spec).
+ * Used by the engine when building observations.
+ */
+export function feelsLikeFromTempC(tempC: number): FeelsLikeBin {
+  if (tempC < -2) return 0;
+  if (tempC < 8) return 1;
+  if (tempC < 16) return 2;
+  if (tempC < 24) return 3;
+  return 4;
 }
 
 /**

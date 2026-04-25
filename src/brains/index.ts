@@ -12,3 +12,4 @@ export * from './PPOBrain';
 export * from './BrainFactory';
 export * from './actionCanon';
 export * from './encoding';
+export * from './tierAwarePredict';

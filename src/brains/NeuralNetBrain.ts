@@ -21,6 +21,7 @@
 import { Mlp, type MlpSnapshot } from './nn/Mlp';
 import { OBS_DIM, encodeObservation } from './encoding';
 import { RuleBasedBrain } from './RuleBasedBrain';
+import { tierAwarePersistenceForecast } from './tierAwarePredict';
 import type {
   Action,
   BrainInspectionData,
@@ -103,6 +104,13 @@ export class NeuralNetBrain implements BrainInterface {
       return this.lastPrediction;
     }
     const tiers = obs.unlockedTiers;
+    // Tier 0: NN must use the same coarse feelsLike bin centre as every
+    // other brain — without a thermometer there is no real temperature
+    // signal, so its MLP output is meaningless and would let it cheat.
+    if (!tiers.includes(1)) {
+      this.lastPrediction = tierAwarePersistenceForecast(obs, forTick, 0.12);
+      return this.lastPrediction;
+    }
     const tempC = denormTemp(nn[0]!);
     const precip = Math.max(0, Math.min(1, nn[1]!));
     const humidity = Math.max(0, Math.min(1, nn[2]!));

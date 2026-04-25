@@ -226,9 +226,11 @@ export function stateKeyOf(obs: Observation): string {
   // they're zero. Use tier0Sense bins instead so the Q-table still has
   // meaningful state coverage before the thermometer unlocks. At Tier 1+
   // the numerical temperatureC kicks in with a finer 3-bin split.
+  // Tier 0 fallback: use the 5-bin feelsLike directly. Tier 1+ uses the
+  // continuous 3-bin temperature split.
   const tempBucket = obs.unlockedTiers.includes(1)
     ? bucketTemp(obs.localWeather.temperatureC)
-    : (obs.tier0Sense.feelsLike === -1 ? 0 : obs.tier0Sense.feelsLike === 1 ? 2 : 1);
+    : obs.tier0Sense.feelsLike;
   const wetBucket = obs.unlockedTiers.includes(2)
     ? (obs.localWeather.precipitation > 0.2 ? 1 : 0)
     : obs.tier0Sense.isWet;

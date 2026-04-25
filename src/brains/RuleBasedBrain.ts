@@ -200,7 +200,9 @@ export class RuleBasedBrain implements BrainInterface {
     // Uses tier0Sense so the check works even without a thermometer — a
     // villager can tell whether today "feels cold" by hand.
     if (obs.season === 'winter' && !obs.inShelter) {
-      const mildWinter = obs.tier0Sense.feelsLike >= 0;
+      // Mild winter day: feelsLike bin ≥ 2 (mild / warm / hot — not
+      // freezing or cold).
+      const mildWinter = obs.tier0Sense.feelsLike >= 2;
       const curious = curiosity > 0.7;
       if (!(mildWinter && curious)) {
         if (available.some((a) => a.kind === 'seek_shelter')) {

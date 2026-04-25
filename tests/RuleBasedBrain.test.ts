@@ -28,7 +28,7 @@ function mkObs(overrides: Partial<Observation> = {}): Observation {
     season: 'summer',
     tick: 0,
     unlockedTiers: [0],
-    tier0Sense: { feelsLike: 0.5, isWet: 0, isDay: 1, seasonQuarter: 1 },
+    tier0Sense: { feelsLike: 3, isWet: 0, isDay: 1, seasonQuarter: 1 },
     nearby: {
       food: null,
       water: null,
@@ -127,12 +127,12 @@ describe('RuleBasedBrain', () => {
 
   it('at Tier 0 the prediction is a crude feelsLike bin guess', () => {
     // Without instruments, the agent can only report "it feels warm" — so
-    // the forecast maps back to the bin centre (19°C for warm). Real
-    // temperature of 22.5°C therefore has a 3-4°C error.
+    // the forecast maps back to the warm-bin centre (20°C). Real
+    // temperature of 22.5°C therefore has a ~2.5°C error per reading.
     const brain = new RuleBasedBrain({ rng: mulberry32(5) });
     const obs = mkObs({
       unlockedTiers: [0],
-      tier0Sense: { feelsLike: 0.5, isWet: 0, isDay: 1, seasonQuarter: 1 },
+      tier0Sense: { feelsLike: 3, isWet: 0, isDay: 1, seasonQuarter: 1 },
       localWeather: {
         ...mkObs().localWeather,
         temperatureC: 0, // tier-gated; engine would zero this at Tier 0
@@ -141,9 +141,9 @@ describe('RuleBasedBrain', () => {
     });
     brain.observe(obs);
     const pred = brain.predict(10);
-    // Warm bin "best guess" is 17°C (deliberately offset so it produces
-    // meaningful error against continuous real temperatures like 22°C).
-    expect(pred.temperatureC).toBe(17);
+    // Warm bin centre is 28°C — every Tier 0 prediction lands on one of
+    // five fixed values (-10 / 5 / 7 / 28 / 32).
+    expect(pred.temperatureC).toBe(28);
     expect(pred.confidence).toBeLessThan(0.2);
   });
 

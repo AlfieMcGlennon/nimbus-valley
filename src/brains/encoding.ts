@@ -78,8 +78,8 @@ export function encodeObservation(obs: Observation, out?: Float32Array): Float32
   // as a cyclic signal that brains can pick up.
   a[21] = (obs.tick % 1000) / 1000;
   // Tier-0 qualitative senses — always populated regardless of instruments.
-  // feelsLike is already in [-1, 1] so map directly.
-  a[22] = obs.tier0Sense.feelsLike;
+  // feelsLike is a 5-bin integer 0..4 — normalise to [0, 1].
+  a[22] = obs.tier0Sense.feelsLike / 4;
   a[23] = obs.tier0Sense.isWet;
   a[24] = obs.tier0Sense.isDay;
   return a;

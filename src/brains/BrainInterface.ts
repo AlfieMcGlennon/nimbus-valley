@@ -38,18 +38,25 @@ export type ActionKind = Action['kind'];
 /**
  * Qualitative "bare-eyes" senses always available to every agent, regardless
  * of tech tier. This is the Tier-0 sensory channel — no instruments required.
- * The spec's Tier-0 list: temperature feel, wet/dry, light/dark, season
- * estimate. See `localWeather` for the tier-gated numerical counterpart.
+ *
+ * `feelsLike` uses 5 wide, deliberately imprecise bins (sweep4/1). Each bin
+ * spans roughly 10°C, so an agent predicting the bin centre gets a 3–5°C
+ * baseline error against continuous real temperatures — and that error
+ * cannot shrink without a thermometer. This is the floor the tech tree is
+ * supposed to lift agents above.
+ *
+ * Bin boundaries:
+ *    0 freezing  — below -2°C
+ *    1 cold      — -2 to 8°C
+ *    2 mild      — 8 to 16°C
+ *    3 warm      — 16 to 24°C
+ *    4 hot       — above 24°C
  */
+export type FeelsLikeBin = 0 | 1 | 2 | 3 | 4;
+
 export interface Tier0Sense {
-  /**
-   * Coarse temperature sensation:
-   *   -1 cold (≤ 5°C)
-   *    0 cool (5–15°C)
-   *    0.5 warm (15–24°C)
-   *    1 hot (> 24°C)
-   */
-  feelsLike: -1 | 0 | 0.5 | 1;
+  /** 5-bin coarse temperature sensation (see FeelsLikeBin). */
+  feelsLike: FeelsLikeBin;
   /** 1 if rain/sleet/snow is currently falling on this tile, 0 otherwise. */
   isWet: 0 | 1;
   /** 1 during the light half of the day cycle, 0 during the dark half. */

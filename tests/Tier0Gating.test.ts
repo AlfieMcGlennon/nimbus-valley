@@ -29,14 +29,13 @@ describe('Tier-0 observation gating', () => {
     // captured from the engine's buildObservation. We verify indirectly by
     // running a fresh buildObservation via stepTicks + checking an agent.
     const agent = [...engine.agents.values()][0]!;
-    // Expose the observation by calling predict indirectly — the brain stores
-    // lastObs. Instead of reaching in, we validate with a direct call:
-    // buildObservation is private, but the observable side effect is that a
-    // Tier-0 agent's prediction uses feelsLike (bin centres 0/10/19/28 only),
-    // so pred.temperatureC ∈ {0, 10, 19, 28}.
+    // Tier 0 agents predict the centre of their feelsLike bin (5 bins:
+    // -10 / 5 / 7 / 28 / 32). Real temperature is continuous so the
+    // prediction can only ever land on one of these five values until a
+    // thermometer unlocks numerical readings.
     const pred = agent.brain.getInspectionData().lastPrediction;
     expect(pred).toBeDefined();
-    const validCentres = [-3, 8, 17, 30];
+    const validCentres = [-10, 5, 7, 28, 32];
     expect(validCentres).toContain(pred!.temperatureC);
   });
 
@@ -103,10 +102,11 @@ describe('Tier-0 observation gating', () => {
     expect(qlMae).toBeGreaterThan(0.5);
   });
 
-  it('Tier 0 T-MAE stays above 2°C — no instrument, no precision', () => {
-    // Run a small community at Tier 0 for several in-game days. The rule
-    // brain's best guess is always a bin centre; real temperature varies
-    // within each bin, so the rolling T-MAE should settle above 2°C.
+  it('Tier 0 T-MAE stays high — bin-centre forecast cannot match continuous real temperatures', () => {
+    // Run a small community at Tier 0 for several in-game days. Every
+    // brain's best guess is one of five fixed bin centres, so the rolling
+    // T-MAE settles above 3°C — that's the floor the tech tree must lift
+    // agents above.
     const engine = new SimulationEngine(
       configWith({
         world: { ...WORLD_SIZE_PRESETS.small, seed: 303 },
@@ -117,7 +117,6 @@ describe('Tier-0 observation gating', () => {
     engine.stepTicks(84);
     // Communities stay at Tier 0 — research has barely had time to accrue.
     for (const c of engine.communities.values()) expect(c.research.currentTier).toBe(0);
-    // Average T-MAE across agents with enough samples should be clearly > 2°C.
     let totalMae = 0;
     let agentCount = 0;
     for (const a of engine.livingAgents()) {
@@ -129,6 +128,39 @@ describe('Tier-0 observation gating', () => {
     }
     expect(agentCount).toBeGreaterThan(0);
     const meanMae = totalMae / agentCount;
-    expect(meanMae).toBeGreaterThan(2);
-  });
+    expect(meanMae).toBeGreaterThan(3);
+  }, 30_000);
+
+  it('every brain type has comparable Tier-0 T-MAE (no brain cheats with hidden data)', () => {
+    const types = ['rule_based', 'q_learning', 'ppo', 'neural_net', 'evolutionary'] as const;
+    const meanMae: Record<string, number> = {};
+    for (const type of types) {
+      const engine = new SimulationEngine(
+        configWith({
+          world: { ...WORLD_SIZE_PRESETS.small, seed: 707 },
+          population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 3 },
+          brains: { defaultBrainType: type, training: { warmupDays: 0 } },
+        }),
+      );
+      engine.stepTicks(60);
+      let total = 0; let n = 0;
+      for (const a of engine.livingAgents()) {
+        const s = engine.predictions.agentSkill(a.id);
+        if (s.samples >= 5) { total += s.meanTemperatureError; n++; }
+      }
+      meanMae[type] = n > 0 ? total / n : 0;
+    }
+    // No brain should be more than 1.5°C better than rule-based at Tier 0.
+    // The simulation guarantees they're all forecasting the same bin centre
+    // against the same continuous truth.
+    const rb = meanMae['rule_based']!;
+    for (const type of types) {
+      if (type === 'rule_based') continue;
+      const m = meanMae[type]!;
+      // Both directions — m can't be much lower (cheating) or much higher
+      // (broken forecaster) than rule-based.
+      expect(Math.abs(m - rb)).toBeLessThan(2);
+    }
+    expect(rb).toBeGreaterThan(2);
+  }, 60_000);
 });

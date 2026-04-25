@@ -37,7 +37,7 @@ function mkObs(
     season: 'spring',
     tick,
     unlockedTiers: [0],
-    tier0Sense: { feelsLike: 0, isWet: 0, isDay: 1, seasonQuarter: 0 },
+    tier0Sense: { feelsLike: 2, isWet: 0, isDay: 1, seasonQuarter: 0 },
     nearby: {
       food: null,
       water: null,

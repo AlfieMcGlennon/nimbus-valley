@@ -60,6 +60,7 @@ import {
   EvolutionaryPopulation,
   createBrain,
   deserializeBrain,
+  feelsLikeFromTempC,
 } from '@/brains';
 import type {
   Action,
@@ -634,12 +635,9 @@ export class SimulationEngine {
     const unlockedNodes = community?.research.unlocked ?? new Set<string>();
     const has = (node: string): boolean => unlockedNodes.has(node);
 
-    // --- Qualitative Tier-0 senses — always available. ---
-    const feelsLike: -1 | 0 | 0.5 | 1 =
-      tile.temperatureC <= 5   ? -1 :
-      tile.temperatureC < 15   ?  0 :
-      tile.temperatureC < 24   ?  0.5 :
-                                  1;
+    // --- Qualitative Tier-0 senses — always available. 5 wide bins so an
+    // agent predicting the bin centre has 3–5°C unavoidable error. ---
+    const feelsLike = feelsLikeFromTempC(tile.temperatureC);
     const isDay = (t % this.config.time.ticksPerDay) < this.config.time.ticksPerDay / 2 ? 1 : 0;
     const tier0Sense = {
       feelsLike,
