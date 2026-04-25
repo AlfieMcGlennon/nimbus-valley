@@ -14,6 +14,7 @@ import { mountChronicleLog } from './ChronicleLog';
 import { mountTechTreePanel } from './TechTreePanel';
 import { mountRolesPanel } from './RolesPanel';
 import { mountResearchPanel } from './ResearchPanel';
+import { mountForecastPanel } from './ForecastPanel';
 import type { ChronicleStore } from './Chronicle';
 import type { SelectionStore } from './selection';
 
@@ -36,6 +37,10 @@ export function mountDashboard(
   const researchSection = section('Research progress');
   const researchCleanup = mountResearchPanel(researchSection, engine);
   container.appendChild(researchSection);
+
+  const forecastSection = section('Forecast skill');
+  const forecastCleanup = mountForecastPanel(forecastSection, engine);
+  container.appendChild(forecastSection);
 
   const analyticsSection = section('Signals');
   const analyticsHandle = mountAnalytics(analyticsSection);
@@ -89,6 +94,7 @@ export function mountDashboard(
     chronicleCleanup();
     rolesCleanup();
     researchCleanup();
+    forecastCleanup();
     container.remove();
   };
 }

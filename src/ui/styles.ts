@@ -175,6 +175,19 @@ html, body {
   border-radius: 2px;
   animation: nv-pulse 1.8s ease-in-out infinite;
 }
+/* v3.x — colour-coded extreme banners. */
+.nv-hud-extreme[data-kind="storm"]    { color: var(--nv-storm); border-color: var(--nv-storm); background: rgba(216, 79, 79, 0.08); }
+.nv-hud-extreme[data-kind="heatwave"] { color: var(--nv-heat);  border-color: var(--nv-heat);  background: rgba(230, 138, 74, 0.08); }
+.nv-hud-extreme[data-kind="frost"]    { color: var(--nv-frost); border-color: var(--nv-frost); background: rgba(125, 180, 205, 0.10); }
+.nv-hud-extreme[data-kind="drought"]  { color: #b4843c; border-color: #b4843c; background: rgba(180, 132, 60, 0.10); }
+/* "info" kind is the calm post-event "forecast value" banner. */
+.nv-hud-extreme[data-kind="info"] {
+  color: var(--nv-brass-bright);
+  border-color: var(--nv-brass);
+  background: rgba(212, 162, 86, 0.08);
+  animation: none;
+  text-transform: none;
+}
 @keyframes nv-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
@@ -678,6 +691,67 @@ html, body {
   background: var(--nv-brass);
   color: #0a0d17;
 }
+
+/* Dashboard "Forecast skill" panel — composite as the headline number. */
+.nv-forecast-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 6px;
+}
+.nv-forecast-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  border: 1px solid rgba(212, 162, 86, 0.20);
+  border-radius: 3px;
+  background: rgba(212, 162, 86, 0.05);
+  padding: 12px 14px;
+}
+.nv-forecast-composite {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 38px;
+  line-height: 1;
+  color: var(--nv-brass-bright);
+  text-shadow: 0 1px 4px rgba(212, 162, 86, 0.3);
+  letter-spacing: 0.01em;
+}
+.nv-forecast-support {
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  color: var(--nv-ink-soft);
+  letter-spacing: 0.04em;
+}
+.nv-forecast-breakdown {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+}
+.nv-forecast-breakdown summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--nv-brass);
+  padding: 4px 0;
+  list-style: none;
+}
+.nv-forecast-breakdown summary::before { content: '✦ '; }
+.nv-forecast-breakdown-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 0;
+}
+.nv-forecast-row {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--nv-ink-soft);
+  letter-spacing: 0.03em;
+}
+.nv-forecast-row .lbl { color: var(--nv-ink-dim); }
+.nv-forecast-row .val { color: var(--nv-ink); }
 
 /* Dashboard "Research progress" panel. */
 .nv-research-panel {

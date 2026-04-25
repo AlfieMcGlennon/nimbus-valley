@@ -527,8 +527,15 @@ export class SimulationEngine {
           }
         }
       } else if (transition.phase === 'end') {
-        // Clear the matching warning so the HUD banner drops.
-        for (const c of this.communities.values()) c.warningsActive.delete(transition.kind);
+        // Snapshot the warned-state into a transient single-slot flag the
+        // HUD can read for its post-event "forecast value" banner, then
+        // clear the active set.
+        for (const c of this.communities.values()) {
+          c.lastWarnedKindOnEnd = c.warningsActive.has(transition.kind)
+            ? transition.kind
+            : null;
+          c.warningsActive.delete(transition.kind);
+        }
       }
     }
 

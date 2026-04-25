@@ -77,6 +77,14 @@ export class Community {
    */
   readonly warningsActive: Set<string> = new Set();
 
+  /**
+   * v3.x — transient "was this event predicted" flag set the moment an
+   * extreme event ends. The HUD reads it to compose the post-event
+   * "forecast value" banner. Single-slot — overwritten on each new
+   * end-of-event.
+   */
+  lastWarnedKindOnEnd: string | null = null;
+
   /** Cap on the knowledge base — beyond this we drop the oldest non-reflection. */
   static readonly KNOWLEDGE_CAPACITY = 50;
 

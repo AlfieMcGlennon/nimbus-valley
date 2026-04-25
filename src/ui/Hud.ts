@@ -83,7 +83,11 @@ export function mountHud(host: HTMLElement, engine: SimulationEngine, options: H
   host.appendChild(seasonStrip);
 
   const deaths: Partial<Record<string, number>> = {};
-  const activeExtreme = new Set<string>();
+  /** v3.x — coloured-banner extreme tracking. Maps kind → tick when started. */
+  const activeExtremeStarts = new Map<string, number>();
+  /** v3.x — short-lived "Storm predicted: damage reduced ~70%" banner queue. */
+  let valueBannerText: string | null = null;
+  let valueBannerUntilTick = -1;
 
   const render = (): void => {
     const season = engine.season;
@@ -95,11 +99,31 @@ export function mountHud(host: HTMLElement, engine: SimulationEngine, options: H
     const total = engine.agents.size;
     pop.innerHTML = `<strong>${living}</strong> <span style="color:var(--nv-ink-mute);">/</span> ${total}`;
     weather.textContent = `${r.temperatureC.toFixed(1)}°C · rain ${r.precipitation.toFixed(2)} · wind ${r.windSpeed.toFixed(1)} m/s`;
-    if (activeExtreme.size > 0) {
+    if (activeExtremeStarts.size > 0) {
       extreme.style.display = '';
-      extreme.textContent = [...activeExtreme].join(' · ');
+      const t = engine.tick;
+      const ticksPerDay = Math.max(1, engine.config.time.ticksPerDay);
+      // Compose: "Storm · day 2" — plural events join with " · ".
+      const labels: string[] = [];
+      let dominantKind = 'storm';
+      for (const [kind, startTick] of activeExtremeStarts) {
+        const days = Math.max(1, Math.floor((t - startTick) / ticksPerDay) + 1);
+        labels.push(`${kind} · day ${days}`);
+        dominantKind = kind;
+      }
+      extreme.textContent = labels.join(' · ');
+      // Replace the data-kind attribute so styles can colour-code.
+      extreme.dataset['kind'] = dominantKind;
+    } else if (valueBannerText && engine.tick < valueBannerUntilTick) {
+      // Show the post-event "forecast value" banner for ~3 days after the
+      // event ends. Treat it as a calmer informational pill rather than a
+      // glaring alert — kind=info.
+      extreme.style.display = '';
+      extreme.dataset['kind'] = 'info';
+      extreme.textContent = valueBannerText;
     } else {
       extreme.style.display = 'none';
+      delete extreme.dataset['kind'];
     }
     const lost = Object.entries(deaths).filter(([, n]) => (n ?? 0) > 0);
     tally.textContent = lost.length
@@ -116,8 +140,24 @@ export function mountHud(host: HTMLElement, engine: SimulationEngine, options: H
     render();
   });
   const unsubExtreme = engine.events.on('extreme_weather', (ev) => {
-    if (ev.phase === 'start') activeExtreme.add(ev.kind);
-    else activeExtreme.delete(ev.kind);
+    if (ev.phase === 'start') {
+      activeExtremeStarts.set(ev.kind, ev.tick);
+    } else {
+      activeExtremeStarts.delete(ev.kind);
+      // v3.x — Prediction-value banner: was the event warned for any
+      // community? If yes, show "Storm predicted: damage reduced ~70%";
+      // if no, show "Storm unpredicted: full impact". Lasts ~3 days.
+      let warnedSomewhere = false;
+      for (const c of engine.communities.values()) {
+        // The community's `warningsActive` set is cleared on the same
+        // event when phase=='end' fires *after* this handler. We check
+        // a one-tick-window flag set in the engine instead.
+        warnedSomewhere = warnedSomewhere || (c.lastWarnedKindOnEnd === ev.kind);
+      }
+      const damageWord = warnedSomewhere ? 'damage reduced ~70%' : 'full impact';
+      valueBannerText = `${ev.kind} ${warnedSomewhere ? 'predicted' : 'unpredicted'} — ${damageWord}`;
+      valueBannerUntilTick = ev.tick + Math.max(1, engine.config.time.ticksPerDay) * 3;
+    }
     render();
   });
 
