@@ -1089,6 +1089,30 @@ html, body {
   color: var(--nv-ink-soft);
   line-height: 1.5;
 }
+.nv-scenario-highlights {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.02em;
+}
+.nv-scenario-highlights li {
+  position: relative;
+  padding-left: 14px;
+}
+.nv-scenario-highlights li::before {
+  content: '✦';
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--nv-brass);
+  font-size: 9px;
+}
 .nv-scenario-btn {
   align-self: flex-end;
   background: transparent;

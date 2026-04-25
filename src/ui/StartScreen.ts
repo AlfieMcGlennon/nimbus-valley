@@ -59,6 +59,8 @@ interface ScenarioPreset {
   id: string;
   name: string;
   description: string;
+  /** Two or three short bullets describing what makes the scenario distinct. */
+  highlights: readonly string[];
   build(): StartResult;
 }
 
@@ -67,11 +69,16 @@ const SCENARIOS: ScenarioPreset[] = [
     id: 'twin-villages',
     name: 'Twin Villages',
     description:
-      'Two settlements on opposite ridges of the valley. Watch independent communities converge — or diverge.',
+      'Two settlements on opposite ridges of the valley share a sky but research independently. Will their tech trees converge?',
+    highlights: [
+      'Two communities, identical starting conditions',
+      'Independent research paths and instruments',
+      'Side-by-side comparison via Hive Mind view',
+    ],
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
       const settlements: SettlementConfig[] = [
-        { id: 'c-north', name: 'Northlea', location: { x: 0.3, y: 0.3 }, populationSize: 8, brainMix: { rule_based: 8 } },
+        { id: 'c-north', name: 'Northlea',  location: { x: 0.3, y: 0.3 }, populationSize: 8, brainMix: { rule_based: 8 } },
         { id: 'c-south', name: 'Southfold', location: { x: 0.7, y: 0.7 }, populationSize: 8, brainMix: { rule_based: 8 } },
       ];
       const config: GameConfig = {
@@ -87,7 +94,12 @@ const SCENARIOS: ScenarioPreset[] = [
     id: 'brain-battle',
     name: 'Brain Battle',
     description:
-      'Four villages, four brain types. Side-by-side comparison — whose learners survive longest?',
+      'Four villages, four brain types — Q-learning, PPO, neural net, evolutionary. Whose learners discover the weather first?',
+    highlights: [
+      'Four communities, one brain type each',
+      '32 villagers across the largest map',
+      'Live skill-over-time analytics',
+    ],
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
       const settlements: SettlementConfig[] = [
@@ -109,7 +121,12 @@ const SCENARIOS: ScenarioPreset[] = [
     id: 'harsh-winter',
     name: 'Harsh Winter',
     description:
-      'A small village begins in winter on a frozen valley. Every choice matters.',
+      'A small village begins in winter on a frozen valley. Every choice matters; every storm bites harder.',
+    highlights: [
+      'Begins mid-winter on a small frozen map',
+      'Extended 45-day seasons stretch the cold',
+      'Extreme-event rate dialled up 40%',
+    ],
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
       const config: GameConfig = {
@@ -124,18 +141,66 @@ const SCENARIOS: ScenarioPreset[] = [
     },
   },
   {
-    id: 'survival',
-    name: 'Survival Challenge',
+    id: 'long-game',
+    name: 'The Long Game',
     description:
-      'Autumn start, small population, intensified extremes. How long can the valley last?',
+      'Generations rise and fall. Lessons of the dead pass to the living. The village outlasts any one mind.',
+    highlights: [
+      'Generational respawn enabled — births replace deaths',
+      'Knowledge inheritance: brains clone from the best ancestor',
+      'A mixed-brain village built to run for decades',
+    ],
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
       const config: GameConfig = {
         ...DEFAULT_GAME_CONFIG,
-        world: { ...WORLD_SIZE_PRESETS.small, seed },
-        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 6 },
-        seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 2 },
-        weather: { ...DEFAULT_GAME_CONFIG.weather, extremeEventRateScale: 1.6 },
+        world: { ...WORLD_SIZE_PRESETS.medium, seed },
+        population: {
+          ...DEFAULT_GAME_CONFIG.population,
+          startingPopulation: 12,
+          respawn: {
+            enabled: true,
+            delayTicks: 240,
+            requiresFood: 4,
+            maxPerCommunity: 16,
+          },
+        },
+        brains: {
+          ...DEFAULT_GAME_CONFIG.brains,
+          defaultBrainType: 'rule_based',
+          inheritance: 'full',
+        },
+      };
+      return {
+        config,
+        brainMix: { rule_based: 6, q_learning: 3, evolutionary: 3 },
+      };
+    },
+  },
+  {
+    id: 'data-desert',
+    name: 'Data Desert',
+    description:
+      'A small village in a sparse climate. Few extremes, slow research, and a long road to the first instrument.',
+    highlights: [
+      'Tiny population — research progresses slowly',
+      'Half the usual extreme-event rate',
+      'Forecasting must lean on observation, not data',
+    ],
+    build() {
+      const seed = Math.floor(Math.random() * 0x7fff_ffff);
+      const config: GameConfig = {
+        ...DEFAULT_GAME_CONFIG,
+        world: { ...WORLD_SIZE_PRESETS.medium, seed },
+        population: {
+          ...DEFAULT_GAME_CONFIG.population,
+          startingPopulation: 6,
+        },
+        weather: {
+          ...DEFAULT_GAME_CONFIG.weather,
+          extremeEventRateScale: 0.5,
+        },
+        seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 0 },
       };
       return { config, brainMix: { rule_based: 6 } };
     },
@@ -289,13 +354,23 @@ function renderScenarios(onStart: StartScreenResultCallback): HTMLElement {
     const desc = document.createElement('div');
     desc.className = 'nv-scenario-desc';
     desc.textContent = s.description;
+    card.appendChild(name);
+    card.appendChild(desc);
+    if (s.highlights.length > 0) {
+      const highlights = document.createElement('ul');
+      highlights.className = 'nv-scenario-highlights';
+      for (const h of s.highlights) {
+        const li = document.createElement('li');
+        li.textContent = h;
+        highlights.appendChild(li);
+      }
+      card.appendChild(highlights);
+    }
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = 'Begin';
     btn.className = 'nv-scenario-btn';
     btn.addEventListener('click', () => onStart(s.build()));
-    card.appendChild(name);
-    card.appendChild(desc);
     card.appendChild(btn);
     el.appendChild(card);
   }
