@@ -53,6 +53,14 @@ import type {
   WeatherProvider,
   WeatherProviderSnapshot,
 } from './WeatherProvider';
+import {
+  applyBlobToTile,
+  blobBounds,
+  clampToPhysicalLimits,
+  snapshotBlob,
+  tickBlob,
+  type WeatherBlob,
+} from './WeatherBlob';
 
 const WEATHER_SEED_SALT = 0x71ee_ba11;
 const LOCAL_NOISE_SALT = 0x9017_10c0;
@@ -128,12 +136,32 @@ interface ExtremeCounters {
   droughtActive: boolean;
 }
 
+/**
+ * z500 steering regime. Determines the prevailing direction blobs are
+ * advected across the map. Switches every 30–60 ticks (synoptic-scale
+ * flow evolution). 'blocked' regimes near-stall the blobs so a low or
+ * high pressure feature can sit over the same area for many ticks.
+ */
+export type Z500Regime =
+  | 'westerly'
+  | 'southwesterly'
+  | 'northwesterly'
+  | 'blocked';
+
+interface SteeringState {
+  regime: Z500Regime;
+  ticksUntilSwitch: number;
+}
+
 interface Snapshot {
   tick: number;
   regional: RegionalState;
   counters: ExtremeCounters;
   active: ActiveExtremeEvent[];
   rngState: number;
+  blobs?: WeatherBlob[];
+  steering?: SteeringState;
+  blobIdCounter?: number;
 }
 
 export interface ProceduralWeatherInit {
@@ -175,10 +203,18 @@ export class ProceduralWeatherProvider implements WeatherProvider {
 
   private currentTick = 0;
   private currentSeason: Season = 'spring';
+  protected currentYearFraction = 0;
 
   /** Integrated advection offset in tile units; grows monotonically as wind blows. */
   private advectX = 0;
   private advectY = 0;
+
+  /** Active spatial weather blobs — moving perturbations on top of base state. */
+  private blobs: WeatherBlob[] = [];
+  /** z500 steering — picks where blobs spawn and which way they move. */
+  private steering: SteeringState = { regime: 'westerly', ticksUntilSwitch: 30 };
+  /** Monotonic counter for blob ids. Combined with the seed makes ids unique. */
+  private blobIdCounter = 0;
 
   constructor(init: ProceduralWeatherInit) {
     this.width = init.width;
@@ -226,10 +262,16 @@ export class ProceduralWeatherProvider implements WeatherProvider {
   step(tick: number, season: Season, yearFraction: number): void {
     this.currentTick = tick;
     this.currentSeason = season;
+    this.currentYearFraction = yearFraction;
     this.pendingTransitions = [];
 
     this.advanceRegionalState(season, yearFraction);
     this.populatePerTileFields();
+    // Blob system: advect existing blobs, spawn new ones, then sum their
+    // influence on top of the base per-tile field. The result is what
+    // agents and instruments observe at their tiles.
+    this.advanceBlobs();
+    this.applyBlobsToTileFields();
     this.updateSoilMoisture();
     this.updateExtremeEvents();
   }
@@ -332,6 +374,9 @@ export class ProceduralWeatherProvider implements WeatherProvider {
       counters: { ...this.counters },
       active: this.active.map((e) => ({ ...e })),
       rngState: this.rng.next() * 0x1_0000_0000, // best-effort capture
+      blobs: this.blobs.map(snapshotBlob),
+      steering: { ...this.steering },
+      blobIdCounter: this.blobIdCounter,
     };
     return { kind: 'procedural', data: snap };
   }
@@ -345,6 +390,13 @@ export class ProceduralWeatherProvider implements WeatherProvider {
     this.regionalState = { ...snap.regional };
     this.counters = { ...snap.counters };
     this.active = snap.active.map((e) => ({ ...e }));
+    // Spatial blob state — older saves predate this and won't have these
+    // fields, so default them. New saves restore the full blob population.
+    this.blobs = snap.blobs ? snap.blobs.map(snapshotBlob) : [];
+    this.steering = snap.steering
+      ? { ...snap.steering }
+      : { regime: 'westerly', ticksUntilSwitch: 30 };
+    this.blobIdCounter = snap.blobIdCounter ?? 0;
   }
 
   // ------------------------------------------------------------------
@@ -616,6 +668,131 @@ export class ProceduralWeatherProvider implements WeatherProvider {
     const intensity = idx >= 0 ? this.active[idx]!.intensity : 0;
     if (idx >= 0) this.active.splice(idx, 1);
     this.pendingTransitions.push({ kind, phase: 'end', intensity });
+  }
+
+  // ------------------------------------------------------------------
+  // Blob system
+
+  /** Read-only snapshot of the active blob list — used by renderer + tests. */
+  activeBlobs(): readonly WeatherBlob[] {
+    return this.blobs;
+  }
+
+  /** Current steering regime — used by the renderer + UI for the wind overlay. */
+  steeringRegime(): Z500Regime {
+    return this.steering.regime;
+  }
+
+  private advanceBlobs(): void {
+    // Move and decay existing blobs; drop any that have left the map or
+    // weakened below the perception floor.
+    const survivors: WeatherBlob[] = [];
+    for (const blob of this.blobs) {
+      if (tickBlob(blob, this.width, this.height)) survivors.push(blob);
+    }
+    this.blobs = survivors;
+
+    // Steering regime evolution: decrement the timer and switch when zero.
+    this.steering.ticksUntilSwitch -= 1;
+    if (this.steering.ticksUntilSwitch <= 0) {
+      this.steering.regime = this.pickNextRegime();
+      this.steering.ticksUntilSwitch = 30 + Math.floor(this.rng.nextFloat(0, 30));
+    }
+
+    // Spawning is delegated to a separate method so commit 2 can plug in
+    // the full spawn distribution without changing the per-tick advection.
+    this.spawnBlobs();
+  }
+
+  /**
+   * Sum every blob's contribution onto the per-tile fields in place. Each
+   * blob only touches tiles inside its 2× radius bounding box, so worst-case
+   * cost is ~O(N_blobs × radius²) — at radius 30 with 10 active blobs, ~36k
+   * tile updates per tick on the largest map. Trivial.
+   */
+  private applyBlobsToTileFields(): void {
+    if (this.blobs.length === 0) return;
+    // Per-tile working buffer reused across blobs so we don't allocate.
+    const tile = {
+      temperatureC: 0,
+      precipitation: 0,
+      pressureAnomalyHpa: 0,
+      windSpeed: 0,
+      humidity: 0,
+    };
+    for (const blob of this.blobs) {
+      const bb = blobBounds(blob, this.width, this.height);
+      for (let y = bb.yMin; y <= bb.yMax; y++) {
+        for (let x = bb.xMin; x <= bb.xMax; x++) {
+          // Read base values, derive scalar wind speed.
+          const baseU = this.windU.get(x, y);
+          const baseV = this.windV.get(x, y);
+          const baseSpeed = Math.hypot(baseU, baseV);
+          tile.temperatureC = this.temperature.get(x, y);
+          tile.precipitation = this.precipitation.get(x, y);
+          tile.pressureAnomalyHpa = this.pressure.get(x, y);
+          tile.windSpeed = baseSpeed;
+          tile.humidity = this.humidity.get(x, y);
+
+          applyBlobToTile(blob, x, y, tile);
+          clampToPhysicalLimits(tile);
+
+          this.temperature.set(x, y, tile.temperatureC);
+          this.precipitation.set(x, y, tile.precipitation);
+          this.pressure.set(x, y, tile.pressureAnomalyHpa);
+          this.humidity.set(x, y, tile.humidity);
+          // Wind: rebuild u/v from new scalar speed, preserving direction.
+          if (baseSpeed > 1e-4) {
+            const k = tile.windSpeed / baseSpeed;
+            this.windU.set(x, y, baseU * k);
+            this.windV.set(x, y, baseV * k);
+          } else {
+            // Calm base — push wind in the blob's direction of motion if any.
+            const blobSpeed = Math.hypot(blob.vx, blob.vy);
+            if (blobSpeed > 1e-4) {
+              const k = tile.windSpeed / blobSpeed;
+              this.windU.set(x, y, blob.vx * k);
+              this.windV.set(x, y, blob.vy * k);
+            }
+          }
+          // Cloud cover bumps with humidity + precip — rebuild post-blob.
+          const cloud = clamp01(tile.humidity * 0.8 + tile.precipitation * 0.6);
+          this.cloudCover.set(x, y, cloud);
+        }
+      }
+    }
+  }
+
+  private pickNextRegime(): Z500Regime {
+    // Westerlies dominate; blocked is rare. Tied loosely to z500 anomaly so
+    // a strongly positive z500 (high pressure) makes blocked more likely.
+    const z = this.regionalState.z500Anomaly;
+    const rand = this.rng.nextFloat(0, 1);
+    if (z > 0.6 && rand < 0.4) return 'blocked';
+    if (rand < 0.55) return 'westerly';
+    if (rand < 0.75) return 'southwesterly';
+    if (rand < 0.92) return 'northwesterly';
+    return 'blocked';
+  }
+
+  /**
+   * Stub — implementation lives in commit 2. The blob system functions
+   * fine without spawns (just empty over time); this keeps commit 1
+   * mechanical-only so the math is verifiable in isolation.
+   */
+  protected spawnBlobs(): void {
+    // overridden by full spawn logic in commit 2
+  }
+
+  /** Allocate a unique id for a freshly spawned blob. */
+  protected nextBlobId(prefix: string): string {
+    this.blobIdCounter += 1;
+    return `${prefix}-${this.blobIdCounter}`;
+  }
+
+  /** Push a blob into the active set. Used by spawn helpers and tests. */
+  protected addBlob(blob: WeatherBlob): void {
+    this.blobs.push(blob);
   }
 }
 

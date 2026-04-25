@@ -34,8 +34,17 @@ src/
 │   ├── Terrain.ts                        — TerrainType + isPassable/isFarmable/isShelter. COMPLETE
 │   ├── WeatherProvider.ts                — Swap-in interface for weather sources. COMPLETE
 │   ├── WeatherTypes.ts                   — Shared shapes + ExtremeEventKind + WeatherPrediction. COMPLETE
+│   ├── WeatherBlob.ts                     — Spatial weather perturbation system (v3.x/spatial).
+│   │                                       Discrete moving features (storm/cold_front/warm_front/
+│   │                                       heatwave/rain_band/drought_dome/fog/cold_pool) with
+│   │                                       Gaussian-falloff influence on per-tile weather.
+│   │                                       Helpers: tickBlob (advect+decay), applyBlobToTile,
+│   │                                       clampToPhysicalLimits, blobBounds, blobWeightAt. COMPLETE
 │   ├── ProceduralWeatherProvider.ts      — AR(1) regional + advecting fBm anomaly + emergent
-│   │                                       storm / heatwave / frost / drought. COMPLETE
+│   │                                       storm / heatwave / frost / drought. Plus a population
+│   │                                       of WeatherBlobs steered by a z500 regime; per-tile
+│   │                                       weather = base + sum of blob influences clamped to
+│   │                                       physical limits. COMPLETE
 │   ├── Season.ts                         — Calendar helpers. COMPLETE
 │   ├── EventBus.ts                       — Discriminated-union pub/sub covering 1A/1B/1C/1D events. COMPLETE
 │   ├── Memory.ts                         — Stanford-inspired MemoryStream (v2A). Append-only
