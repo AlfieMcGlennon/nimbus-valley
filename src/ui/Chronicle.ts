@@ -568,6 +568,43 @@ export function attachChronicleDetectors(
     );
   }));
 
+  // ---- Extreme-weather warnings (v3.x) ----
+  // When an agent's forecast accurately predicted an oncoming storm /
+  // heatwave / frost / drought, the engine fires `extreme_weather_warned`
+  // so Chronicle can credit them by name and tell the player the village
+  // had time to prepare.
+  unsubs.push(engine.events.on('extreme_weather_warned', (ev) => {
+    const agent = engine.agents.get(ev.predictedBy);
+    const name = agent?.name ?? `Agent #${ev.predictedBy}`;
+    const lines: Record<string, string[]> = {
+      storm: [
+        `${name}'s forecast warned of the coming storm — the village had time to prepare.`,
+        `${name} read the falling pressure right; the storm finds the valley already sheltered.`,
+      ],
+      heatwave: [
+        `${name} foresaw the heat — wells topped up, water set aside.`,
+        `${name}'s forecast caught the heatwave — the valley readies.`,
+      ],
+      frost: [
+        `${name} predicted the frost — crops are gathered before the white morning.`,
+        `${name} warned of the cold — the village pulls in early.`,
+      ],
+      drought: [
+        `${name} read the long dry spell ahead — the valley begins rationing.`,
+        `${name}'s forecast called the drought — wells and ditches are checked.`,
+      ],
+    };
+    const pool = lines[ev.kind] ?? [`${name}'s forecast warned of the coming ${ev.kind}.`];
+    store.record(
+      `warning_${ev.kind}`,
+      variant(ev.tick, `warning_${ev.kind}`, pool),
+      'celebration',
+      ev.tick,
+      day(ev.tick),
+      'weather',
+    );
+  }));
+
   // ---- Births (v3C respawns) ----
   // Initial spawns at tick 0 are part of "the village exists" backdrop and
   // not interesting for the chronicle. Later spawns are generational

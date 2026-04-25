@@ -223,6 +223,20 @@ export interface AgentRoleAssignedEvent extends BaseEvent {
 }
 
 /**
+ * v3.x — an agent's forecast accurately predicted an extreme-weather event
+ * about to start. The community gets a warning banner and agents start
+ * preparing (auto-shelter for storms, etc.). Fired once per
+ * (community × extreme kind × event start). Chronicle narrates it.
+ */
+export interface ExtremeWeatherWarnedEvent extends BaseEvent {
+  type: 'extreme_weather_warned';
+  kind: ExtremeEventKind;
+  communityId: string;
+  /** Agent whose prediction we credited. */
+  predictedBy: number;
+}
+
+/**
  * A physical instrument was placed in the world — usually as a visible
  * consequence of a tech-tree unlock. The Valley Chronicle detector and the
  * renderer both listen for this event. Kinds map to pixel-art sprites.
@@ -273,7 +287,8 @@ export type SimEvent =
   | ObservationSharedEvent
   | InstrumentPlacedEvent
   | AgentReflectedEvent
-  | AgentRoleAssignedEvent;
+  | AgentRoleAssignedEvent
+  | ExtremeWeatherWarnedEvent;
 
 export type SimEventType = SimEvent['type'];
 

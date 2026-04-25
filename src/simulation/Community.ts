@@ -69,6 +69,14 @@ export class Community {
   /** v3C — number of successful respawns. Surfaced in the inspector. */
   generationsPassed = 0;
 
+  /**
+   * v3.x — extreme-weather kinds the community is currently *warned about*.
+   * Populated when one of the community's agents accurately predicted the
+   * coming event in the tick before it started. Cleared when each event
+   * ends. Drives auto-preparation behaviour and the HUD warning banner.
+   */
+  readonly warningsActive: Set<string> = new Set();
+
   /** Cap on the knowledge base — beyond this we drop the oldest non-reflection. */
   static readonly KNOWLEDGE_CAPACITY = 50;
 

@@ -506,6 +506,26 @@ export class SimulationEngine {
         intensity: transition.intensity,
       };
       this.events.emit(ev);
+      // v3.x — warning detection. On event start, check each living agent's
+      // most recent prediction; if any predicted the relevant variable
+      // accurately, mark their community as warned and announce.
+      if (transition.phase === 'start') {
+        this.detectExtremeWarnings(transition.kind, t);
+        // Resource scatter on storm start — community.shared loses 10% of
+        // each commodity. The damage represents wind-spread food/wood, not
+        // a building destruction (those are handled by Buildings.damageAll).
+        if (transition.kind === 'storm') {
+          for (const c of this.communities.values()) {
+            const isWarned = c.warningsActive.has('storm');
+            const lossFactor = isWarned ? 0.03 : 0.10;
+            c.shared.food = Math.max(0, c.shared.food * (1 - lossFactor));
+            c.shared.wood = Math.max(0, c.shared.wood * (1 - lossFactor));
+          }
+        }
+      } else if (transition.phase === 'end') {
+        // Clear the matching warning so the HUD banner drops.
+        for (const c of this.communities.values()) c.warningsActive.delete(transition.kind);
+      }
     }
 
     // Extreme-weather impact pass. Each active event degrades the world in
@@ -626,7 +646,9 @@ export class SimulationEngine {
       // Survival instincts — applies to every brain type permanently.
       // Includes both brink-of-death emergencies and seasonal/night
       // instincts that should fire well before the brain notices.
-      const emergency = emergencyOverride(agent, available, obs, season);
+      const community = this.communities.get(agent.communityId);
+      const stormWarned = community?.warningsActive.has('storm') ?? false;
+      const emergency = emergencyOverride(agent, available, obs, season, stormWarned);
       if (emergency) {
         action = emergency.action;
         agent.activityNote = emergency.note;
@@ -648,7 +670,6 @@ export class SimulationEngine {
       const overrideTag =
         agent.activityNote &&
         (agent.activityNote.startsWith('emergency') || agent.activityNote.startsWith('instinct'));
-      const community = this.communities.get(agent.communityId);
       if (overrideTag) {
         // keep as-is
       } else if (inShelter && community && community.research.currentTier < 6) {
@@ -1207,6 +1228,55 @@ export class SimulationEngine {
     const ny = Math.max(0, Math.min(this.world.height - 1, agent.y + dy));
     agent.x = nx;
     agent.y = ny;
+  }
+
+  /**
+   * v3.x — when an extreme event starts, mark each community as warned if
+   * any of its agents had an accurate forecast for the relevant variable.
+   * The brain's `getInspectionData().lastPrediction` carries the most-recent
+   * prediction; we accept it as a warning when:
+   *   storm    — predicted precipitation > 0.4 OR windSpeed > 10
+   *   heatwave — predicted temperature > 26
+   *   frost    — predicted temperature < 2
+   *   drought  — predicted precipitation < 0.05 over the run-up
+   * Only one warning per (community × kind × event); subsequent ticks of
+   * the same event won't re-fire.
+   */
+  private detectExtremeWarnings(kind: import('./WeatherTypes').ExtremeEventKind, t: number): void {
+    for (const community of this.communities.values()) {
+      if (community.warningsActive.has(kind)) continue;
+      const livingHere = community.livingAgents();
+      let predictor: import('./Agent').Agent | null = null;
+      for (const a of livingHere) {
+        const insp = a.brain.getInspectionData();
+        const pred = insp.lastPrediction;
+        if (!pred) continue;
+        let matched = false;
+        if (kind === 'storm') {
+          matched = (pred.precipitation > 0.4) || ((pred.windSpeed ?? 0) > 10);
+        } else if (kind === 'heatwave') {
+          matched = pred.temperatureC > 26;
+        } else if (kind === 'frost') {
+          matched = pred.temperatureC < 2;
+        } else if (kind === 'drought') {
+          // For drought, accept any agent whose prediction agreed that
+          // precipitation would stay low (< 0.05). Ongoing dry spells get
+          // forecast right by persistence forecasters.
+          matched = pred.precipitation < 0.05;
+        }
+        if (matched) { predictor = a; break; }
+      }
+      if (predictor) {
+        community.warningsActive.add(kind);
+        this.events.emit({
+          type: 'extreme_weather_warned',
+          tick: t,
+          kind,
+          communityId: community.id,
+          predictedBy: predictor.id,
+        });
+      }
+    }
   }
 
   // --------------------------------------------------------------------
@@ -1841,6 +1911,7 @@ function emergencyOverride(
   available: readonly Action[],
   obs: Observation,
   season: Season,
+  stormWarned = false,
 ): { action: Action; note: string } | null {
   const canShelter = available.some((a) => a.kind === 'seek_shelter');
   const canEat = available.some((a) => a.kind === 'eat');
@@ -1865,6 +1936,12 @@ function emergencyOverride(
   // drops fast in winter wind/rain).
   if (agent.needs.warmth < 0.20 && !obs.inShelter && canShelter) {
     return { action: { kind: 'seek_shelter' }, note: 'emergency: freezing' };
+  }
+
+  // v3.x — Storm-warned communities pre-shelter. The agent's own forecast
+  // told them this storm was coming; their neighbours act on that warning.
+  if (stormWarned && !obs.inShelter && canShelter) {
+    return { action: { kind: 'seek_shelter' }, note: 'instinct: heeding storm warning' };
   }
 
   // --- Seasonal instinct — winter sends agents home long before warmth
