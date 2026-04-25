@@ -1158,6 +1158,31 @@ html, body {
   font-size: 10.5px;
   color: var(--nv-ink-soft);
 }
+/* v3.x/2 — Forecast detail disclosure under composite skill headline. */
+.nv-skill-detail {
+  margin-top: 4px;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+}
+.nv-skill-detail summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--nv-brass);
+  padding: 2px 0;
+  list-style: none;
+}
+.nv-skill-detail summary::before { content: '✦ '; }
+.nv-skill-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 0 0 14px;
+  font-family: var(--nv-font-mono);
+  font-style: normal;
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.03em;
+}
 
 .nv-close {
   position: absolute;

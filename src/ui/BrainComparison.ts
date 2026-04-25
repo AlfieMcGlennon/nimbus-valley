@@ -3,8 +3,11 @@
 // For each distinct brain type active in the sim the panel shows:
 //   - number of living agents
 //   - survival rate across all agents of that type
-//   - average prediction skill (T-MAE, Brier) across agents
-//   - total deaths split by cause (optional)
+//   - composite forecast skill (% — primary) and Brier score
+//
+// v3.x/2 removed the dedicated T-MAE column to keep the headline number
+// player-friendly; the per-variable breakdown lives in the agent inspector
+// and the per-variable analytics chart.
 //
 // Updates on every tick event. Hidden when fewer than 2 brain types are
 // present to keep the screen uncluttered in Phase 1B-style single-brain runs.
@@ -42,7 +45,6 @@ export function mountBrainComparison(
       type: string;
       alive: number;
       total: number;
-      tMae: number;
       brier: number;
       composite: number;
       samples: number;
@@ -53,14 +55,13 @@ export function mountBrainComparison(
       const key = agent.brain.type;
       let row = rows.get(key);
       if (!row) {
-        row = { type: key, alive: 0, total: 0, tMae: 0, brier: 0, composite: 0, samples: 0 };
+        row = { type: key, alive: 0, total: 0, brier: 0, composite: 0, samples: 0 };
         rows.set(key, row);
       }
       row.total++;
       if (agent.alive) row.alive++;
       const skill = engine.predictions.agentSkill(agent.id);
       if (skill.samples > 0) {
-        row.tMae += skill.meanTemperatureError * skill.samples;
         row.brier += skill.brierMean * skill.samples;
         row.composite += skill.composite * skill.samples;
         row.samples += skill.samples;
@@ -75,7 +76,7 @@ export function mountBrainComparison(
 
     table.innerHTML = '';
     const thead = document.createElement('tr');
-    for (const h of ['Brain', 'Alive', 'Skill', 'T-MAE', 'Brier']) {
+    for (const h of ['Brain', 'Alive', 'Skill%', 'Brier']) {
       const th = document.createElement('th');
       th.textContent = h;
       thead.appendChild(th);
@@ -94,10 +95,6 @@ export function mountBrainComparison(
       tComposite.className = 'num';
       tComposite.textContent =
         row.samples > 0 ? ((row.composite / row.samples) * 100).toFixed(0) + '%' : '—';
-      const tMae = document.createElement('td');
-      tMae.className = 'num';
-      tMae.textContent =
-        row.samples > 0 ? (row.tMae / row.samples).toFixed(2) : '—';
       const tBrier = document.createElement('td');
       tBrier.className = 'num';
       tBrier.textContent =
@@ -105,7 +102,6 @@ export function mountBrainComparison(
       tr.appendChild(tType);
       tr.appendChild(tAlive);
       tr.appendChild(tComposite);
-      tr.appendChild(tMae);
       tr.appendChild(tBrier);
       table.appendChild(tr);
     }

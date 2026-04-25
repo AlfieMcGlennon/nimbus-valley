@@ -1,7 +1,10 @@
 // Analytics — live sparklines embedded in the dashboard rail.
 //
 // Mounts into whatever container is passed in. Records a sample once per
-// in-game day for three series: population, mean-of-needs, mean T-MAE.
+// in-game day for three series: population, mean-of-needs, composite
+// forecast skill. T-MAE was removed from this signals section in v3.x/2
+// — the per-variable breakdown lives in ForecastPanel's expandable
+// section so the headline number stays the player-friendly composite %.
 
 import type { SimulationEngine } from '@/simulation';
 
@@ -20,12 +23,10 @@ export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
   const popSvg = createSparkline('var(--nv-brass-bright)');
   const needsSvg = createSparkline('var(--nv-leaf)');
   const skillSvg = createSparkline('var(--nv-brass)');
-  const tmaeSvg = createSparkline('var(--nv-frost)');
 
   host.appendChild(row('Population', popSvg.el));
   host.appendChild(row('Needs (mean)', needsSvg.el));
   host.appendChild(row('Forecast skill', skillSvg.el));
-  host.appendChild(row('T-MAE °C', tmaeSvg.el));
 
   let attachedCleanup: (() => void) | null = null;
 
@@ -33,7 +34,6 @@ export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
     const population: number[] = [];
     const meanNeeds: number[] = [];
     const meanComposite: number[] = [];
-    const meanTmae: number[] = [];
 
     const sample = (): void => {
       const living = engine.livingAgents();
@@ -41,7 +41,6 @@ export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
       if (living.length === 0) {
         meanNeeds.push(0);
         meanComposite.push(0);
-        meanTmae.push(0);
       } else {
         let sum = 0;
         for (const a of living) {
@@ -49,33 +48,26 @@ export function mountAnalytics(host: HTMLElement): AnalyticsHandle {
             (a.needs.food + a.needs.water + a.needs.warmth + a.needs.health + a.needs.energy) / 5;
         }
         meanNeeds.push(sum / living.length);
-        let tmaeSum = 0;
-        let tmaeN = 0;
         let compSum = 0;
         let compN = 0;
         for (const a of living) {
           const skill = engine.predictions.agentSkill(a.id);
           if (skill.samples > 0) {
-            tmaeSum += skill.meanTemperatureError;
-            tmaeN += 1;
             compSum += skill.composite;
             compN += 1;
           }
         }
-        meanTmae.push(tmaeN > 0 ? tmaeSum / tmaeN : 0);
         meanComposite.push(compN > 0 ? compSum / compN : 0);
       }
       while (population.length > MAX_SAMPLES) population.shift();
       while (meanNeeds.length > MAX_SAMPLES) meanNeeds.shift();
       while (meanComposite.length > MAX_SAMPLES) meanComposite.shift();
-      while (meanTmae.length > MAX_SAMPLES) meanTmae.shift();
       popSvg.draw(population, `${population[population.length - 1]}`);
       needsSvg.draw(meanNeeds, meanNeeds[meanNeeds.length - 1]!.toFixed(2));
       skillSvg.draw(
         meanComposite,
         `${Math.round((meanComposite[meanComposite.length - 1]! ?? 0) * 100)}%`,
       );
-      tmaeSvg.draw(meanTmae, meanTmae[meanTmae.length - 1]!.toFixed(2));
     };
 
     let lastDay = -1;

@@ -14,27 +14,27 @@
 // The overlay opens on top of the shell — it is the only UI that blocks
 // the canvas — and offers a clean return path to the start screen.
 
-import type { SimulationEngine } from '@/simulation';
+import type { SimulationEngine, TechNode } from '@/simulation';
+import { NODE_META } from '@/simulation';
 
 import { ensureStyles } from './styles';
 
-const NODE_LABELS: Readonly<Record<string, string>> = {
-  thermometer: 'Thermometer unlocked',
-  precipwind: 'Rain gauge & anemometer unlocked',
-  barometer: 'Barometer unlocked',
-  station: 'Weather station unlocked',
-  communication: 'Communication networks unlocked',
-  circulation: 'Circulation charts unlocked',
-  omniscience: 'Omniscience reached',
-};
-const TIER_LABELS: Readonly<Record<number, string>> = {
-  1: 'Thermometer unlocked',
-  2: 'Rain gauge & anemometer unlocked',
-  3: 'Barometer unlocked',
-  4: 'Weather station unlocked',
-  5: 'Tier 5 research unlocked',
-  6: 'Omniscience reached',
-};
+/**
+ * Build a unique milestone label for a tech_unlocked event using the
+ * node-aware metadata. The previous static `NODE_LABELS` table only
+ * covered the legacy 7-node tree; new T3-T8 nodes fell through to a
+ * tier-keyed fallback that produced duplicates ("Rain gauge & anemometer
+ * unlocked" three times because precipwind, wind_patterns and
+ * soil_moisture all share tier 2). v3.x/6 reads the unique node name
+ * directly from NODE_META.
+ */
+function nodeUnlockLabel(node: string | undefined, tier: number): string {
+  if (node && (node as string) in NODE_META) {
+    const meta = NODE_META[node as TechNode];
+    return `${meta.name} unlocked`;
+  }
+  return `Tier ${tier} research unlocked`;
+}
 
 export interface GameOverCallbacks {
   onRestart: () => void;
@@ -53,7 +53,8 @@ interface DeathRow {
 interface HistorySample {
   day: number;
   population: number;
-  meanTemperatureMae: number;
+  /** Composite skill 0..1 — v3.x/2 replaces the older T-MAE history. */
+  meanComposite: number;
 }
 
 export function mountGameOverOverlay(
@@ -110,14 +111,9 @@ export function mountGameOverOverlay(
     }
   });
   const unsubTech = engine.events.on('tech_unlocked', (ev) => {
-    // Prefer the node-specific label so communication and circulation
-    // (both numeric tier 5) get distinct timeline entries.
-    const label = (ev.node && NODE_LABELS[ev.node])
-      ?? TIER_LABELS[ev.tier]
-      ?? `Tier ${ev.tier} unlocked`;
     milestones.push({
       day: Math.floor(ev.tick / Math.max(1, engine.config.time.ticksPerDay)),
-      label,
+      label: nodeUnlockLabel(ev.node, ev.tier),
     });
   });
   // Sample population + mean prediction skill once per in-game day for the
@@ -127,19 +123,19 @@ export function mountGameOverOverlay(
     if (ev.gameDay !== lastDay) {
       lastDay = ev.gameDay;
       const living = engine.livingAgents();
-      let tmaeSum = 0;
-      let tmaeN = 0;
+      let compSum = 0;
+      let compN = 0;
       for (const a of living) {
         const skill = engine.predictions.agentSkill(a.id);
         if (skill.samples > 0) {
-          tmaeSum += skill.meanTemperatureError;
-          tmaeN += 1;
+          compSum += skill.composite;
+          compN += 1;
         }
       }
       history.push({
         day: ev.gameDay,
         population: living.length,
-        meanTemperatureMae: tmaeN > 0 ? tmaeSum / tmaeN : 0,
+        meanComposite: compN > 0 ? compSum / compN : 0,
       });
     }
   });
@@ -368,11 +364,11 @@ function makeSection(title: string): HTMLElement {
 }
 
 function renderBrainTable(engine: SimulationEngine): HTMLElement {
+  // v3.x/2 — T-MAE column dropped; columns are Brain | Alive | Skill% | Brier.
   type Row = {
     type: string;
     total: number;
     alive: number;
-    tMae: number;
     brier: number;
     composite: number;
     samples: number;
@@ -382,14 +378,13 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
     const key = agent.brain.type;
     let row = rows.get(key);
     if (!row) {
-      row = { type: key, total: 0, alive: 0, tMae: 0, brier: 0, composite: 0, samples: 0 };
+      row = { type: key, total: 0, alive: 0, brier: 0, composite: 0, samples: 0 };
       rows.set(key, row);
     }
     row.total++;
     if (agent.alive) row.alive++;
     const skill = engine.predictions.agentSkill(agent.id);
     if (skill.samples > 0) {
-      row.tMae += skill.meanTemperatureError * skill.samples;
       row.brier += skill.brierMean * skill.samples;
       row.composite += skill.composite * skill.samples;
       row.samples += skill.samples;
@@ -402,7 +397,7 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
   table.style.fontFamily = 'var(--nv-font-mono)';
   table.style.fontSize = '11px';
   const head = document.createElement('tr');
-  for (const h of ['Brain', 'Alive', 'Skill', 'T-MAE', 'Brier']) {
+  for (const h of ['Brain', 'Alive', 'Skill%', 'Brier']) {
     const th = document.createElement('th');
     th.textContent = h;
     th.style.padding = '4px 8px';
@@ -435,7 +430,6 @@ function renderBrainTable(engine: SimulationEngine): HTMLElement {
       row.samples > 0 ? `${Math.round((row.composite / row.samples) * 100)}%` : '—',
       true,
     ));
-    tr.appendChild(td(row.samples > 0 ? (row.tMae / row.samples).toFixed(2) : '—', true));
     tr.appendChild(td(row.samples > 0 ? (row.brier / row.samples).toFixed(3) : '—', true));
     table.appendChild(tr);
   }
@@ -449,7 +443,9 @@ function renderHistoryChart(history: HistorySample[]): SVGSVGElement {
   svg.setAttribute('preserveAspectRatio', 'none');
 
   const maxPop = history.reduce((m, h) => (h.population > m ? h.population : m), 1);
-  const maxMae = history.reduce((m, h) => (h.meanTemperatureMae > m ? h.meanTemperatureMae : m), 1);
+  // Composite skill is in [0,1] so the y-axis is fixed at 1.0 — gives the
+  // chart a stable reference and lets the player see where 50%/100% land.
+  const maxComp = 1;
   const step = 100 / Math.max(1, history.length - 1);
 
   const popPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -468,7 +464,7 @@ function renderHistoryChart(history: HistorySample[]): SVGSVGElement {
   let maeD = '';
   for (let i = 0; i < history.length; i++) {
     const x = i * step;
-    const y = 28 - (history[i]!.meanTemperatureMae / Math.max(1, maxMae)) * 24;
+    const y = 28 - (history[i]!.meanComposite / maxComp) * 24;
     maeD += `${i === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)} `;
   }
   maePath.setAttribute('d', maeD);
@@ -590,7 +586,7 @@ function buildMarkdownReport(
       const brainTag = d.brainType !== 'rule_based' ? ` (${d.brainType})` : '';
       const skillTag =
         skill && skill.samples > 8
-          ? ` Their forecasts carried a T-MAE of ${skill.meanTemperatureError.toFixed(2)}°C over ${skill.samples} readings.`
+          ? ` Their forecasts carried a composite skill of ${Math.round(skill.composite * 100)}% over ${skill.samples} readings.`
           : '';
       lines.push(
         `- **${d.name}**${brainTag} — lost to ${d.cause} on Day ${d.day}. Survived ${d.day} days.${skillTag}`,
@@ -604,13 +600,12 @@ function buildMarkdownReport(
   if (brainSummary.rows.length > 0) {
     lines.push('## Brain-type comparison');
     lines.push('');
-    lines.push('| Brain | Alive | Skill | T-MAE (°C) | Brier | Samples |');
-    lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
+    lines.push('| Brain | Alive | Skill% | Brier | Samples |');
+    lines.push('| --- | ---: | ---: | ---: | ---: |');
     for (const r of brainSummary.rows) {
-      const tMae = r.samples > 0 ? (r.tMae / r.samples).toFixed(2) : '—';
       const brier = r.samples > 0 ? (r.brier / r.samples).toFixed(3) : '—';
       const skill = r.samples > 0 ? `${Math.round((r.composite / r.samples) * 100)}%` : '—';
-      lines.push(`| ${r.type} | ${r.alive}/${r.total} | ${skill} | ${tMae} | ${brier} | ${r.samples} |`);
+      lines.push(`| ${r.type} | ${r.alive}/${r.total} | ${skill} | ${brier} | ${r.samples} |`);
     }
     lines.push('');
     if (brainSummary.analysis) {
@@ -649,20 +644,20 @@ function buildMarkdownReport(
 
   // ---- Prediction-skill evolution narrative ----
   if (history.length > 2) {
-    const withSkill = history.filter((h) => h.meanTemperatureMae > 0);
+    const withSkill = history.filter((h) => h.meanComposite > 0);
     if (withSkill.length >= 2) {
       const first = withSkill[0]!;
       const last = withSkill[withSkill.length - 1]!;
-      const improved = last.meanTemperatureMae < first.meanTemperatureMae;
+      const improved = last.meanComposite > first.meanComposite;
       lines.push('## Prediction skill over time');
       lines.push('');
       if (improved) {
         lines.push(
-          `The village's mean temperature error fell from ${first.meanTemperatureMae.toFixed(2)}°C around Day ${first.day} to ${last.meanTemperatureMae.toFixed(2)}°C by the end — a quiet, steady sharpening of the sky's reading.`,
+          `The village's composite forecast skill rose from ${Math.round(first.meanComposite * 100)}% around Day ${first.day} to ${Math.round(last.meanComposite * 100)}% by the end — a quiet, steady sharpening of the sky's reading.`,
         );
       } else {
         lines.push(
-          `The village's mean temperature error sat around ${avgMae(withSkill).toFixed(2)}°C across the run — forecasts did not converge before the chronicle closed.`,
+          `The village's composite forecast skill sat around ${Math.round(avgComposite(withSkill) * 100)}% across the run — forecasts did not converge before the chronicle closed.`,
         );
       }
       lines.push('');
@@ -684,12 +679,12 @@ function prettyYears(year: number, gameDay: number, daysPerSeason: number): stri
   return `${years.toFixed(1)} years`;
 }
 
-function avgMae(history: readonly HistorySample[]): number {
+function avgComposite(history: readonly HistorySample[]): number {
   let sum = 0;
   let n = 0;
   for (const h of history) {
-    if (h.meanTemperatureMae > 0) {
-      sum += h.meanTemperatureMae;
+    if (h.meanComposite > 0) {
+      sum += h.meanComposite;
       n++;
     }
   }
@@ -700,7 +695,6 @@ interface BrainRow {
   type: string;
   total: number;
   alive: number;
-  tMae: number;
   brier: number;
   composite: number;
   samples: number;
@@ -715,14 +709,13 @@ function summariseBrains(engine: SimulationEngine): {
     const key = agent.brain.type;
     let row = rows.get(key);
     if (!row) {
-      row = { type: key, total: 0, alive: 0, tMae: 0, brier: 0, composite: 0, samples: 0 };
+      row = { type: key, total: 0, alive: 0, brier: 0, composite: 0, samples: 0 };
       rows.set(key, row);
     }
     row.total++;
     if (agent.alive) row.alive++;
     const skill = engine.predictions.agentSkill(agent.id);
     if (skill.samples > 0) {
-      row.tMae += skill.meanTemperatureError * skill.samples;
       row.brier += skill.brierMean * skill.samples;
       row.composite += skill.composite * skill.samples;
       row.samples += skill.samples;
@@ -783,8 +776,9 @@ function notableVillagers(
     return { name, meta };
   });
 
-  // Best forecasters: any agent alive or dead, min 10 samples, ranked by lowest T-MAE.
-  type ForecastRow = { id: number; name: string; mae: number; samples: number; brain: string; alive: boolean };
+  // Best forecasters: any agent alive or dead, min 10 samples, ranked by
+  // highest composite skill (v3.x/2 — replaces the T-MAE-based ranking).
+  type ForecastRow = { id: number; name: string; composite: number; samples: number; brain: string; alive: boolean };
   const forecastRows: ForecastRow[] = [];
   for (const a of engine.agents.values()) {
     const skill = engine.predictions.agentSkill(a.id);
@@ -792,17 +786,17 @@ function notableVillagers(
       forecastRows.push({
         id: a.id,
         name: a.name,
-        mae: skill.meanTemperatureError,
+        composite: skill.composite,
         samples: skill.samples,
         brain: a.brain.type,
         alive: a.alive,
       });
     }
   }
-  forecastRows.sort((a, b) => a.mae - b.mae);
+  forecastRows.sort((a, b) => b.composite - a.composite);
   const forecasters = forecastRows.slice(0, 3).map((r) => ({
     name: r.name,
-    meta: `T-MAE ${r.mae.toFixed(2)}°C over ${r.samples} forecasts · ${r.brain}${r.alive ? '' : ' (fallen)'}`,
+    meta: `Composite skill ${Math.round(r.composite * 100)}% over ${r.samples} forecasts · ${r.brain}${r.alive ? '' : ' (fallen)'}`,
   }));
 
   return { longest, forecasters };

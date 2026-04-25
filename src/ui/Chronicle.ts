@@ -370,7 +370,7 @@ export function attachChronicleDetectors(
     };
     const lineBase = (causes[ev.cause] ?? [`${name} was lost on Day ${daysLived}.`])[0]!;
     const tail = skill && skill.samples > 8
-      ? ` Forecast skill ${Math.round(skill.composite * 100)}% (T-MAE ${skill.meanTemperatureError.toFixed(2)}°C).`
+      ? ` Their forecasts carried a composite skill of ${Math.round(skill.composite * 100)}% over ${skill.samples} readings.`
       : '';
     store.record(
       `death_${ev.agentId}`,
@@ -527,19 +527,20 @@ export function attachChronicleDetectors(
     if (!agent) return;
     const skill = engine.predictions.agentSkill(ev.agentId);
     if (skill.samples < 20) return;
+    // v3.x/2 — Composite-skill thresholds replace T-MAE thresholds. Keeps
+    // the chronicle consistent with the player-facing primary metric.
     let threshold: string | null = null;
-    if (skill.meanTemperatureError < 0.8) threshold = 'temp_excellent';
-    else if (skill.meanTemperatureError < 1.5) threshold = 'temp_good';
+    if (skill.composite >= 0.85) threshold = 'skill_excellent';
+    else if (skill.composite >= 0.70) threshold = 'skill_good';
     if (!threshold) return;
     const fired = discoveryFired.get(agent.id) ?? new Set<string>();
     if (fired.has(threshold)) return;
     fired.add(threshold);
     discoveryFired.set(agent.id, fired);
-    // Special-case the first one in the whole run (the big "pressure predicts rain" moment).
-    if (!firstBarometerLine && threshold === 'temp_good') {
+    if (!firstBarometerLine && threshold === 'skill_good') {
       firstBarometerLine = true;
       store.record(
-        'discovery_temp_first',
+        'discovery_skill_first',
         `${agent.name} finds a pattern: the sky's signs precede the weather. Forecasts sharpen.`,
         'celebration',
         ev.tick,
@@ -549,12 +550,12 @@ export function attachChronicleDetectors(
       return;
     }
     const lines: Record<string, string[]> = {
-      temp_excellent: [
-        `${agent.name}'s forecasts are now within half a degree of truth.`,
-        `${agent.name} reads the weather with uncanny precision.`,
+      skill_excellent: [
+        `${agent.name}'s forecasts cross 85% — the weather has met its match.`,
+        `${agent.name} reads the sky with uncanny precision.`,
       ],
-      temp_good: [
-        `${agent.name}'s forecasts are consistently reliable now.`,
+      skill_good: [
+        `${agent.name}'s forecasts are now reliably above 70%.`,
         `${agent.name} holds a steady thread on the weather.`,
       ],
     };

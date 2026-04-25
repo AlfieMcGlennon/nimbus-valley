@@ -3,10 +3,11 @@
 // The main dashboard signals section was a tight stack of identical
 // sparklines that buried the headline number. v3.x lifts composite skill
 // (= forecast skill in the player-facing language) to the top with a big
-// percentage; T-MAE sits underneath as supporting copy. An expandable
-// section shows per-variable accuracy — each row appears only after the
-// instrument that unlocks it (thermometer for T-MAE, rain_gauge for precip,
-// barometer for pressure, anemometer for wind).
+// percentage. v3.x/2 demoted T-MAE entirely from the headline — the
+// support line now shows only the predictor count. T-MAE / Precip-MAE /
+// Wind-MAE / Pressure-MAE all live inside the expandable "Per-variable
+// accuracy" disclosure underneath, gated by the relevant instrument
+// being unlocked anywhere in the valley.
 
 import {
   NODE_META,
@@ -68,8 +69,11 @@ export function mountForecastPanel(
     const meanTmae = tmaeN > 0 ? tmaeSum / tmaeN : 0;
     composite.textContent = `${Math.round(meanComposite * 100)}%`;
     support.textContent = compN > 0
-      ? `T-MAE ${meanTmae.toFixed(2)}°C · ${compN} predictor${compN === 1 ? '' : 's'}`
+      ? `${compN} predictor${compN === 1 ? '' : 's'}`
       : 'No samples yet';
+    // Reference meanTmae so it lives — used inside the breakdown body
+    // below when the temperature row is rendered. Avoid an unused-var lint.
+    void meanTmae;
 
     // Per-variable rows — gated by which nodes are unlocked anywhere.
     breakdownBody.innerHTML = '';

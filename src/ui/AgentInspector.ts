@@ -409,22 +409,37 @@ function renderScoredList(
 
 function renderSkill(root: HTMLElement, engine: SimulationEngine, agent: Agent): void {
   const skill = engine.predictions.agentSkill(agent.id);
+  root.innerHTML = '';
   if (skill.samples === 0) {
     root.textContent = 'Prediction skill: no samples yet';
     return;
   }
-  // Composite headline, then per-variable breakdown on its own line.
+  // v3.x/2 — Composite is the headline number; per-variable breakdown
+  // moves into an expandable "Forecast detail" section underneath. T-MAE
+  // is no longer shown in the headline anywhere.
   const compositePct = Math.round(skill.composite * 100);
-  const parts: string[] = [
-    `T ${skill.meanTemperatureError.toFixed(2)}°C`,
-    `P ${skill.meanPrecipitationError.toFixed(2)}`,
-  ];
-  if (skill.windSamples > 0) parts.push(`W ${skill.meanWindError.toFixed(1)} m/s`);
-  if (skill.pressureSamples > 0) parts.push(`hPa ${skill.meanPressureError.toFixed(1)}`);
-  if (skill.humiditySamples > 0) parts.push(`H ${skill.meanHumidityError.toFixed(2)}`);
-  root.innerHTML =
-    `<div><strong>Forecast skill ${compositePct}%</strong> — ${skill.samples} samples</div>` +
-    `<div style="color: var(--nv-ink-dim); font-family: var(--nv-font-mono); font-size: 10.5px;">${parts.join(' · ')} · Brier ${skill.brierMean.toFixed(3)}</div>`;
+  const headline = document.createElement('div');
+  headline.innerHTML =
+    `<strong>Forecast skill ${compositePct}%</strong>` +
+    ` <span style="color:var(--nv-ink-dim);font-family:var(--nv-font-mono);font-size:10px;">— ${skill.samples} samples · Brier ${skill.brierMean.toFixed(3)}</span>`;
+  root.appendChild(headline);
+
+  const details = document.createElement('details');
+  details.className = 'nv-skill-detail';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Forecast detail';
+  details.appendChild(summary);
+  const body = document.createElement('div');
+  body.className = 'nv-skill-detail-body';
+  const lines: string[] = [];
+  lines.push(`Temperature MAE ${skill.meanTemperatureError.toFixed(2)}°C`);
+  lines.push(`Precipitation MAE ${skill.meanPrecipitationError.toFixed(3)}`);
+  if (skill.windSamples > 0) lines.push(`Wind MAE ${skill.meanWindError.toFixed(2)} m/s`);
+  if (skill.pressureSamples > 0) lines.push(`Pressure MAE ${skill.meanPressureError.toFixed(2)} hPa`);
+  if (skill.humiditySamples > 0) lines.push(`Humidity MAE ${skill.meanHumidityError.toFixed(3)}`);
+  body.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+  details.appendChild(body);
+  root.appendChild(details);
 }
 
 // v2A: per-inspector filter + sort state, persists across re-renders.
