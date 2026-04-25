@@ -90,6 +90,7 @@ function startSession(result: StartResult): void {
       preBoot: (g) => {
         g.registry.set('engine', engine);
         g.registry.set('selection', selection);
+        g.registry.set('chronicle', chronicle);
       },
     },
   });

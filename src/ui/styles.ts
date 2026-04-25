@@ -1722,6 +1722,36 @@ html, body {
 }
 .nv-hub-list li { border-bottom: 1px dashed var(--nv-hair); padding: 2px 0; }
 .nv-hub-list li:last-child { border-bottom: none; }
+
+.nv-hub-section-label {
+  font-family: var(--nv-font-body);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nv-brass);
+  margin: 12px 0 4px;
+}
+.nv-hub-section-label:first-of-type { margin-top: 4px; }
+.nv-hub-chronicle-list li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 6px;
+  align-items: baseline;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--nv-ink);
+  line-height: 1.45;
+  padding: 4px 0;
+}
+.nv-hub-chronicle-day {
+  font-family: var(--nv-font-mono);
+  font-style: normal;
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.04em;
+}
+.nv-hub-chronicle-text { color: var(--nv-ink-soft); }
 .nv-hub-foot {
   margin-top: 10px;
   padding-top: 8px;

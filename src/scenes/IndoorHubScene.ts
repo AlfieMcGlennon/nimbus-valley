@@ -509,7 +509,12 @@ export class IndoorHubScene extends Phaser.Scene {
     const vh = this.scale.height || window.innerHeight;
     const contentW = HUB_WIDTH * DISPLAY_SCALE;
     const contentH = HUB_HEIGHT * DISPLAY_SCALE;
-    const scale = Math.max(1, Math.min(vw / contentW, vh / contentH));
+    // Cover-fit instead of contain-fit: scale so the hub canvas fills the
+    // viewport in BOTH dimensions, even at the cost of a small overscan
+    // along whichever axis is "longer". This eliminates the dark
+    // letterboxing the player flagged in sweep4 — the camera background
+    // colour now barely shows.
+    const scale = Math.max(vw / contentW, vh / contentH, 1);
     this.cameras.main.setZoom(scale);
     this.cameras.main.centerOn(HUB_WIDTH / 2, HUB_HEIGHT / 2);
   }
@@ -703,12 +708,48 @@ export class IndoorHubScene extends Phaser.Scene {
     title.textContent = 'The Notice Board';
     const intro = document.createElement('div');
     intro.className = 'nv-hub-lede';
-    intro.textContent = 'Recent sightings pinned to the cork, freshest first.';
+    intro.textContent = 'Recent moments pinned to the cork — the village\'s memory.';
     body.appendChild(intro);
 
-    // Pull the sharedObservations pool from the first community.
+    // sweep4/7: chronicle entries first (the village's narrative), then
+    // shared observations (raw weather readings) below. Both are recent;
+    // the chronicle entries put the readings in context.
+    const chronicle = (this.game.registry.get('chronicle') as
+      | { all: () => readonly { id: number; tick: number; day: number; text: string; severity: string; kind: string }[] }
+      | undefined);
+    if (chronicle) {
+      const recent = [...chronicle.all()].slice(-6).reverse();
+      if (recent.length > 0) {
+        const heading = document.createElement('div');
+        heading.className = 'nv-hub-section-label';
+        heading.textContent = 'Recent chronicle';
+        body.appendChild(heading);
+        const ul = document.createElement('ul');
+        ul.className = 'nv-hub-list nv-hub-chronicle-list';
+        for (const e of recent) {
+          const li = document.createElement('li');
+          const day = document.createElement('span');
+          day.className = 'nv-hub-chronicle-day';
+          day.textContent = `d${e.day}`;
+          const text = document.createElement('span');
+          text.className = 'nv-hub-chronicle-text';
+          text.textContent = e.text;
+          li.appendChild(day);
+          li.appendChild(text);
+          ul.appendChild(li);
+        }
+        body.appendChild(ul);
+      }
+    }
+
+    // Shared weather observations — the raw readings that ride alongside
+    // the chronicle.
     const c = [...this.engine.communities.values()][0];
     const pool = c?.sharedObservations ?? [];
+    const heading = document.createElement('div');
+    heading.className = 'nv-hub-section-label';
+    heading.textContent = 'Shared readings';
+    body.appendChild(heading);
     if (pool.length === 0) {
       const none = document.createElement('div');
       none.className = 'nv-hub-muted';
@@ -718,7 +759,7 @@ export class IndoorHubScene extends Phaser.Scene {
     }
     const list = document.createElement('ul');
     list.className = 'nv-hub-list';
-    for (let i = pool.length - 1; i >= Math.max(0, pool.length - 8); i--) {
+    for (let i = pool.length - 1; i >= Math.max(0, pool.length - 5); i--) {
       const o = pool[i]!;
       const agent = this.engine.agents.get(o.agentId);
       const li = document.createElement('li');
