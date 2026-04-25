@@ -692,6 +692,48 @@ html, body {
   color: #0a0d17;
 }
 
+/* Dashboard brain radar — pentagon SVG comparing brain types. */
+.nv-brain-radar {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--nv-hair);
+}
+.nv-radar-svg {
+  flex: 0 0 auto;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+.nv-radar-polygon {
+  transition: fill-opacity 240ms ease;
+}
+.nv-radar-polygon:hover { fill-opacity: 0.32 !important; }
+.nv-radar-legend {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-soft);
+}
+.nv-radar-legend-row {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+.nv-radar-legend-row .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+}
+.nv-radar-legend-row .label { color: var(--nv-ink); }
+.nv-radar-legend-row .meta { color: var(--nv-ink-dim); }
+
 /* Dashboard "Forecast skill" panel — composite as the headline number. */
 .nv-forecast-panel {
   display: flex;

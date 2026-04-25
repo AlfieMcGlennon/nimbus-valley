@@ -46,7 +46,10 @@ interface DeathRecord {
   cause: string;
 }
 
-const BRAIN_COLOURS: Record<BrainType, string> = {
+/** Brain-type colour palette — single source of truth for charts and
+ *  legends. Exported so the radar / per-brain skill chart use the same
+ *  colour for the same brain. */
+export const BRAIN_COLOURS: Record<BrainType, string> = {
   rule_based: '#d4a256',
   q_learning: '#7db4cd',
   ppo: '#e68a4a',

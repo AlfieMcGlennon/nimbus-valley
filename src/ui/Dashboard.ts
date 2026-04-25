@@ -15,6 +15,7 @@ import { mountTechTreePanel } from './TechTreePanel';
 import { mountRolesPanel } from './RolesPanel';
 import { mountResearchPanel } from './ResearchPanel';
 import { mountForecastPanel } from './ForecastPanel';
+import { mountBrainRadar } from './BrainRadar';
 import type { ChronicleStore } from './Chronicle';
 import type { SelectionStore } from './selection';
 
@@ -66,6 +67,7 @@ export function mountDashboard(
   });
 
   const compareSection = section('Brain comparison');
+  const radarCleanup = mountBrainRadar(compareSection, engine);
   const compareHandle = mountBrainComparison(compareSection, engine);
   compareHandle.setVisible(true);
   container.appendChild(compareSection);
@@ -95,6 +97,7 @@ export function mountDashboard(
     rolesCleanup();
     researchCleanup();
     forecastCleanup();
+    radarCleanup();
     container.remove();
   };
 }
