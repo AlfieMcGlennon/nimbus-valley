@@ -851,6 +851,56 @@ export function titleCloudsCanvas(season: Season, offsetX: number): HTMLCanvasEl
   return canvas;
 }
 
+/** Width of the four-season parallax strip in source pixels. */
+export const TITLE_STRIP_W = TITLE_SCENE_W * 4;
+/** Order of seasons across the strip — left to right. */
+export const TITLE_STRIP_SEASONS: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
+
+/**
+ * Build a wide horizontal strip of all four seasons stitched side by side,
+ * with smooth blend zones at each boundary. Used by the start screen as a
+ * scrollable parallax background — as the camera pans, the player sees
+ * one season fade into the next continuously rather than via discrete
+ * crossfade. The leftmost edge of the strip blends from spring (the
+ * wrap-around) into summer, matching the rightmost edge so a tile-x
+ * repeat loops seamlessly.
+ */
+export function titleSceneStripCanvas(): HTMLCanvasElement {
+  const W = TITLE_SCENE_W;
+  const H = TITLE_SCENE_H;
+  const slices = TITLE_STRIP_SEASONS.map((s) => titleSceneCanvas(s));
+  const strip = document.createElement('canvas');
+  strip.width = TITLE_STRIP_W;
+  strip.height = H;
+  const ctx = strip.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  // Lay each full season at i*W.
+  for (let i = 0; i < TITLE_STRIP_SEASONS.length; i++) {
+    ctx.drawImage(slices[i]!, i * W, 0);
+  }
+  // Boundary blend: the leftmost 30% of each slot fades in from the
+  // previous season. Implemented by overlaying the previous season's
+  // rightmost columns onto the slot's leftmost columns with linearly
+  // decreasing alpha.
+  const zoneW = Math.floor(W * 0.3);
+  for (let i = 0; i < TITLE_STRIP_SEASONS.length; i++) {
+    const prev = (i + TITLE_STRIP_SEASONS.length - 1) % TITLE_STRIP_SEASONS.length;
+    const slotStart = i * W;
+    for (let x = 0; x < zoneW; x++) {
+      const t = x / zoneW;          // 0 at slot edge, 1 at end of zone
+      const alpha = 1 - t;          // fade out previous season
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(
+        slices[prev]!,
+        W - zoneW + x, 0, 1, H,
+        slotStart + x, 0, 1, H,
+      );
+    }
+  }
+  ctx.globalAlpha = 1;
+  return strip;
+}
+
 interface SeasonSky {
   top: string;
   bottom: string;
@@ -1011,10 +1061,12 @@ function drawClouds(
 }
 
 /**
- * Hero foreground pair — a stylised house with a chimney and a single
- * shaped tree, both placed in the lower-right of the title scene so they
- * sit beneath the centre panel rather than behind it. Each season
- * recolours the foliage, roof, smoke, and the ground beneath them.
+ * Hero foreground pair — a small observatory (mirroring the in-game
+ * research station: stone tower, brass dome, weather vane, arched
+ * window) plus a season-coloured tree. Lower-right of the title scene
+ * so they sit below the centre panel. Each season recolours the
+ * foliage, the dome highlight, and the ground; the dome itself stays
+ * brass year-round (it's the building's identity).
  */
 function drawHeroHouseAndTree(
   ctx: CanvasRenderingContext2D,
@@ -1022,71 +1074,98 @@ function drawHeroHouseAndTree(
   H: number,
   season: Season,
 ): void {
-  // Pick a foreground baseline below the near hill. Sized so both house
-  // and tree read clearly at 320×180.
   const groundY = H - 12;
-  const houseX = Math.floor(W * 0.66);
-  const houseY = groundY;
-  const treeX = Math.floor(W * 0.82);
+  const towerX = Math.floor(W * 0.66);
+  const towerY = groundY;
+  const treeX = Math.floor(W * 0.86);
   const treeBaseY = groundY;
 
-  // ---- House: walls + roof + door + window + chimney + (winter) snow ----
-  // Walls
-  ctx.fillStyle = '#7a5232';
-  ctx.fillRect(houseX, houseY - 14, 22, 14);
-  // Wall plank lines
-  ctx.fillStyle = '#5a3a20';
-  ctx.fillRect(houseX, houseY - 10, 22, 1);
-  ctx.fillRect(houseX, houseY - 5, 22, 1);
-  // Door
-  ctx.fillStyle = '#3a2818';
-  ctx.fillRect(houseX + 8, houseY - 8, 5, 8);
-  ctx.fillStyle = '#d4a256';
-  ctx.fillRect(houseX + 12, houseY - 5, 1, 1); // brass knob
-  // Window — warm in winter, cool in summer
+  // ---- Mini-observatory (research station) ----
+  // Tower body — stone column, ~22 px tall × 18 px wide. Mirrors the
+  // wallStone/wallStoneDark palette of the in-game research building.
+  const towerW = 18;
+  const towerH = 22;
+  const tx = towerX;
+  const ty = towerY - towerH;
+  ctx.fillStyle = '#7a7a7a'; // wallStone
+  ctx.fillRect(tx, ty, towerW, towerH);
+  // Right-side shadow column
+  ctx.fillStyle = '#4a4a4a'; // wallStoneDark
+  ctx.fillRect(tx + towerW - 2, ty, 2, towerH);
+  // Stone-course speckles
+  for (let y = ty + 2; y < ty + towerH - 1; y += 3) {
+    for (let x = tx + 1; x < tx + towerW - 2; x += 3) {
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  // Foundation lip
+  ctx.fillRect(tx, ty + towerH - 1, towerW, 1);
+
+  // Arched window — warm glow in winter, cooler in summer.
   const windowGlow = season === 'winter' ? '#f0c266'
     : season === 'autumn' ? '#e8b460'
     : season === 'summer' ? '#cae2f0'
     : '#e8d8a0';
+  const wx = tx + Math.floor((towerW - 4) / 2);
+  const wy = ty + 9;
   ctx.fillStyle = windowGlow;
-  ctx.fillRect(houseX + 3, houseY - 11, 3, 3);
-  ctx.fillRect(houseX + 16, houseY - 11, 3, 3);
-  // Window crosshair
+  ctx.fillRect(wx, wy, 4, 4);
+  ctx.fillStyle = '#8a6a3a'; // windowDark
+  ctx.fillRect(wx + 2, wy, 1, 4);
+  ctx.fillRect(wx, wy + 2, 4, 1);
+  // Arch top — round off the upper corners.
+  ctx.fillStyle = '#7a7a7a';
+  ctx.fillRect(wx, wy, 1, 1);
+  ctx.fillRect(wx + 3, wy, 1, 1);
+
+  // Door at the base.
   ctx.fillStyle = '#3a2818';
-  ctx.fillRect(houseX + 4, houseY - 11, 1, 3);
-  ctx.fillRect(houseX + 3, houseY - 10, 3, 1);
-  ctx.fillRect(houseX + 17, houseY - 11, 1, 3);
-  ctx.fillRect(houseX + 16, houseY - 10, 3, 1);
-  // Roof — pitched, season-tinted
-  const roofTip = '#3a2210';
-  const roofBase = season === 'autumn' ? '#6a3520' : '#4a2a18';
-  for (let r = 0; r < 6; r++) {
-    ctx.fillStyle = r < 2 ? roofTip : roofBase;
-    ctx.fillRect(houseX - 1 + r, houseY - 14 - 6 + r, 24 - 2 * r, 1);
+  const dw = 4;
+  const dh = 5;
+  const dx = tx + Math.floor((towerW - dw) / 2);
+  ctx.fillRect(dx, ty + towerH - dh - 1, dw, dh);
+  // Brass knob
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(dx + dw - 1, ty + towerH - 4, 1, 1);
+
+  // ---- Brass dome — semicircle on top of the tower ----
+  const domeCx = tx + Math.floor(towerW / 2);
+  const domeCy = ty;
+  const domeR = Math.floor(towerW * 0.5); // 9
+  for (let dy = 0; dy < domeR; dy++) {
+    const dwHalf = Math.floor(Math.sqrt(domeR * domeR - dy * dy));
+    ctx.fillStyle = dy < 2 ? '#f0c266' : '#d4a256'; // brassHi top, brass body
+    ctx.fillRect(domeCx - dwHalf, domeCy - dy, dwHalf * 2, 1);
   }
-  // Chimney
-  ctx.fillStyle = '#5a3520';
-  ctx.fillRect(houseX + 16, houseY - 19, 3, 5);
-  ctx.fillStyle = '#3a2818';
-  ctx.fillRect(houseX + 16, houseY - 19, 3, 1);
-  // Winter — snow on the roof
+  // Dome highlight stripe — left flank.
+  ctx.fillStyle = '#f0c266';
+  ctx.fillRect(domeCx - Math.floor(domeR * 0.6), domeCy - Math.floor(domeR * 0.7), 2, 1);
+  // Dome opening slit (telescope shutter) — single dark notch at top.
+  ctx.fillStyle = '#5a3a18';
+  ctx.fillRect(domeCx - 1, domeCy - domeR + 1, 2, 2);
+
+  // ---- Weather vane — thin rod and pennant above the dome ----
+  ctx.fillStyle = '#4a4a4a';
+  const vaneTopY = domeCy - domeR - 6;
+  ctx.fillRect(domeCx, vaneTopY, 1, 6);
+  // Pennant flag — red, slight wind shape.
+  ctx.fillStyle = '#d84f4f';
+  ctx.fillRect(domeCx + 1, vaneTopY, 3, 1);
+  ctx.fillRect(domeCx + 1, vaneTopY + 1, 2, 1);
+  // N/S/E/W cross at the foot of the vane.
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(domeCx - 2, vaneTopY + 5, 5, 1);
+  ctx.fillRect(domeCx, vaneTopY + 4, 1, 3);
+
+  // Winter — snow dusting on the dome and the foundation.
   if (season === 'winter') {
     ctx.fillStyle = '#e8e8f0';
-    for (let x = 0; x < 22; x++) {
-      ctx.fillRect(houseX - 1 + x, houseY - 14 - 5, 1, 1);
+    // Light snow streak across the upper-left of the dome
+    ctx.fillRect(domeCx - Math.floor(domeR * 0.7), domeCy - Math.floor(domeR * 0.4), 4, 1);
+    // Snow at the tower's base
+    for (let x = 0; x < towerW; x++) {
+      if (((x * 31) ^ 7) & 0x1) ctx.fillRect(tx + x, ty + towerH - 2, 1, 1);
     }
-    // Snow on the chimney top
-    ctx.fillRect(houseX + 16, houseY - 20, 3, 1);
-  }
-  // Smoke from the chimney — autumn (mild), winter (strong). Static frame
-  // is fine; it'll feel "alive" once the season cycles.
-  if (season === 'autumn' || season === 'winter') {
-    const smokeCol = season === 'winter' ? '#dcdce4' : '#c8b8a8';
-    ctx.fillStyle = smokeCol;
-    ctx.fillRect(houseX + 16, houseY - 23, 2, 1);
-    ctx.fillRect(houseX + 17, houseY - 26, 3, 2);
-    ctx.fillRect(houseX + 19, houseY - 29, 4, 2);
-    ctx.fillRect(houseX + 22, houseY - 32, 4, 2);
   }
 
   // ---- Tree: trunk + season-shaped crown ----

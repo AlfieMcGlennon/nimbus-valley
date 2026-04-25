@@ -16,7 +16,14 @@ import {
 import type { Season } from '@/simulation';
 
 import { ensureStyles } from './styles';
-import { TITLE_SCENE_H, TITLE_SCENE_W, titleCloudsCanvas, titleSceneCanvas } from '@/scenes/pixelArt';
+import {
+  TITLE_SCENE_H,
+  TITLE_SCENE_W,
+  TITLE_STRIP_SEASONS,
+  TITLE_STRIP_W,
+  titleCloudsCanvas,
+  titleSceneStripCanvas,
+} from '@/scenes/pixelArt';
 
 export type StartScreenCallback = (config: GameConfig) => void;
 
@@ -218,25 +225,28 @@ export function mountStartScreen(
 
   // Fixed-viewport background container — sits *outside* the scrolling
   // scrim so the player can scroll the panel without revealing black
-  // beneath the scene. Two stacked layers crossfade between seasons; a
-  // third layer drifts clouds horizontally for ambient motion.
+  // beneath the scene. Two real <canvas> elements live inside it: one
+  // is the parallax ground strip (4 seasons stitched, scrolls horizontally
+  // through them); the second is a transparent cloud layer drifting in
+  // the opposite direction.
   const bgRoot = document.createElement('div');
   bgRoot.className = 'nv-start-bg-root';
-  const bgA = document.createElement('div');
-  bgA.className = 'nv-start-bg nv-start-bg-a';
-  const bgB = document.createElement('div');
-  bgB.className = 'nv-start-bg nv-start-bg-b';
-  // Cloud layer is a real <canvas> rather than a backgroundImage div so we
-  // can blit directly each frame without paying for a PNG re-encode.
+
+  const groundLayer = document.createElement('canvas');
+  groundLayer.className = 'nv-start-ground';
+  const groundCtx = groundLayer.getContext('2d')!;
+  groundCtx.imageSmoothingEnabled = false;
+
   const cloudLayer = document.createElement('canvas');
   cloudLayer.className = 'nv-start-clouds';
-  cloudLayer.width = TITLE_SCENE_W;
-  cloudLayer.height = TITLE_SCENE_H;
   const cloudCtx = cloudLayer.getContext('2d')!;
   cloudCtx.imageSmoothingEnabled = false;
-  bgRoot.appendChild(bgA);
-  bgRoot.appendChild(bgB);
+
+  bgRoot.appendChild(groundLayer);
   bgRoot.appendChild(cloudLayer);
+
+  // Pre-render the wide season strip once. It's reused on every frame.
+  const stripCanvas = titleSceneStripCanvas();
 
   const scrim = document.createElement('div');
   scrim.className = 'nv-start-scrim';
@@ -268,70 +278,105 @@ export function mountStartScreen(
   body.className = 'nv-start-body';
   panel.appendChild(body);
 
-  // Crossfade machinery — two layers, swap which is active each season.
-  const SEASON_CYCLE: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
-  let cycleIndex = 0;
-  /** Which layer (A or B) currently shows the active season. */
-  let activeLayer: 'a' | 'b' = 'a';
-  /** Set when the user manually picks a season on the Custom tab — pauses the cycle. */
+  // Parallax scroll machinery. The ground strip continuously scrolls
+  // horizontally so seasons blend into each other as the camera passes
+  // through. Clouds drift in the opposite direction at a slower rate.
+  /** Ground scroll speed in source-pixels per ms. ~10 px/sec → ~2 min for
+   *  one full 4-season cycle (TITLE_STRIP_W = 1280 px). */
+  const GROUND_SPEED = 0.010;
+  /** Cloud drift speed — slightly faster, opposite direction. */
+  const CLOUD_SPEED = 0.014;
+  /** True after a manual season pick on Custom tab — disables auto-pan. */
   let manualPause = false;
-  let cycleTimer: ReturnType<typeof setTimeout> | null = null;
-  let cloudRafId: number | null = null;
-  let cloudTimeoutId: ReturnType<typeof setTimeout> | null = null;
-  let cloudStopped = false;
+  /** Source-pixel offset of the ground (positive = scrolled right). */
+  let groundOffset = 0;
+  /** Cloud-drift offset — independent of ground; opposite sign on draw. */
   let cloudOffset = 0;
-  let lastCloudFrame = performance.now();
+  let rafId: number | null = null;
+  let stopped = false;
+  let lastFrame = performance.now();
+  let lastCloudPaintAt = 0;
 
-  const paintLayer = (layer: HTMLElement, season: Season): void => {
-    const canvas = titleSceneCanvas(season);
-    layer.style.backgroundImage = `url(${canvas.toDataURL()})`;
+  /** Compute the dominant on-screen season from the current ground offset.
+   *  We sample the centre column of the viewport in source coords and pick
+   *  the slot it lands in. Used to colour the cloud layer to match. */
+  const dominantSeason = (): Season => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const scale = vh / TITLE_SCENE_H;
+    const centerSourceX = (groundOffset + (vw / scale) / 2) % TITLE_STRIP_W;
+    const slot = Math.floor(centerSourceX / TITLE_SCENE_W);
+    return TITLE_STRIP_SEASONS[
+      ((slot % TITLE_STRIP_SEASONS.length) + TITLE_STRIP_SEASONS.length) %
+        TITLE_STRIP_SEASONS.length
+    ]!;
   };
 
-  /** Paint both layers with the same season at startup; later transitions
-   *  paint the *next* season onto the inactive layer and crossfade. */
-  const initBackground = (season: Season): void => {
-    paintLayer(bgA, season);
-    paintLayer(bgB, season);
-    bgA.classList.add('visible');
-    bgB.classList.remove('visible');
-    activeLayer = 'a';
+  /** Resize both canvases to viewport size. Called on init + window resize. */
+  const resize = (): void => {
+    groundLayer.width = window.innerWidth;
+    groundLayer.height = window.innerHeight;
+    cloudLayer.width = window.innerWidth;
+    cloudLayer.height = window.innerHeight;
+    groundCtx.imageSmoothingEnabled = false;
+    cloudCtx.imageSmoothingEnabled = false;
   };
 
-  const transitionTo = (next: Season): void => {
-    const incoming = activeLayer === 'a' ? bgB : bgA;
-    const outgoing = activeLayer === 'a' ? bgA : bgB;
-    paintLayer(incoming, next);
-    // Force a reflow so the opacity transition fires from 0 → 1 cleanly.
-    void incoming.offsetWidth;
-    incoming.classList.add('visible');
-    outgoing.classList.remove('visible');
-    activeLayer = activeLayer === 'a' ? 'b' : 'a';
+  /** Draw the ground strip tiled to cover the viewport, scaled vertically. */
+  const drawGround = (): void => {
+    const vw = groundLayer.width;
+    const vh = groundLayer.height;
+    const scale = vh / TITLE_SCENE_H;
+    const scaledW = TITLE_STRIP_W * scale;
+    let x = -((groundOffset * scale) % scaledW);
+    if (x > 0) x -= scaledW;
+    groundCtx.clearRect(0, 0, vw, vh);
+    while (x < vw) {
+      groundCtx.drawImage(stripCanvas, 0, 0, TITLE_STRIP_W, TITLE_SCENE_H,
+                          x, 0, scaledW, vh);
+      x += scaledW;
+    }
   };
 
-  /** Schedule the next season step. ~30s per season → ~2 minute cycle. */
-  const SEASON_HOLD_MS = 30000;
-  const advance = (): void => {
-    if (manualPause) return;
-    cycleIndex = (cycleIndex + 1) % SEASON_CYCLE.length;
-    transitionTo(SEASON_CYCLE[cycleIndex]!);
-    cycleTimer = setTimeout(advance, SEASON_HOLD_MS);
+  /** Draw the cloud layer at viewport size, season-coloured by the
+   *  dominant on-screen ground slot. Cloud canvas is 320×180 native;
+   *  we tile it horizontally so it covers the full viewport. */
+  const drawCloudLayer = (): void => {
+    const vw = cloudLayer.width;
+    const vh = cloudLayer.height;
+    const scale = vh / TITLE_SCENE_H;
+    const scaledW = TITLE_SCENE_W * scale;
+    cloudCtx.clearRect(0, 0, vw, vh);
+    // The cloud canvas has internal-wrap clouds at its passed offsetX —
+    // we render once with the current offset, then tile across viewport.
+    const cloudFrame = titleCloudsCanvas(dominantSeason(), cloudOffset);
+    let x = 0;
+    while (x < vw) {
+      cloudCtx.drawImage(cloudFrame, 0, 0, TITLE_SCENE_W, TITLE_SCENE_H,
+                         x, 0, scaledW, vh);
+      x += scaledW;
+    }
   };
 
-  /** Cloud drift — ~12 px/sec, redrawn at ~8 fps for cheap motion. */
-  const cloudTick = (now: number): void => {
-    if (cloudStopped) return;
-    const dt = now - lastCloudFrame;
-    lastCloudFrame = now;
-    cloudOffset += dt * 0.012; // px/ms = 12 px/sec
-    const season = SEASON_CYCLE[cycleIndex]!;
-    const c = titleCloudsCanvas(season, cloudOffset);
-    // Direct blit — no PNG encoding.
-    cloudCtx.clearRect(0, 0, TITLE_SCENE_W, TITLE_SCENE_H);
-    cloudCtx.drawImage(c, 0, 0);
-    cloudTimeoutId = setTimeout(() => {
-      cloudTimeoutId = null;
-      cloudRafId = window.requestAnimationFrame(cloudTick);
-    }, 120);
+  /** Single rAF tick — advances offsets and repaints. Cloud layer
+   *  refreshes at ~8 fps because re-rendering it requires building a new
+   *  cloud canvas; ground draws every frame because it's just a blit. */
+  const tick = (now: number): void => {
+    if (stopped) return;
+    const dt = Math.min(64, now - lastFrame); // cap at 64ms to dampen tab-resume jumps
+    lastFrame = now;
+    if (!manualPause) {
+      groundOffset += dt * GROUND_SPEED;
+      if (groundOffset >= TITLE_STRIP_W) groundOffset -= TITLE_STRIP_W;
+      // Cloud sign opposite to ground so the two layers shear apart.
+      cloudOffset -= dt * CLOUD_SPEED;
+    }
+    drawGround();
+    if (now - lastCloudPaintAt > 120) {
+      drawCloudLayer();
+      lastCloudPaintAt = now;
+    }
+    rafId = window.requestAnimationFrame(tick);
   };
 
   const setMode = (m: Mode): void => {
@@ -342,15 +387,22 @@ export function mountStartScreen(
     if (m === 'quick') body.appendChild(renderQuick(onStart));
     else if (m === 'scenarios') body.appendChild(renderScenarios(onStart));
     else body.appendChild(renderCustom(onStart, options, (s) => {
-      // Manual season pick pauses the auto-cycle so the user's preview
-      // doesn't morph mid-form.
+      // Manual season pick pauses the auto-pan and warps the camera to
+      // that season's slot centre so the user's preview matches.
       manualPause = true;
-      if (cycleTimer) { clearTimeout(cycleTimer); cycleTimer = null; }
-      cycleIndex = SEASON_CYCLE.indexOf(s);
-      if (cycleIndex < 0) cycleIndex = 0;
-      transitionTo(s);
+      const idx = Math.max(0, TITLE_STRIP_SEASONS.indexOf(s));
+      groundOffset = idx * TITLE_SCENE_W + TITLE_SCENE_W * 0.5;
+      drawGround();
+      drawCloudLayer();
     }));
   };
+
+  const onResize = (): void => {
+    resize();
+    drawGround();
+    drawCloudLayer();
+  };
+  window.addEventListener('resize', onResize);
 
   for (const m of ['quick', 'scenarios', 'custom'] as const) {
     const tab = document.createElement('button');
@@ -361,18 +413,18 @@ export function mountStartScreen(
     tabsEl.appendChild(tab);
   }
 
-  initBackground(SEASON_CYCLE[0]!);
-  cycleTimer = setTimeout(advance, SEASON_HOLD_MS);
-  cloudRafId = window.requestAnimationFrame(cloudTick);
+  resize();
+  drawGround();
+  drawCloudLayer();
+  rafId = window.requestAnimationFrame(tick);
   setMode('quick');
 
   root.appendChild(bgRoot);
   root.appendChild(scrim);
   return () => {
-    if (cycleTimer) clearTimeout(cycleTimer);
-    cloudStopped = true;
-    if (cloudRafId !== null) window.cancelAnimationFrame(cloudRafId);
-    if (cloudTimeoutId !== null) clearTimeout(cloudTimeoutId);
+    stopped = true;
+    if (rafId !== null) window.cancelAnimationFrame(rafId);
+    window.removeEventListener('resize', onResize);
     bgRoot.remove();
     scrim.remove();
   };
