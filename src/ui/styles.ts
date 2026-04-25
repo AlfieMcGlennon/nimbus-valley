@@ -305,13 +305,35 @@ html, body {
   padding: 0;
 }
 
-/* Scrollbar styling for dark UI. */
-.nv-rail-body::-webkit-scrollbar { width: 8px; }
-.nv-rail-body::-webkit-scrollbar-thumb {
-  background: rgba(212, 162, 86, 0.18);
+/* Brass scrollbar styling — applied broadly so no panel falls back to
+   the system chrome. Firefox uses scrollbar-width/scrollbar-color;
+   Webkit uses ::-webkit-scrollbar. Both are supported here. */
+.nv-shell, .nv-shell *, .nv-gameover-scrim, .nv-gameover-scrim *,
+.nv-hub-scrim, .nv-hub-scrim *, .nv-start-scrim, .nv-start-scrim * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 162, 86, 0.4) transparent;
+}
+.nv-shell ::-webkit-scrollbar,
+.nv-gameover-scrim ::-webkit-scrollbar,
+.nv-hub-scrim ::-webkit-scrollbar,
+.nv-start-scrim ::-webkit-scrollbar { width: 8px; height: 8px; }
+.nv-shell ::-webkit-scrollbar-track,
+.nv-gameover-scrim ::-webkit-scrollbar-track,
+.nv-hub-scrim ::-webkit-scrollbar-track,
+.nv-start-scrim ::-webkit-scrollbar-track { background: transparent; }
+.nv-shell ::-webkit-scrollbar-thumb,
+.nv-gameover-scrim ::-webkit-scrollbar-thumb,
+.nv-hub-scrim ::-webkit-scrollbar-thumb,
+.nv-start-scrim ::-webkit-scrollbar-thumb {
+  background: rgba(212, 162, 86, 0.35);
   border-radius: 2px;
 }
-.nv-rail-body::-webkit-scrollbar-track { background: transparent; }
+.nv-shell ::-webkit-scrollbar-thumb:hover,
+.nv-gameover-scrim ::-webkit-scrollbar-thumb:hover,
+.nv-hub-scrim ::-webkit-scrollbar-thumb:hover,
+.nv-start-scrim ::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 162, 86, 0.6);
+}
 
 /* =====================================================================
    Roster (left rail).

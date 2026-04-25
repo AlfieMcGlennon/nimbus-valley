@@ -104,7 +104,7 @@ export function mountAgentInspector(
 
     renderNeeds(needsSection, agent);
     renderTraits(traitsGrid, agent);
-    renderBrain(brainRow, agent);
+    renderBrain(brainRow, agent, engine.tick);
     renderSkill(skillRow, engine, agent);
     renderMemory(memoryList, agent);
   };
@@ -216,7 +216,7 @@ function renderTraits(root: HTMLElement, agent: Agent): void {
   }
 }
 
-function renderBrain(root: HTMLElement, agent: Agent): void {
+function renderBrain(root: HTMLElement, agent: Agent, currentTick: number): void {
   const inspect = agent.brain.getInspectionData();
   const action = inspect.lastAction?.kind ?? agent.lastAction.kind;
   root.innerHTML = '';
@@ -225,9 +225,11 @@ function renderBrain(root: HTMLElement, agent: Agent): void {
   summary.textContent = `${inspect.brainType} · last action: ${action}`;
   root.appendChild(summary);
 
-  // Apprenticeship badge — mentor is supervising; real brain is still
-  // training on its observations.
-  if (agent.apprenticeUntilTick !== null && agent.mentor !== null) {
+  // Apprenticeship badge — only while the mentor is actually still in
+  // charge. Once the warmup window closes the agent's brain is on its
+  // own, even though `apprenticeUntilTick` and `mentor` stay populated
+  // for the snapshot.
+  if (agent.isApprentice(currentTick)) {
     const apprenticeNote = document.createElement('div');
     apprenticeNote.className = 'nv-apprentice-badge';
     apprenticeNote.textContent = `Apprentice — learning from the valley's elders`;
