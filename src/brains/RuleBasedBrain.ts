@@ -177,14 +177,19 @@ export class RuleBasedBrain implements BrainInterface {
     // Rule 2 — warmth management. The season sets a baseline threshold;
     // resilience shifts it — resilient agents tolerate more cold before
     // retreating (up to ~0.2 lower threshold), cautious ones panic earlier.
+    // v2A/6 — memory bias: every cold-lesson reflection in retrieved memory
+    // nudges the threshold up by 0.05 (capped at +0.20). An agent who has
+    // reflected on past cold near-misses heads home sooner than a
+    // memoryless one, producing year-over-year survival improvement.
     const baseThreshold = (() => {
       if (obs.season === 'winter') return 0.75;
       if (obs.season === 'autumn') return 0.6;
       return LOW;
     })();
+    const memoryBias = countColdLessons(obs.retrievedMemories) * 0.05;
     const shelterThreshold = Math.max(
       0.3,
-      baseThreshold - (resilience - 0.5) * 0.35,
+      baseThreshold - (resilience - 0.5) * 0.35 + Math.min(0.2, memoryBias),
     );
     if (needs.warmth < shelterThreshold && !obs.inShelter) {
       if (available.some((a) => a.kind === 'seek_shelter')) {
@@ -199,11 +204,13 @@ export class RuleBasedBrain implements BrainInterface {
     // allowed to venture out and gather; everyone else still heads home.
     // Uses tier0Sense so the check works even without a thermometer — a
     // villager can tell whether today "feels cold" by hand.
+    // v2A/6 — even curious agents head home if they carry cold-lesson
+    // memories. One bad winter teaches respect for the next.
     if (obs.season === 'winter' && !obs.inShelter) {
       // Mild winter day: feelsLike bin ≥ 2 (mild / warm / hot — not
       // freezing or cold).
       const mildWinter = obs.tier0Sense.feelsLike >= 2;
-      const curious = curiosity > 0.7;
+      const curious = curiosity > 0.7 && memoryBias < 0.05;
       if (!(mildWinter && curious)) {
         if (available.some((a) => a.kind === 'seek_shelter')) {
           return this.commit({ kind: 'seek_shelter' }, available);
@@ -445,3 +452,23 @@ function seasonalMeanTempC(season: string): number {
 // feelsLikeCentre is imported from `./tierAwarePredict` so every brain that
 // makes a persistence forecast maps the same feelsLike bins to the same
 // best-guess °C.
+
+/**
+ * Count cold-lesson reflection memories in the retrieved set. The reflection
+ * cycle (v2A/2) tags these with a stable note prefix "A bitter cold nearly
+ * took me — shelter is worth seeking earlier." Each one nudges the rule
+ * brain's shelter threshold up — an agent who learnt to fear the cold once
+ * heads home sooner the next winter.
+ */
+function countColdLessons(
+  retrieved: Observation['retrievedMemories'] | undefined,
+): number {
+  if (!retrieved) return 0;
+  let count = 0;
+  for (const m of retrieved) {
+    if (m.type === 'reflection' && (m.note ?? '').toLowerCase().includes('bitter cold')) {
+      count++;
+    }
+  }
+  return count;
+}
