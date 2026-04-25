@@ -1229,6 +1229,30 @@ html, body {
    Start screen — atmospheric landing page.
    ===================================================================== */
 
+/* v3.x — fixed-viewport background container. Sits OUTSIDE the scrolling
+   scrim so the panel can scroll without revealing black behind. Two
+   stacked bg layers crossfade between seasons; a third drifts clouds. */
+.nv-start-bg-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1499;
+  pointer-events: none;
+  background: radial-gradient(
+      ellipse at 50% 30%,
+      #1a2135 0%,
+      #0a0d17 60%,
+      #05060d 100%
+    );
+  overflow: hidden;
+}
+.nv-start-bg-root::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(8, 10, 19, 0.6) 100%);
+  pointer-events: none;
+}
+
 .nv-start-scrim {
   position: fixed;
   inset: 0;
@@ -1237,17 +1261,10 @@ html, body {
   align-items: flex-start;
   justify-content: center;
   padding: 40px 20px;
-  background: radial-gradient(
-      ellipse at 50% 30%,
-      #1a2135 0%,
-      #0a0d17 60%,
-      #05060d 100%
-    );
+  background: transparent;
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* Pixel-art background layer (nv-start-bg) replaces the old gradient
-   cloud pseudo-elements. */
 
 .nv-start-panel {
   position: relative;
@@ -1262,25 +1279,40 @@ html, body {
   margin: auto 0;
 }
 
-/* Pixel-art valley scene behind the panel. The CanvasTexture data URL is
-   applied via inline background-image; we just handle scaling here. */
+/* Crossfading scene layers. Both stacked over the same fixed area;
+   the .visible class flips opacity to 0.7 on the active layer; opacity
+   transitions over 6s for a slow seasonal change. */
 .nv-start-bg {
   position: absolute;
   inset: 0;
-  z-index: 1;
   background-repeat: no-repeat;
   background-position: center 30%;
   background-size: cover;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  opacity: 0.6;
+  opacity: 0;
+  transition: opacity 6s ease-in-out;
   pointer-events: none;
 }
-.nv-start-bg::after {
-  content: "";
+.nv-start-bg.visible { opacity: 0.7; }
+
+/* Drifting cloud layer — a real canvas element redrawn directly every
+   ~120 ms. Sits above the static scene layers; sized to cover the
+   viewport with the same letterboxing rules as the .nv-start-bg layers. */
+.nv-start-clouds {
   position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at center, transparent 30%, rgba(8, 10, 19, 0.6) 100%);
+  /* Centred at 30% from top to mirror the bg-position of the static
+     scene; height auto-scales preserving aspect ratio via object-fit. */
+  top: 0; left: 0; right: 0; bottom: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  opacity: 0.55;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  object-fit: cover;
+  object-position: center 30%;
 }
 
 /* ---- Three-mode tabs ---- */

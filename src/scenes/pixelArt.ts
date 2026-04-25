@@ -754,9 +754,14 @@ function clampByte(v: number): number {
  * `background-image: url(...)` rule. The canvas is 320x180 pixels
  * with `image-rendering: pixelated` scaling expected at display time.
  */
+/** Width / height of the start-screen scene canvas. Exported so the cloud
+ *  drift layer matches its proportions. */
+export const TITLE_SCENE_W = 320;
+export const TITLE_SCENE_H = 180;
+
 export function titleSceneCanvas(season: Season): HTMLCanvasElement {
-  const W = 320;
-  const H = 180;
+  const W = TITLE_SCENE_W;
+  const H = TITLE_SCENE_H;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -814,12 +819,35 @@ export function titleSceneCanvas(season: Season): HTMLCanvasElement {
   // Foreground tree silhouettes scattered across the grass band
   drawForegroundTrees(ctx, W, H, season, sky);
 
-  // ---- Drifting clouds — flat layer above the hills ----
-  drawClouds(ctx, W, H, season);
+  // ---- Hero house + tree pair (foreground, lower-right) ----
+  // The "small house and tree with themes" the player sees up close. Each
+  // season recolours the foliage, the roof, and the smoke wisps from the
+  // chimney. Lives in the lower-right so the panel above the centre of
+  // the screen never covers them.
+  drawHeroHouseAndTree(ctx, W, H, season);
 
   // ---- Seasonal particles ----
   drawSeasonalParticles(ctx, W, H, season);
 
+  return canvas;
+}
+
+/**
+ * Standalone clouds canvas — transparent background, only the cloud shapes.
+ * Used by the start screen as a separate animated layer that drifts
+ * horizontally while the underlying scene is static. `offsetX` is the
+ * current scroll position; pass it in pixels and we wrap modulo W so the
+ * clouds loop seamlessly.
+ */
+export function titleCloudsCanvas(season: Season, offsetX: number): HTMLCanvasElement {
+  const W = TITLE_SCENE_W;
+  const H = TITLE_SCENE_H;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  drawClouds(ctx, W, H, season, offsetX);
   return canvas;
 }
 
@@ -952,9 +980,10 @@ function drawForegroundTrees(
 
 function drawClouds(
   ctx: CanvasRenderingContext2D,
-  _W: number,
+  W: number,
   H: number,
   season: Season,
+  offsetX = 0,
 ): void {
   const cloudCol = season === 'winter' ? '#b8c0d0' : '#e8ddc7';
   const cloudPositions = [
@@ -963,16 +992,160 @@ function drawClouds(
     { x: 200, y: 40, w: 22 },
     { x: 250, y: 18, w: 30 },
   ];
+  // Drift wraps modulo (W + maxCloudW) so a cloud leaving the right edge
+  // re-enters from the left — seamless loop without seams.
+  const wrapW = W + 64;
   for (const c of cloudPositions) {
+    const baseX = ((c.x + offsetX) % wrapW + wrapW) % wrapW - 32;
+    // Skip clouds entirely off-screen so we don't pay for invisible draws.
+    if (baseX > W || baseX + c.w < 0) continue;
     ctx.fillStyle = cloudCol;
-    ctx.fillRect(c.x, c.y, c.w, 4);
-    ctx.fillRect(c.x + 4, c.y - 2, c.w - 8, 2);
-    ctx.fillRect(c.x + 10, c.y - 3, c.w - 16, 1);
+    ctx.fillRect(baseX, c.y, c.w, 4);
+    ctx.fillRect(baseX + 4, c.y - 2, c.w - 8, 2);
+    ctx.fillRect(baseX + 10, c.y - 3, c.w - 16, 1);
     // Shadow band
     ctx.fillStyle = season === 'winter' ? '#8890a0' : '#b8a890';
-    ctx.fillRect(c.x + 2, c.y + 4, c.w - 2, 1);
+    ctx.fillRect(baseX + 2, c.y + 4, c.w - 2, 1);
   }
   void H;
+}
+
+/**
+ * Hero foreground pair — a stylised house with a chimney and a single
+ * shaped tree, both placed in the lower-right of the title scene so they
+ * sit beneath the centre panel rather than behind it. Each season
+ * recolours the foliage, roof, smoke, and the ground beneath them.
+ */
+function drawHeroHouseAndTree(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  season: Season,
+): void {
+  // Pick a foreground baseline below the near hill. Sized so both house
+  // and tree read clearly at 320×180.
+  const groundY = H - 12;
+  const houseX = Math.floor(W * 0.66);
+  const houseY = groundY;
+  const treeX = Math.floor(W * 0.82);
+  const treeBaseY = groundY;
+
+  // ---- House: walls + roof + door + window + chimney + (winter) snow ----
+  // Walls
+  ctx.fillStyle = '#7a5232';
+  ctx.fillRect(houseX, houseY - 14, 22, 14);
+  // Wall plank lines
+  ctx.fillStyle = '#5a3a20';
+  ctx.fillRect(houseX, houseY - 10, 22, 1);
+  ctx.fillRect(houseX, houseY - 5, 22, 1);
+  // Door
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(houseX + 8, houseY - 8, 5, 8);
+  ctx.fillStyle = '#d4a256';
+  ctx.fillRect(houseX + 12, houseY - 5, 1, 1); // brass knob
+  // Window — warm in winter, cool in summer
+  const windowGlow = season === 'winter' ? '#f0c266'
+    : season === 'autumn' ? '#e8b460'
+    : season === 'summer' ? '#cae2f0'
+    : '#e8d8a0';
+  ctx.fillStyle = windowGlow;
+  ctx.fillRect(houseX + 3, houseY - 11, 3, 3);
+  ctx.fillRect(houseX + 16, houseY - 11, 3, 3);
+  // Window crosshair
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(houseX + 4, houseY - 11, 1, 3);
+  ctx.fillRect(houseX + 3, houseY - 10, 3, 1);
+  ctx.fillRect(houseX + 17, houseY - 11, 1, 3);
+  ctx.fillRect(houseX + 16, houseY - 10, 3, 1);
+  // Roof — pitched, season-tinted
+  const roofTip = '#3a2210';
+  const roofBase = season === 'autumn' ? '#6a3520' : '#4a2a18';
+  for (let r = 0; r < 6; r++) {
+    ctx.fillStyle = r < 2 ? roofTip : roofBase;
+    ctx.fillRect(houseX - 1 + r, houseY - 14 - 6 + r, 24 - 2 * r, 1);
+  }
+  // Chimney
+  ctx.fillStyle = '#5a3520';
+  ctx.fillRect(houseX + 16, houseY - 19, 3, 5);
+  ctx.fillStyle = '#3a2818';
+  ctx.fillRect(houseX + 16, houseY - 19, 3, 1);
+  // Winter — snow on the roof
+  if (season === 'winter') {
+    ctx.fillStyle = '#e8e8f0';
+    for (let x = 0; x < 22; x++) {
+      ctx.fillRect(houseX - 1 + x, houseY - 14 - 5, 1, 1);
+    }
+    // Snow on the chimney top
+    ctx.fillRect(houseX + 16, houseY - 20, 3, 1);
+  }
+  // Smoke from the chimney — autumn (mild), winter (strong). Static frame
+  // is fine; it'll feel "alive" once the season cycles.
+  if (season === 'autumn' || season === 'winter') {
+    const smokeCol = season === 'winter' ? '#dcdce4' : '#c8b8a8';
+    ctx.fillStyle = smokeCol;
+    ctx.fillRect(houseX + 16, houseY - 23, 2, 1);
+    ctx.fillRect(houseX + 17, houseY - 26, 3, 2);
+    ctx.fillRect(houseX + 19, houseY - 29, 4, 2);
+    ctx.fillRect(houseX + 22, houseY - 32, 4, 2);
+  }
+
+  // ---- Tree: trunk + season-shaped crown ----
+  const trunkH = 10;
+  ctx.fillStyle = '#3a2515';
+  ctx.fillRect(treeX, treeBaseY - trunkH, 2, trunkH);
+  ctx.fillStyle = '#241510';
+  ctx.fillRect(treeX + 1, treeBaseY - trunkH, 1, trunkH);
+  if (season === 'winter') {
+    // Bare branches — three forks of dark twig.
+    ctx.fillStyle = '#2a1f15';
+    ctx.fillRect(treeX - 3, treeBaseY - trunkH - 1, 1, 1);
+    ctx.fillRect(treeX - 4, treeBaseY - trunkH - 2, 1, 1);
+    ctx.fillRect(treeX + 3, treeBaseY - trunkH - 2, 1, 1);
+    ctx.fillRect(treeX + 4, treeBaseY - trunkH - 3, 1, 1);
+    ctx.fillRect(treeX, treeBaseY - trunkH - 4, 1, 4);
+    ctx.fillRect(treeX + 1, treeBaseY - trunkH - 5, 1, 1);
+    // Snow caps on the branch tips
+    ctx.fillStyle = '#e8e8f0';
+    ctx.fillRect(treeX + 4, treeBaseY - trunkH - 4, 1, 1);
+    ctx.fillRect(treeX, treeBaseY - trunkH - 5, 1, 1);
+  } else {
+    // Crown — circular blob in season's colour
+    const crownDark = season === 'spring' ? '#345524'
+      : season === 'summer' ? '#244a14'
+      : '#6a3010';
+    const crownMid = season === 'spring' ? '#4a7a30'
+      : season === 'summer' ? '#3a6a1a'
+      : '#a05028';
+    const crownHi = season === 'spring' ? '#7aa84f'
+      : season === 'summer' ? '#5a8a30'
+      : '#d8753a';
+    // Two rows of pixels: dark ring then mid fill then a hi speckle.
+    ctx.fillStyle = crownDark;
+    ctx.fillRect(treeX - 4, treeBaseY - trunkH - 6, 10, 6);
+    ctx.fillRect(treeX - 3, treeBaseY - trunkH - 8, 8, 2);
+    ctx.fillStyle = crownMid;
+    ctx.fillRect(treeX - 3, treeBaseY - trunkH - 5, 8, 4);
+    ctx.fillRect(treeX - 2, treeBaseY - trunkH - 7, 6, 2);
+    // Highlight specks
+    ctx.fillStyle = crownHi;
+    ctx.fillRect(treeX - 1, treeBaseY - trunkH - 5, 1, 1);
+    ctx.fillRect(treeX + 2, treeBaseY - trunkH - 4, 1, 1);
+    ctx.fillRect(treeX, treeBaseY - trunkH - 7, 1, 1);
+    // Spring — a few flower specks at the base
+    if (season === 'spring') {
+      ctx.fillStyle = '#e8c4d4';
+      ctx.fillRect(treeX - 2, treeBaseY - 1, 1, 1);
+      ctx.fillRect(treeX + 3, treeBaseY - 1, 1, 1);
+      ctx.fillStyle = '#f0d4a8';
+      ctx.fillRect(treeX, treeBaseY - 1, 1, 1);
+    }
+    // Autumn — fallen leaves around the base
+    if (season === 'autumn') {
+      ctx.fillStyle = '#a05028';
+      ctx.fillRect(treeX - 3, treeBaseY - 1, 2, 1);
+      ctx.fillRect(treeX + 2, treeBaseY - 1, 2, 1);
+    }
+  }
 }
 
 function drawSeasonalParticles(

@@ -16,7 +16,7 @@ import {
 import type { Season } from '@/simulation';
 
 import { ensureStyles } from './styles';
-import { titleSceneCanvas } from '@/scenes/pixelArt';
+import { TITLE_SCENE_H, TITLE_SCENE_W, titleCloudsCanvas, titleSceneCanvas } from '@/scenes/pixelArt';
 
 export type StartScreenCallback = (config: GameConfig) => void;
 
@@ -216,13 +216,30 @@ export function mountStartScreen(
 ): () => void {
   ensureStyles();
 
+  // Fixed-viewport background container — sits *outside* the scrolling
+  // scrim so the player can scroll the panel without revealing black
+  // beneath the scene. Two stacked layers crossfade between seasons; a
+  // third layer drifts clouds horizontally for ambient motion.
+  const bgRoot = document.createElement('div');
+  bgRoot.className = 'nv-start-bg-root';
+  const bgA = document.createElement('div');
+  bgA.className = 'nv-start-bg nv-start-bg-a';
+  const bgB = document.createElement('div');
+  bgB.className = 'nv-start-bg nv-start-bg-b';
+  // Cloud layer is a real <canvas> rather than a backgroundImage div so we
+  // can blit directly each frame without paying for a PNG re-encode.
+  const cloudLayer = document.createElement('canvas');
+  cloudLayer.className = 'nv-start-clouds';
+  cloudLayer.width = TITLE_SCENE_W;
+  cloudLayer.height = TITLE_SCENE_H;
+  const cloudCtx = cloudLayer.getContext('2d')!;
+  cloudCtx.imageSmoothingEnabled = false;
+  bgRoot.appendChild(bgA);
+  bgRoot.appendChild(bgB);
+  bgRoot.appendChild(cloudLayer);
+
   const scrim = document.createElement('div');
   scrim.className = 'nv-start-scrim';
-
-  // Atmospheric pixel-art background layer — seasonal.
-  const bgLayer = document.createElement('div');
-  bgLayer.className = 'nv-start-bg';
-  scrim.appendChild(bgLayer);
 
   const panel = document.createElement('div');
   panel.className = 'nv-start-panel';
@@ -251,11 +268,70 @@ export function mountStartScreen(
   body.className = 'nv-start-body';
   panel.appendChild(body);
 
-  let bgSeason: Season = 'spring';
+  // Crossfade machinery — two layers, swap which is active each season.
+  const SEASON_CYCLE: readonly Season[] = ['summer', 'autumn', 'winter', 'spring'];
+  let cycleIndex = 0;
+  /** Which layer (A or B) currently shows the active season. */
+  let activeLayer: 'a' | 'b' = 'a';
+  /** Set when the user manually picks a season on the Custom tab — pauses the cycle. */
+  let manualPause = false;
+  let cycleTimer: ReturnType<typeof setTimeout> | null = null;
+  let cloudRafId: number | null = null;
+  let cloudTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  let cloudStopped = false;
+  let cloudOffset = 0;
+  let lastCloudFrame = performance.now();
 
-  const renderBackground = (): void => {
-    const canvas = titleSceneCanvas(bgSeason);
-    bgLayer.style.backgroundImage = `url(${canvas.toDataURL()})`;
+  const paintLayer = (layer: HTMLElement, season: Season): void => {
+    const canvas = titleSceneCanvas(season);
+    layer.style.backgroundImage = `url(${canvas.toDataURL()})`;
+  };
+
+  /** Paint both layers with the same season at startup; later transitions
+   *  paint the *next* season onto the inactive layer and crossfade. */
+  const initBackground = (season: Season): void => {
+    paintLayer(bgA, season);
+    paintLayer(bgB, season);
+    bgA.classList.add('visible');
+    bgB.classList.remove('visible');
+    activeLayer = 'a';
+  };
+
+  const transitionTo = (next: Season): void => {
+    const incoming = activeLayer === 'a' ? bgB : bgA;
+    const outgoing = activeLayer === 'a' ? bgA : bgB;
+    paintLayer(incoming, next);
+    // Force a reflow so the opacity transition fires from 0 → 1 cleanly.
+    void incoming.offsetWidth;
+    incoming.classList.add('visible');
+    outgoing.classList.remove('visible');
+    activeLayer = activeLayer === 'a' ? 'b' : 'a';
+  };
+
+  /** Schedule the next season step. ~30s per season → ~2 minute cycle. */
+  const SEASON_HOLD_MS = 30000;
+  const advance = (): void => {
+    if (manualPause) return;
+    cycleIndex = (cycleIndex + 1) % SEASON_CYCLE.length;
+    transitionTo(SEASON_CYCLE[cycleIndex]!);
+    cycleTimer = setTimeout(advance, SEASON_HOLD_MS);
+  };
+
+  /** Cloud drift — ~12 px/sec, redrawn at ~8 fps for cheap motion. */
+  const cloudTick = (now: number): void => {
+    if (cloudStopped) return;
+    const dt = now - lastCloudFrame;
+    lastCloudFrame = now;
+    cloudOffset += dt * 0.012; // px/ms = 12 px/sec
+    const season = SEASON_CYCLE[cycleIndex]!;
+    const c = titleCloudsCanvas(season, cloudOffset);
+    // Direct blit — no PNG encoding.
+    cloudCtx.clearRect(0, 0, TITLE_SCENE_W, TITLE_SCENE_H);
+    cloudCtx.drawImage(c, 0, 0);
+    cloudTimeoutId = setTimeout(() => {
+      cloudTimeoutId = null;
+      cloudRafId = window.requestAnimationFrame(cloudTick);
+    }, 120);
   };
 
   const setMode = (m: Mode): void => {
@@ -266,8 +342,13 @@ export function mountStartScreen(
     if (m === 'quick') body.appendChild(renderQuick(onStart));
     else if (m === 'scenarios') body.appendChild(renderScenarios(onStart));
     else body.appendChild(renderCustom(onStart, options, (s) => {
-      bgSeason = s;
-      renderBackground();
+      // Manual season pick pauses the auto-cycle so the user's preview
+      // doesn't morph mid-form.
+      manualPause = true;
+      if (cycleTimer) { clearTimeout(cycleTimer); cycleTimer = null; }
+      cycleIndex = SEASON_CYCLE.indexOf(s);
+      if (cycleIndex < 0) cycleIndex = 0;
+      transitionTo(s);
     }));
   };
 
@@ -280,11 +361,21 @@ export function mountStartScreen(
     tabsEl.appendChild(tab);
   }
 
-  renderBackground();
+  initBackground(SEASON_CYCLE[0]!);
+  cycleTimer = setTimeout(advance, SEASON_HOLD_MS);
+  cloudRafId = window.requestAnimationFrame(cloudTick);
   setMode('quick');
 
+  root.appendChild(bgRoot);
   root.appendChild(scrim);
-  return () => scrim.remove();
+  return () => {
+    if (cycleTimer) clearTimeout(cycleTimer);
+    cloudStopped = true;
+    if (cloudRafId !== null) window.cancelAnimationFrame(cloudRafId);
+    if (cloudTimeoutId !== null) clearTimeout(cloudTimeoutId);
+    bgRoot.remove();
+    scrim.remove();
+  };
 }
 
 // ---------------------------------------------------------------------
