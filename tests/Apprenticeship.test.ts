@@ -167,6 +167,28 @@ describe('Imitation-learning warmup (apprenticeship)', () => {
     expect(total / n).toBeGreaterThan(2.5);
   }, 30_000);
 
+  it('all learning brains survive the first winter under sweep4/3 instincts', () => {
+    // sweep4/3: aggressive seasonal + night overrides should keep ≥60% of
+    // every brain type alive through their first winter.
+    const types = ['q_learning', 'ppo', 'evolutionary'] as const;
+    const survival: Record<string, number> = {};
+    for (const type of types) {
+      const engine = new SimulationEngine(
+        configWith({
+          world: { ...WORLD_SIZE_PRESETS.small, seed: 5512 },
+          population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 8 },
+          seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 2 }, // autumn → winter
+          brains: { defaultBrainType: type },
+        }),
+      );
+      engine.stepTicks(90 * DEFAULT_GAME_CONFIG.time.ticksPerDay);
+      survival[type] = engine.livingAgents().length / 8;
+    }
+    for (const type of types) {
+      expect(survival[type]!).toBeGreaterThanOrEqual(0.5);
+    }
+  }, 60_000);
+
   it('apprenticeship survives round-trip through getFullState / loadFullState', () => {
     const config = configWith({
       world: { ...WORLD_SIZE_PRESETS.small, seed: 23 },

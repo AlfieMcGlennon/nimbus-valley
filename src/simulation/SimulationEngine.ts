@@ -518,12 +518,10 @@ export class SimulationEngine {
       } else {
         action = agent.brain.decideAction(available);
       }
-      // Emergency survival override — hardcoded for ALL brain types. If the
-      // agent is on the brink of dying from something trivially preventable,
-      // force a survival action regardless of what the brain chose. These
-      // are rare in practice; when they do fire we tag activityNote so the
-      // inspector can surface it.
-      const emergency = emergencyOverride(agent, available, obs);
+      // Survival instincts — applies to every brain type permanently.
+      // Includes both brink-of-death emergencies and seasonal/night
+      // instincts that should fire well before the brain notices.
+      const emergency = emergencyOverride(agent, available, obs, season);
       if (emergency) {
         action = emergency.action;
         agent.activityNote = emergency.note;
@@ -542,10 +540,12 @@ export class SimulationEngine {
       // actually at the research building. Winter bumps the rate because
       // more agents are indoors and have time to think.
       //
-      // Preserve any emergency-override note set upstream — those are the
-      // player's cue that something rare just happened.
-      const emergencyTag = agent.activityNote && agent.activityNote.startsWith('emergency');
-      if (emergencyTag) {
+      // Preserve any emergency- or instinct-override note set upstream —
+      // those are the player's cue that something noteworthy happened.
+      const overrideTag =
+        agent.activityNote &&
+        (agent.activityNote.startsWith('emergency') || agent.activityNote.startsWith('instinct'));
+      if (overrideTag) {
         // keep as-is
       } else if (inShelter && this.buildings.byKind('research').length > 0) {
         const community = this.communities.get(agent.communityId);
@@ -1452,38 +1452,78 @@ export class SimulationEngine {
 }
 
 /**
- * Survival-instinct override. Rare — fires only on the brink of a
- * trivially-preventable death. Every brain type is subject to it, including
- * learning brains mid-warmup — no village should lose an agent to an empty
- * stomach when food is in hand and a shelter tile is one step away.
+ * Survival-instinct override. Fires whenever an agent is at meaningful risk
+ * of a preventable death OR when conditions strongly favour basic
+ * self-care (winter cold, night with idle hands). Applies to every brain
+ * type, every tick — these are instincts, not learned behaviour. The
+ * override raises action selection above the brain's choice when the brain
+ * isn't already doing the right thing.
  *
- * Returns null when no override is needed. Otherwise returns the action the
- * engine should apply and a short note for the inspector.
+ * Returns null if the brain's chosen action is acceptable. Otherwise
+ * returns a replacement action and a short note for the inspector.
+ *
+ * The thresholds were raised in sweep4/3 after playtesting showed agents
+ * dying at the old health<0.2 / food<0.15 thresholds — by the time those
+ * fired the death cascade had already started.
  */
 function emergencyOverride(
   agent: Agent,
   available: readonly Action[],
-  _obs: Observation,
+  obs: Observation,
+  season: Season,
 ): { action: Action; note: string } | null {
-  // Dying of starvation — food in the inventory, just not being eaten.
-  if (agent.needs.food < 0.15 && agent.inventory.food > 0 && available.some((a) => a.kind === 'eat')) {
+  const canShelter = available.some((a) => a.kind === 'seek_shelter');
+  const canEat = available.some((a) => a.kind === 'eat');
+  const canDrink = available.some((a) => a.kind === 'drink');
+  const canRest = available.some((a) => a.kind === 'rest');
+
+  // --- Strong emergencies — force-correct away from death cascade. ---
+
+  // Hunger — eat reserves before starvation closes in.
+  if (agent.needs.food < 0.20 && agent.inventory.food > 0 && canEat) {
     return { action: { kind: 'eat' }, note: 'emergency: eating reserves' };
   }
-  // Dying of thirst — water in inventory, not being drunk.
-  if (agent.needs.water < 0.15 && agent.inventory.water > 0 && available.some((a) => a.kind === 'drink')) {
+  // Thirst — drink reserves.
+  if (agent.needs.water < 0.20 && agent.inventory.water > 0 && canDrink) {
     return { action: { kind: 'drink' }, note: 'emergency: drinking reserves' };
   }
-  // Dying of health / exposure — shelter available on this tile or as a
-  // seek action. Health < 0.2 triggers the rush home.
-  if (agent.needs.health < 0.2 && !_obs.inShelter) {
-    if (available.some((a) => a.kind === 'seek_shelter')) {
-      return { action: { kind: 'seek_shelter' }, note: 'emergency: seeking shelter' };
-    }
+  // Failing health — drag indoors so passive recovery can bite.
+  if (agent.needs.health < 0.30 && !obs.inShelter && canShelter) {
+    return { action: { kind: 'seek_shelter' }, note: 'emergency: seeking shelter' };
   }
-  // Exposure specifically — warmth on the edge and shelter is reachable.
-  if (agent.needs.warmth < 0.12 && !_obs.inShelter && available.some((a) => a.kind === 'seek_shelter')) {
+  // Hypothermia threshold raised so the override fires earlier (warmth
+  // drops fast in winter wind/rain).
+  if (agent.needs.warmth < 0.20 && !obs.inShelter && canShelter) {
     return { action: { kind: 'seek_shelter' }, note: 'emergency: freezing' };
   }
+
+  // --- Seasonal instinct — winter sends agents home long before warmth
+  //     hits crisis. Half-warmth on a winter day is already dangerous. ---
+  if (season === 'winter' && !obs.inShelter && agent.needs.warmth < 0.50 && canShelter) {
+    return { action: { kind: 'seek_shelter' }, note: 'instinct: winter shelter' };
+  }
+
+  // --- Night instinct — agents with no urgent needs head indoors when
+  //     darkness falls so they can rest properly. Skipped in summer (the
+  //     long-day season) to avoid trapping curious explorers all night. ---
+  if (
+    obs.tier0Sense.isDay === 0 &&
+    season !== 'summer' &&
+    !obs.inShelter &&
+    agent.needs.food > 0.4 &&
+    agent.needs.water > 0.4 &&
+    agent.needs.health > 0.5 &&
+    canShelter
+  ) {
+    return { action: { kind: 'seek_shelter' }, note: 'instinct: bedding down' };
+  }
+
+  // --- Energy instinct — exhausted agents who are already inside should
+  //     rest, not wander further. Cheap and prevents thrash deaths. ---
+  if (agent.needs.energy < 0.20 && obs.inShelter && canRest) {
+    return { action: { kind: 'rest' }, note: 'instinct: resting' };
+  }
+
   return null;
 }
 
