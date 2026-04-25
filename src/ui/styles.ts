@@ -692,6 +692,49 @@ html, body {
   color: #0a0d17;
 }
 
+/* Dashboard seasonal skill panel — historical per-season summary. */
+.nv-seasonal-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 6px;
+}
+.nv-seasonal-intro {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 11.5px;
+  color: var(--nv-ink-dim);
+}
+.nv-seasonal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+}
+.nv-seasonal-table th {
+  text-align: left;
+  color: var(--nv-ink-dim);
+  text-transform: uppercase;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  border-bottom: 1px solid var(--nv-hair);
+  padding: 4px 6px;
+}
+.nv-seasonal-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(212, 162, 86, 0.08);
+  color: var(--nv-ink-soft);
+}
+.nv-seasonal-table td.num {
+  color: var(--nv-brass-bright);
+  font-weight: 600;
+  text-align: right;
+}
+.nv-seasonal-table td.empty {
+  color: var(--nv-ink-dim);
+  font-style: italic;
+}
+
 /* Dashboard brain radar — pentagon SVG comparing brain types. */
 .nv-brain-radar {
   display: flex;

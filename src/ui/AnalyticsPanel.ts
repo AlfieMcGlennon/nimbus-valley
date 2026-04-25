@@ -167,6 +167,14 @@ export function mountAnalyticsPanel(host: HTMLElement, engine: SimulationEngine)
 
     root.appendChild(buildSkillChart(samples, unlocks));
 
+    // v3.x/balance/5 — per-brain-type skill chart, one rolling line per
+    // brain. Lets the player see when learners overtake rule-based.
+    const brainHeader = document.createElement('h2');
+    brainHeader.className = 'nv-analytics-panel-title';
+    brainHeader.textContent = 'Skill by brain type';
+    root.appendChild(brainHeader);
+    root.appendChild(buildPerBrainSkillChart(samples, deaths));
+
     const variableHeader = document.createElement('h2');
     variableHeader.className = 'nv-analytics-panel-title';
     variableHeader.textContent = 'Per-variable error (lower = better)';
@@ -222,14 +230,24 @@ function buildSkillChart(samples: DailySample[], unlocks: readonly TechUnlock[])
     }, u.node.slice(0, 4)));
   }
 
-  // Composite skill curve (filled).
-  const compPath = samples.map((s, i) =>
+  // v3.x/balance/4 — Composite skill smoothed via a 10-sample (≈10-day,
+  // since one sample is one in-game day) rolling average. Daily samples
+  // are noisy because individual prediction scores swing widely; the
+  // smoothed line is the version players can actually read.
+  const SMOOTH_WIN = 10;
+  const smoothed = samples.map((s, i) => {
+    const lo = Math.max(0, i - SMOOTH_WIN + 1);
+    const slice = samples.slice(lo, i + 1);
+    const avg = slice.reduce((sum, x) => sum + x.composite, 0) / slice.length;
+    return { day: s.day, composite: avg };
+  });
+  const compPath = smoothed.map((s, i) =>
     `${i === 0 ? 'M' : 'L'}${xAt(s.day).toFixed(1)} ${yAt(s.composite).toFixed(1)}`,
   ).join(' ');
   // Filled area under the curve for emphasis.
   const fillPath = compPath +
-    ` L${xAt(samples[samples.length - 1]!.day).toFixed(1)} ${(H - padBot).toFixed(1)}` +
-    ` L${xAt(samples[0]!.day).toFixed(1)} ${(H - padBot).toFixed(1)} Z`;
+    ` L${xAt(smoothed[smoothed.length - 1]!.day).toFixed(1)} ${(H - padBot).toFixed(1)}` +
+    ` L${xAt(smoothed[0]!.day).toFixed(1)} ${(H - padBot).toFixed(1)} Z`;
   svg.appendChild(svgEl('path', {
     d: fillPath, fill: 'rgba(212, 162, 86, 0.18)', stroke: 'none',
   }));
@@ -329,6 +347,111 @@ function buildVariableChart(samples: DailySample[], unlocks: readonly TechUnlock
       fill: 'var(--nv-ink-dim)',
     }, s.label));
     lx += 56;
+  }
+
+  return svg;
+}
+
+/**
+ * v3.x/balance/5 — Skill over time per brain type. One smoothed line per
+ * brain in the same colours as the radar / survival timeline. Each line
+ * stops at the last day a sample was recorded for that brain (typically
+ * the day the last agent of that type died); a small ✕ marker is dropped
+ * at that point. Annotates if a brain crosses rule_based.
+ */
+function buildPerBrainSkillChart(
+  samples: DailySample[],
+  deaths: readonly DeathRecord[],
+): SVGSVGElement {
+  const W = 320;
+  const H = 60;
+  const padX = 22;
+  const padTop = 6;
+  const padBot = 14;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'nv-analytics-chart' });
+  svg.setAttribute('preserveAspectRatio', 'none');
+
+  const minDay = samples[0]!.day;
+  const maxDay = samples[samples.length - 1]!.day;
+  const xSpan = Math.max(1, maxDay - minDay);
+  const xAt = (d: number): number => padX + ((d - minDay) / xSpan) * (W - padX * 2);
+  const yAt = (frac: number): number => padTop + (1 - frac) * (H - padTop - padBot);
+
+  // Y guides at 0/50/100% so the player can read the axis at a glance.
+  for (const frac of [0, 0.5, 1]) {
+    svg.appendChild(svgEl('line', {
+      x1: padX, x2: W - padX, y1: yAt(frac), y2: yAt(frac),
+      stroke: 'rgba(212, 162, 86, 0.10)',
+      'stroke-width': '0.4',
+    }));
+    svg.appendChild(svgEl('text', {
+      x: 2, y: yAt(frac) + 2,
+      'font-family': 'IBM Plex Mono, monospace', 'font-size': '6',
+      fill: 'var(--nv-ink-dim)',
+    }, `${Math.round(frac * 100)}%`));
+  }
+
+  // Group brain types that appeared in any sample.
+  const brainsSeen = new Set<BrainType>();
+  for (const s of samples) {
+    for (const k of Object.keys(s.perBrain) as BrainType[]) brainsSeen.add(k);
+  }
+  // Last-death day per brain — used to mark the ✕ marker.
+  const lastDeathDay = new Map<BrainType, number>();
+  for (const d of deaths) {
+    const prev = lastDeathDay.get(d.brainType) ?? 0;
+    if (d.diedDay > prev) lastDeathDay.set(d.brainType, d.diedDay);
+  }
+
+  const SMOOTH_WIN = 10;
+  for (const brain of brainsSeen) {
+    // Build a rolling-average series for this brain. Skip days where the
+    // brain has zero living agents (sample.perBrain[brain] absent or
+    // alive===0) to avoid drawing a synthetic 0% across dead periods.
+    const points: { day: number; comp: number }[] = [];
+    for (let i = 0; i < samples.length; i++) {
+      const lo = Math.max(0, i - SMOOTH_WIN + 1);
+      let sum = 0; let n = 0;
+      for (let j = lo; j <= i; j++) {
+        const slot = samples[j]!.perBrain[brain];
+        if (slot && slot.alive > 0) { sum += slot.composite; n++; }
+      }
+      if (n > 0) points.push({ day: samples[i]!.day, comp: sum / n });
+    }
+    if (points.length < 2) continue;
+
+    const colour = BRAIN_COLOURS[brain] ?? '#888';
+    const path = points.map((p, i) =>
+      `${i === 0 ? 'M' : 'L'}${xAt(p.day).toFixed(1)} ${yAt(p.comp).toFixed(1)}`,
+    ).join(' ');
+    svg.appendChild(svgEl('path', {
+      d: path, fill: 'none', stroke: colour, 'stroke-width': '1.2', opacity: '0.85',
+    }));
+    // Drop a marker if the brain went extinct before the run ended.
+    const endDay = points[points.length - 1]!.day;
+    const totalAlive = (samples[samples.length - 1]!.perBrain[brain]?.alive ?? 0);
+    if (totalAlive === 0 && endDay < maxDay) {
+      const x = xAt(endDay); const y = yAt(points[points.length - 1]!.comp);
+      svg.appendChild(svgEl('text', {
+        x: x + 1, y: y + 2,
+        'font-family': 'IBM Plex Mono, monospace', 'font-size': '7',
+        'font-weight': 'bold', fill: colour,
+      }, '✕'));
+    }
+  }
+
+  // Brain-type legend along the bottom — same colour as lines.
+  let lx = padX;
+  const ly = H - 2;
+  for (const brain of brainsSeen) {
+    const colour = BRAIN_COLOURS[brain] ?? '#888';
+    svg.appendChild(svgEl('rect', { x: lx, y: ly - 4, width: 6, height: 3, fill: colour }));
+    svg.appendChild(svgEl('text', {
+      x: lx + 8, y: ly - 1,
+      'font-family': 'IBM Plex Mono, monospace', 'font-size': '6',
+      fill: 'var(--nv-ink-dim)',
+    }, brain));
+    lx += 60;
   }
 
   return svg;

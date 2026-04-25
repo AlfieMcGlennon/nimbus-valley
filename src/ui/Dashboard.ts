@@ -16,6 +16,7 @@ import { mountRolesPanel } from './RolesPanel';
 import { mountResearchPanel } from './ResearchPanel';
 import { mountForecastPanel } from './ForecastPanel';
 import { mountBrainRadar } from './BrainRadar';
+import { mountSeasonalSkillPanel } from './SeasonalSkillPanel';
 import type { ChronicleStore } from './Chronicle';
 import type { SelectionStore } from './selection';
 
@@ -55,6 +56,10 @@ export function mountDashboard(
   const analyticsLongSection = section('Run analytics');
   const analyticsLongCleanup = mountAnalyticsPanel(analyticsLongSection, engine);
   container.appendChild(analyticsLongSection);
+
+  const seasonalSection = section('Seasonal skill');
+  const seasonalCleanup = mountSeasonalSkillPanel(seasonalSection, engine);
+  container.appendChild(seasonalSection);
 
   const inspectorSection = section('Inspect');
   inspectorSection.style.display = 'none';
@@ -98,6 +103,7 @@ export function mountDashboard(
     researchCleanup();
     forecastCleanup();
     radarCleanup();
+    seasonalCleanup();
     container.remove();
   };
 }
