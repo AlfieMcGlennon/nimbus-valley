@@ -19,3 +19,4 @@ export * from './Chronicle';
 export * from './ChronicleToast';
 export * from './ChronicleLog';
 export * from './TechTreePanel';
+export * from './AnalyticsPanel';

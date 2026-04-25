@@ -1883,6 +1883,84 @@ html, body {
   font-size: 13px;
 }
 
+/* =====================================================================
+   AnalyticsPanel — long-running charts + survival timeline.
+   ===================================================================== */
+
+.nv-analytics-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nv-analytics-panel-title {
+  font-family: var(--nv-font-body);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nv-ink-dim);
+  margin: 8px 0 2px;
+  font-weight: 600;
+}
+.nv-analytics-panel-title:first-child { margin-top: 0; }
+.nv-analytics-empty {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--nv-ink-dim);
+  padding: 12px 4px;
+}
+.nv-analytics-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: rgba(8, 10, 19, 0.55);
+  border: 1px solid var(--nv-hair);
+}
+.nv-analytics-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+}
+.nv-analytics-timeline-row {
+  display: grid;
+  grid-template-columns: 90px 1fr 100px;
+  gap: 6px;
+  align-items: center;
+}
+.nv-analytics-timeline-name {
+  color: var(--nv-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-analytics-timeline-bar {
+  height: 8px;
+  background: rgba(232, 221, 199, 0.06);
+  position: relative;
+  border-radius: 1px;
+}
+.nv-analytics-timeline-fill {
+  height: 100%;
+  border-radius: 1px;
+}
+.nv-analytics-timeline-cause {
+  position: absolute;
+  top: -3px;
+  transform: translateX(-50%);
+  font-size: 8px;
+  pointer-events: auto;
+}
+.nv-analytics-timeline-meta {
+  color: var(--nv-ink-dim);
+  font-size: 9.5px;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .nv-apprentice-badge {
   margin-top: 4px;
   padding: 3px 8px;

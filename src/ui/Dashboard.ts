@@ -7,6 +7,7 @@ import type { SimulationEngine } from '@/simulation';
 import { ensureStyles } from './styles';
 import { mountAgentInspector } from './AgentInspector';
 import { mountAnalytics } from './Analytics';
+import { mountAnalyticsPanel } from './AnalyticsPanel';
 import { mountBrainComparison } from './BrainComparison';
 import { mountHiveMindView } from './HiveMindView';
 import { mountChronicleLog } from './ChronicleLog';
@@ -35,6 +36,14 @@ export function mountDashboard(
   const analyticsDetach = analyticsHandle.attach(engine);
   container.appendChild(analyticsSection);
 
+  // Long-running analytics — composite-skill-over-time chart with vertical
+  // tier-unlock markers, per-variable breakdown, survival timeline. Lives in
+  // its own dashboard section so it's available during play, not just at
+  // game over.
+  const analyticsLongSection = section('Run analytics');
+  const analyticsLongCleanup = mountAnalyticsPanel(analyticsLongSection, engine);
+  container.appendChild(analyticsLongSection);
+
   const inspectorSection = section('Inspect');
   inspectorSection.style.display = 'none';
   const inspectorCleanup = mountAgentInspector(inspectorSection, engine, selection);
@@ -61,6 +70,7 @@ export function mountDashboard(
   return () => {
     analyticsDetach();
     analyticsHandle.destroy();
+    analyticsLongCleanup();
     inspectorCleanup();
     inspectorSelectionUnsub();
     compareHandle.destroy();
