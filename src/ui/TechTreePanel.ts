@@ -17,12 +17,21 @@ interface RowSpec {
   nodes: TechNode[];
 }
 
+// v3.x — tree layout for the 19-node graph from `docs/TECH_TREE.md`. The
+// optional T3 specialisations are rendered in their own row so the player
+// can see the branch costs at a glance even though they're not gating T4.
 const LAYOUT: readonly RowSpec[] = [
   { nodes: ['innate'] },
   { nodes: ['thermometer'] },
-  { label: 'Branches', nodes: ['precipwind', 'barometer'] },
-  { nodes: ['station'] },
-  { label: 'Branches', nodes: ['communication', 'circulation'] },
+  { label: 'Instruments', nodes: ['precipwind', 'barometer'] },
+  { label: 'Specialisations', nodes: ['wind_patterns', 'soil_moisture', 'hygrometer', 'pressure_tendency'] },
+  { label: 'Synthesis', nodes: ['station', 'pattern_analysis'] },
+  { nodes: ['communication'] },
+  { label: 'Networks', nodes: ['signal_tower', 'shared_records'] },
+  { nodes: ['observation_network'] },
+  { label: 'Coverage', nodes: ['upper_air', 'spatial_coverage'] },
+  { nodes: ['circulation_maps'] },
+  { nodes: ['numerical_prediction'] },
   { nodes: ['omniscience'] },
 ];
 

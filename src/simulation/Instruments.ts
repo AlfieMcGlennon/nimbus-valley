@@ -51,18 +51,33 @@ export const INSTRUMENTS_BY_TIER: Readonly<Record<number, readonly InstrumentKin
 
 /**
  * Instruments keyed on the branching tech tree's node identifier. The engine
- * reads the `node` field from `tech_unlocked` events (added in sweep3/4) to
- * pick the right set — so `communication` gets the signal tower, while
- * `circulation` gets the observatory + radar. Both map to numeric tier 5.
+ * reads the `node` field from `tech_unlocked` events to pick the right set.
+ * v3.x — table widened for the 19-node tree. Each named node drops at most
+ * one "headline" sprite; refinement / abstract nodes (pattern_analysis,
+ * shared_records, observation_network etc.) drop nothing — they're concept
+ * nodes, not instrument nodes.
  */
 export const INSTRUMENTS_BY_NODE: Readonly<Record<string, readonly InstrumentKind[]>> = Object.freeze({
   innate: [],
   thermometer: ['thermometer'],
   precipwind: ['rain_gauge', 'anemometer', 'wind_vane'],
   barometer: ['barometer'],
-  station: ['stevenson_screen', 'hygrometer'],
-  communication: ['signal_tower'],
-  circulation: ['observatory', 'radar'],
+  // T3 specialisations — most don't get their own instrument sprite, but
+  // hygrometer earns one earlier than it would have under the old tree.
+  wind_patterns: [],
+  soil_moisture: [],
+  hygrometer: ['hygrometer'],
+  pressure_tendency: [],
+  station: ['stevenson_screen'],
+  pattern_analysis: [],
+  communication: [],
+  signal_tower: ['signal_tower'],
+  shared_records: [],
+  observation_network: [],
+  upper_air: ['observatory'],
+  spatial_coverage: [],
+  circulation_maps: ['radar'],
+  numerical_prediction: [],
   omniscience: [],
 });
 

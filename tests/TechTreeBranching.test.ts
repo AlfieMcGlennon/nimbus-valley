@@ -41,17 +41,37 @@ describe('TechTree branching (sweep3/4)', () => {
     expect(log.availableChoices()).toContain('station');
   });
 
-  it('omniscience requires both communication and circulation', () => {
+  it('communication requires both station and pattern_analysis', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c1');
-    // Drive every prerequisite except one branch.
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     log.setGoal('precipwind'); log.contribute(NODE_COST_TICKS.precipwind, bus, 0);
     log.setGoal('barometer');  log.contribute(NODE_COST_TICKS.barometer, bus, 0);
     log.setGoal('station');    log.contribute(NODE_COST_TICKS.station, bus, 0);
-    log.setGoal('circulation'); log.contribute(NODE_COST_TICKS.circulation, bus, 0);
-    expect(log.availableChoices()).not.toContain('omniscience');
+    // With only station, communication should NOT be available — pattern_analysis is also needed.
+    expect(log.availableChoices()).not.toContain('communication');
+    log.setGoal('pattern_analysis'); log.contribute(NODE_COST_TICKS.pattern_analysis, bus, 0);
+    expect(log.availableChoices()).toContain('communication');
+  });
+
+  it('omniscience requires the full T6→T7→T8 chain', () => {
+    const bus = new EventBus();
+    const log = new ResearchLog('c1');
+    // Drive everything along the linear endgame path.
+    log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
+    log.setGoal('precipwind'); log.contribute(NODE_COST_TICKS.precipwind, bus, 0);
+    log.setGoal('barometer');  log.contribute(NODE_COST_TICKS.barometer, bus, 0);
+    log.setGoal('station');    log.contribute(NODE_COST_TICKS.station, bus, 0);
+    log.setGoal('pattern_analysis'); log.contribute(NODE_COST_TICKS.pattern_analysis, bus, 0);
     log.setGoal('communication'); log.contribute(NODE_COST_TICKS.communication, bus, 0);
+    log.setGoal('signal_tower'); log.contribute(NODE_COST_TICKS.signal_tower, bus, 0);
+    log.setGoal('shared_records'); log.contribute(NODE_COST_TICKS.shared_records, bus, 0);
+    log.setGoal('observation_network'); log.contribute(NODE_COST_TICKS.observation_network, bus, 0);
+    log.setGoal('upper_air'); log.contribute(NODE_COST_TICKS.upper_air, bus, 0);
+    log.setGoal('spatial_coverage'); log.contribute(NODE_COST_TICKS.spatial_coverage, bus, 0);
+    log.setGoal('circulation_maps'); log.contribute(NODE_COST_TICKS.circulation_maps, bus, 0);
+    expect(log.availableChoices()).not.toContain('omniscience');
+    log.setGoal('numerical_prediction'); log.contribute(NODE_COST_TICKS.numerical_prediction, bus, 0);
     expect(log.availableChoices()).toContain('omniscience');
   });
 
@@ -66,11 +86,11 @@ describe('TechTree branching (sweep3/4)', () => {
     expect(fired.mock.calls[0]![0].tier).toBe(1);
   });
 
-  it('INSTRUMENTS_BY_NODE distinguishes communication from circulation', () => {
-    expect(INSTRUMENTS_BY_NODE.communication).toContain('signal_tower');
-    expect(INSTRUMENTS_BY_NODE.communication).not.toContain('observatory');
-    expect(INSTRUMENTS_BY_NODE.circulation).toContain('observatory');
-    expect(INSTRUMENTS_BY_NODE.circulation).not.toContain('signal_tower');
+  it('INSTRUMENTS_BY_NODE distinguishes signal_tower from upper_air', () => {
+    expect(INSTRUMENTS_BY_NODE.signal_tower).toContain('signal_tower');
+    expect(INSTRUMENTS_BY_NODE.signal_tower).not.toContain('observatory');
+    expect(INSTRUMENTS_BY_NODE.upper_air).toContain('observatory');
+    expect(INSTRUMENTS_BY_NODE.upper_air).not.toContain('signal_tower');
   });
 
   it('unlockedTiersFor is non-contiguous when only one branch is researched', () => {

@@ -852,8 +852,8 @@ export class SimulationEngine {
       precipitation: has('precipwind') ? tile.precipitation : 0,
       windSpeed:     has('precipwind') ? windSpeed         : 0,
       pressureAnomalyHpa: has('barometer') ? tile.pressureAnomalyHpa : 0,
-      humidity:      has('station')    ? tile.humidity     : 0,
-      z500Anomaly:   has('circulation') ? this.weather.regional().z500Anomaly : 0,
+      humidity:      (has('hygrometer') || has('station')) ? tile.humidity : 0,
+      z500Anomaly:   has('upper_air') ? this.weather.regional().z500Anomaly : 0,
       // Always available senses.
       windDirection: Math.atan2(tile.windV, tile.windU),
       cloudCover:    tile.cloudCover,
