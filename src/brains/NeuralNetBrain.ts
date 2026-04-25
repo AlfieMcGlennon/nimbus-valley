@@ -139,11 +139,29 @@ export class NeuralNetBrain implements BrainInterface {
     // `next` holds the weather observed at t+1 — exactly the target for the
     // prediction we made at t.
     if (!this.lastInput) return;
+    // Tier 0 weather observations are zero-gated, so training the MLP
+    // against them would teach it to predict 0°C / 0 precip — useless.
+    // Hold off on supervised updates until the thermometer node has
+    // unlocked. Once unlocked, train on the fields that are observable.
+    if (!next.unlockedTiers.includes(1)) return;
+
     const target = new Float32Array(NN_OUTPUT);
     target[0] = normTemp(next.localWeather.temperatureC);
-    target[1] = Math.max(0, Math.min(1, next.localWeather.precipitation));
-    target[2] = Math.max(0, Math.min(1, next.localWeather.humidity));
-    target[3] = normWind(next.localWeather.windSpeed);
+    // Precipitation/humidity/wind come online at later tiers; until then
+    // they're zero in `next`. Mask the gradient by writing the MLP's own
+    // current prediction back as the target — zero loss on those slots.
+    if (next.unlockedTiers.includes(2)) {
+      target[1] = Math.max(0, Math.min(1, next.localWeather.precipitation));
+      target[3] = normWind(next.localWeather.windSpeed);
+    } else {
+      target[1] = this.lastNNOutput ? this.lastNNOutput[1]! : 0;
+      target[3] = this.lastNNOutput ? this.lastNNOutput[3]! : 0;
+    }
+    if (next.unlockedTiers.includes(4)) {
+      target[2] = Math.max(0, Math.min(1, next.localWeather.humidity));
+    } else {
+      target[2] = this.lastNNOutput ? this.lastNNOutput[2]! : 0;
+    }
 
     const loss = this.mlp.trainStep(this.lastInput, target, this.learningRate);
     // Exponential moving average over losses for the inspector.

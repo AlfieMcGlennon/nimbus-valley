@@ -141,6 +141,32 @@ describe('Imitation-learning warmup (apprenticeship)', () => {
     expect(surviving / started).toBeGreaterThanOrEqual(0.5);
   }, 30_000);
 
+  it('warmup trains action policy but NOT prediction skill — post-warmup T-MAE stays high pre-thermometer', () => {
+    // sweep4/2: every brain's prediction is independent of the mentor. A
+    // q_learning agent that has just exited warmup and still has no
+    // thermometer should have Tier-0-floor T-MAE (3°C+), not the 1-2°C
+    // T-MAE the mentor's tier-gated forecast achieves at Tier 1.
+    const engine = new SimulationEngine(
+      configWith({
+        world: { ...WORLD_SIZE_PRESETS.small, seed: 4444 },
+        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 4 },
+        brains: { defaultBrainType: 'q_learning', training: { warmupDays: 30 } },
+      }),
+    );
+    // Run past warmup but stay at Tier 0 (no research building unlocks
+    // happen this fast given exponential costs).
+    engine.stepTicks(40 * DEFAULT_GAME_CONFIG.time.ticksPerDay);
+    for (const c of engine.communities.values()) expect(c.research.currentTier).toBe(0);
+    let total = 0;
+    let n = 0;
+    for (const a of engine.livingAgents()) {
+      const s = engine.predictions.agentSkill(a.id);
+      if (s.samples >= 20) { total += s.meanTemperatureError; n++; }
+    }
+    expect(n).toBeGreaterThan(0);
+    expect(total / n).toBeGreaterThan(2.5);
+  }, 30_000);
+
   it('apprenticeship survives round-trip through getFullState / loadFullState', () => {
     const config = configWith({
       world: { ...WORLD_SIZE_PRESETS.small, seed: 23 },

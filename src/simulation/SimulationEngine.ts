@@ -489,6 +489,11 @@ export class SimulationEngine {
     for (const agent of living) {
       const obs = this.buildObservation(agent, t, season);
       observations.set(agent.id, obs);
+      // Observation + prediction always go through the agent's REAL brain,
+      // never the mentor. The warmup decouples action policy from prediction
+      // skill: a learning brain mid-warmup may take mentor-chosen actions
+      // but its forecast is its own — it has to earn prediction skill from
+      // experience just like a non-warmed brain would.
       agent.brain.observe(obs);
       const prediction = agent.brain.predict(t + 1);
       this.predictions.record(agent.id, prediction);
