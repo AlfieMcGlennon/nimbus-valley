@@ -27,6 +27,7 @@ import { clamp01 } from '@/utils';
 
 import type { EventBus, AgentNeedName } from './EventBus';
 import { MemoryStore, type MemoryEntry } from './Memory';
+import { RoleTracker, type Role } from './Roles';
 
 export type AgentId = number;
 
@@ -89,6 +90,16 @@ export class Agent {
   readonly archetype: string;
   readonly traits: Traits;
   readonly memory: MemoryStore = new MemoryStore();
+  /**
+   * Rolling action histogram used to derive an emergent role label
+   * (Farmer / Builder / Explorer / Scholar / Weather Watcher /
+   * Communicator / Generalist). v3D — see Roles.ts. The current role is
+   * cached in `currentRole` and refreshed by the engine; `roles` is the
+   * underlying distribution the cache is computed from.
+   */
+  readonly roles: RoleTracker = new RoleTracker();
+  /** Cached role label, refreshed by SimulationEngine on a slow cadence. */
+  currentRole: Role = 'generalist';
   brain: BrainInterface;
 
   x: number;
@@ -219,6 +230,7 @@ export class Agent {
         break;
     }
     this.memory.append({ tick, type: 'action', action });
+    this.roles.record(action);
     this.events.emit({
       type: 'agent_action',
       tick,

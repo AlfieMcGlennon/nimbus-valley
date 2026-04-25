@@ -591,6 +591,27 @@ export class SimulationEngine {
       }
     }
 
+    // v3D: emergent role refresh. Roles are derived from a rolling action
+    // distribution; recompute on a slow cadence (every 50 ticks ≈ 4 in-game
+    // days) and emit `agent_role_assigned` on transitions so Chronicle can
+    // pick up first crystallisations.
+    if (t > 0 && t % 50 === 0) {
+      for (const agent of this.livingAgents()) {
+        const next = agent.roles.currentRole();
+        if (next !== agent.currentRole) {
+          const from = agent.currentRole;
+          agent.currentRole = next;
+          this.events.emit({
+            type: 'agent_role_assigned',
+            tick: t,
+            agentId: agent.id,
+            fromRole: from,
+            toRole: next,
+          });
+        }
+      }
+    }
+
     // Victory check — fires when every community has Tier 6 AND mean Brier
     // over the living population is low enough (rough proxy for "accurate
     // predictions across the board").

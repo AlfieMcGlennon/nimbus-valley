@@ -568,6 +568,56 @@ export function attachChronicleDetectors(
     );
   }));
 
+  // ---- Role crystallisations ----
+  // First time an agent transitions out of Generalist into a named role,
+  // surface it as a Chronicle beat. Subsequent shifts (e.g. Farmer → Builder)
+  // are quieter — they still emit, but only when a non-trivial enough
+  // change has occurred. A per-agent latch keeps repeats off the feed.
+  const roleAnnounced = new Set<number>();
+  unsubs.push(engine.events.on('agent_role_assigned', (ev) => {
+    if (ev.toRole === 'generalist') return;
+    const agent = engine.agents.get(ev.agentId);
+    if (!agent) return;
+    const name = agent.name;
+    const firstTime = !roleAnnounced.has(ev.agentId);
+    if (firstTime) roleAnnounced.add(ev.agentId);
+    const lines: Record<string, string[]> = {
+      farmer: [
+        `${name} has settled into the rhythm of the fields — a Farmer, by habit.`,
+        `${name}'s hands are most often in soil now — a Farmer of the valley.`,
+      ],
+      builder: [
+        `${name} has taken to raising shelters — a Builder, plainly.`,
+        `${name} is most often hauling timber — a Builder by inclination.`,
+      ],
+      explorer: [
+        `${name} ranges further than most — an Explorer of the valley.`,
+        `${name}'s feet are seldom still — an Explorer, by habit.`,
+      ],
+      scholar: [
+        `${name} pores over notes more days than not — a Scholar of the village.`,
+        `${name} keeps to the research bench — a Scholar, settled.`,
+      ],
+      weather_watcher: [
+        `${name} is most often at the instruments — a Weather Watcher of the valley.`,
+        `${name} reads the sky daily — a Weather Watcher, plainly.`,
+      ],
+      communicator: [
+        `${name} runs readings between neighbours — a Communicator of the village.`,
+        `${name} carries the village's observations from hand to hand — a Communicator.`,
+      ],
+    };
+    const pool = lines[ev.toRole] ?? [`${name} settles into the role of ${ev.toRole}.`];
+    store.record(
+      firstTime ? `role_first_${ev.agentId}` : `role_shift_${ev.agentId}`,
+      variant(ev.tick, `role_${ev.toRole}`, pool),
+      'celebration',
+      ev.tick,
+      day(ev.tick),
+      'social',
+    );
+  }));
+
   // ---- Reflections ----
   // The reflection cycle (v2A) emits these when an agent's pattern detector
   // produces a high-importance insight. Surface them as evocative narrative

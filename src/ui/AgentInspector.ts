@@ -9,6 +9,7 @@
 // "brain detail" section per brain type.
 
 import type { SimulationEngine, Agent, MemoryEntry } from '@/simulation';
+import { ROLE_COLOURS, ROLE_DESCRIPTIONS, ROLE_GLYPHS, ROLE_LABELS } from '@/simulation';
 import { ARCHETYPES, type ArchetypeId, TRAIT_NAMES } from '@/data';
 
 import { ensureStyles } from './styles';
@@ -42,6 +43,10 @@ export function mountAgentInspector(
   const personalityEl = document.createElement('div');
   personalityEl.className = 'nv-personality';
   container.appendChild(personalityEl);
+
+  const roleEl = document.createElement('div');
+  roleEl.className = 'nv-role-block';
+  container.appendChild(roleEl);
 
   const needsSection = document.createElement('div');
   container.appendChild(needsSection);
@@ -101,6 +106,7 @@ export function mountAgentInspector(
         : `dead (${agent.deathCause})`;
 
     renderPersonality(personalityEl, agent);
+    renderRole(roleEl, agent);
 
     renderNeeds(needsSection, agent);
     renderTraits(traitsGrid, agent);
@@ -171,6 +177,48 @@ function verbPhrase(agent: Agent): string {
 
 function renderPersonality(root: HTMLElement, agent: Agent): void {
   root.textContent = personalityBlurb(agent);
+}
+
+/**
+ * Render the emergent role badge plus the rolling action distribution as
+ * a horizontal stacked bar. The role label only "hardens" once the
+ * tracker has enough samples — see Roles.ts ROLE_MIN_SAMPLES. Below the
+ * badge we draw a tiny stacked bar so the player can see *why* a role
+ * was assigned (or why an agent is still a Generalist).
+ */
+function renderRole(root: HTMLElement, agent: Agent): void {
+  root.innerHTML = '';
+  const role = agent.currentRole;
+  const badge = document.createElement('div');
+  badge.className = 'nv-role-badge';
+  badge.style.color = ROLE_COLOURS[role];
+  badge.innerHTML = `
+    <span class="nv-role-glyph">${ROLE_GLYPHS[role]}</span>
+    <span class="nv-role-name">${ROLE_LABELS[role]}</span>
+  `;
+  root.appendChild(badge);
+
+  const desc = document.createElement('div');
+  desc.className = 'nv-role-desc';
+  desc.textContent = ROLE_DESCRIPTIONS[role];
+  root.appendChild(desc);
+
+  // Distribution bar — hidden until the tracker has at least 10 samples
+  // (otherwise it'd flicker noisy fragments in the first few ticks).
+  if (agent.roles.sampleCount >= 10) {
+    const shares = agent.roles.shares();
+    const bar = document.createElement('div');
+    bar.className = 'nv-role-bar';
+    for (const [k, v] of Object.entries(shares)) {
+      if (v <= 0) continue;
+      const seg = document.createElement('span');
+      seg.style.flex = `${v}`;
+      seg.style.background = ROLE_COLOURS[k as keyof typeof ROLE_COLOURS];
+      seg.title = `${ROLE_LABELS[k as keyof typeof ROLE_LABELS]} — ${Math.round(v * 100)}%`;
+      bar.appendChild(seg);
+    }
+    root.appendChild(bar);
+  }
 }
 
 function renderNeeds(root: HTMLElement, agent: Agent): void {

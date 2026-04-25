@@ -50,6 +50,12 @@ src/
 │   │                                       `agent_reflected` events for Chronicle. Engine calls
 │   │                                       `reflectAgent` every REFLECTION_INTERVAL_TICKS=120
 │   │                                       ticks staggered per agent. COMPLETE
+│   ├── Roles.ts                           — Emergent role specialisation (v3D). RoleTracker
+│   │                                       holds a 200-tick rolling action window; currentRole()
+│   │                                       returns one of seven labels (Farmer/Builder/Explorer/
+│   │                                       Scholar/Weather Watcher/Communicator/Generalist).
+│   │                                       Engine refreshes every 50 ticks and emits
+│   │                                       agent_role_assigned on transitions. COMPLETE
 │   ├── Agent.ts                          — Five needs, traits, memory, brain ref, shelter-aware
 │   │                                       weather drain, winter cold-tolerance bonus from
 │   │                                       wintersSurvived, trait-tuned behaviour inputs,
@@ -241,6 +247,9 @@ v2A:
 - `agent_reflected` (agentId, note, importance) — fired by `reflectAgent` when a
   high-importance pattern is detected. Chronicle subscribes and renders a
   flavoured journal line per detector.
+- `agent_role_assigned` (agentId, fromRole, toRole) — fired by the engine
+  every 50 ticks when an agent's emergent role label changes. Chronicle
+  surfaces first crystallisations.
 
 ### `ResearchLog` (src/simulation/TechTree.ts)
 

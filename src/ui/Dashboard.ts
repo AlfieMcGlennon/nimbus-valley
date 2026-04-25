@@ -12,6 +12,7 @@ import { mountBrainComparison } from './BrainComparison';
 import { mountHiveMindView } from './HiveMindView';
 import { mountChronicleLog } from './ChronicleLog';
 import { mountTechTreePanel } from './TechTreePanel';
+import { mountRolesPanel } from './RolesPanel';
 import type { ChronicleStore } from './Chronicle';
 import type { SelectionStore } from './selection';
 
@@ -67,6 +68,10 @@ export function mountDashboard(
   const hiveCleanup = mountHiveMindView(hiveSection, engine);
   container.appendChild(hiveSection);
 
+  const rolesSection = section('Village roles');
+  const rolesCleanup = mountRolesPanel(rolesSection, engine);
+  container.appendChild(rolesSection);
+
   return () => {
     analyticsDetach();
     analyticsHandle.destroy();
@@ -77,6 +82,7 @@ export function mountDashboard(
     hiveCleanup();
     techCleanup();
     chronicleCleanup();
+    rolesCleanup();
     container.remove();
   };
 }

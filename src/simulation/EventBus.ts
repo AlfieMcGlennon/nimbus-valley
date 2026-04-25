@@ -207,6 +207,22 @@ export interface AgentReflectedEvent extends BaseEvent {
 }
 
 /**
+ * Emergent role specialisation crystallised (v3D). The engine periodically
+ * checks each agent's rolling action distribution; when the dominant role
+ * changes — e.g. Generalist → Farmer, Farmer → Scholar — it fires this
+ * event with both labels. Chronicle surfaces first crystallisations
+ * (anything → non-generalist, once per agent) as narrative beats.
+ */
+export interface AgentRoleAssignedEvent extends BaseEvent {
+  type: 'agent_role_assigned';
+  agentId: number;
+  /** Previous role — 'generalist' if this is the agent's first crystallisation. */
+  fromRole: string;
+  /** New role assignment. */
+  toRole: string;
+}
+
+/**
  * A physical instrument was placed in the world — usually as a visible
  * consequence of a tech-tree unlock. The Valley Chronicle detector and the
  * renderer both listen for this event. Kinds map to pixel-art sprites.
@@ -256,7 +272,8 @@ export type SimEvent =
   | TechUnlockedEvent
   | ObservationSharedEvent
   | InstrumentPlacedEvent
-  | AgentReflectedEvent;
+  | AgentReflectedEvent
+  | AgentRoleAssignedEvent;
 
 export type SimEventType = SimEvent['type'];
 

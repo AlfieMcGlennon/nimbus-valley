@@ -455,6 +455,103 @@ html, body {
   font-size: 13px;
 }
 
+.nv-roster-role {
+  font-family: var(--nv-font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Inspector role block — sits under the personality blurb. */
+.nv-role-block {
+  margin: 10px 0 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(212, 162, 86, 0.18);
+  border-radius: 4px;
+  background: rgba(212, 162, 86, 0.05);
+}
+.nv-role-badge {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--nv-font-display);
+  font-size: 16px;
+  font-style: italic;
+  letter-spacing: 0.01em;
+}
+.nv-role-glyph {
+  font-size: 18px;
+  font-style: normal;
+}
+.nv-role-name { font-weight: 500; }
+.nv-role-desc {
+  margin-top: 2px;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--nv-ink-dim);
+}
+.nv-role-bar {
+  display: flex;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.25);
+}
+.nv-role-bar > span { display: block; min-width: 1px; }
+
+/* Dashboard "Village roles" pie panel. */
+.nv-roles-panel { padding: 6px 0; }
+.nv-roles-note {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--nv-ink-dim);
+  margin-bottom: 8px;
+}
+.nv-roles-layout {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.nv-roles-pie {
+  flex: 0 0 auto;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+.nv-roles-legend {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+}
+.nv-roles-legend-row {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+.nv-roles-legend-row .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+}
+.nv-roles-legend-row .label {
+  color: var(--nv-ink);
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-roles-legend-row .pct { color: var(--nv-brass); }
+
 /* =====================================================================
    Dashboard (right rail). Contains analytics, brain inspector, brain
    comparison — all stacked.

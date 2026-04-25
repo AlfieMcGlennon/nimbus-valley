@@ -8,6 +8,7 @@
 // centre the camera via the focus callback.
 
 import type { Agent, Building, SimulationEngine } from '@/simulation';
+import { ROLE_COLOURS, ROLE_GLYPHS, ROLE_LABELS } from '@/simulation';
 import { ARCHETYPES, type ArchetypeId } from '@/data';
 
 import { ensureStyles } from './styles';
@@ -190,6 +191,17 @@ function renderAgentRow(
   }
   body.appendChild(title);
   body.appendChild(sub);
+  // Role pip — small brass chip with the role glyph + label. Hidden for
+  // agents without enough samples (currentRole stays 'generalist' until
+  // the rolling action window crystallises).
+  if (agent.alive && agent.currentRole !== 'generalist') {
+    const role = document.createElement('div');
+    role.className = 'nv-roster-role';
+    role.style.color = ROLE_COLOURS[agent.currentRole];
+    role.title = ROLE_LABELS[agent.currentRole];
+    role.textContent = `${ROLE_GLYPHS[agent.currentRole]} ${ROLE_LABELS[agent.currentRole]}`;
+    body.appendChild(role);
+  }
   row.appendChild(body);
 
   const meta = document.createElement('div');
