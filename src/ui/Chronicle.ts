@@ -568,6 +568,35 @@ export function attachChronicleDetectors(
     );
   }));
 
+  // ---- Births (v3C respawns) ----
+  // Initial spawns at tick 0 are part of "the village exists" backdrop and
+  // not interesting for the chronicle. Later spawns are generational
+  // replacements — surface them as a beat tying ancestor to descendant.
+  unsubs.push(engine.events.on('agent_spawned', (ev) => {
+    if (ev.tick === 0) return;
+    const agent = engine.agents.get(ev.agentId);
+    if (!agent) return;
+    const ancestor = agent.inheritedFrom;
+    const lines = ancestor
+      ? [
+          `${agent.name} arrives in the valley — they carry ${ancestor}'s lessons forward.`,
+          `${agent.name} joins the village, schooled by ${ancestor}'s memory.`,
+          `${agent.name} is born into the village; the lessons of ${ancestor} survive.`,
+        ]
+      : [
+          `${agent.name} arrives in the valley — a fresh pair of hands.`,
+          `${agent.name} joins the village, untrained but willing.`,
+        ];
+    store.record(
+      `birth_${ev.agentId}`,
+      variant(ev.tick, `birth_${ev.agentId}`, lines),
+      'celebration',
+      ev.tick,
+      day(ev.tick),
+      'social',
+    );
+  }));
+
   // ---- Role crystallisations ----
   // First time an agent transitions out of Generalist into a named role,
   // surface it as a Chronicle beat. Subsequent shifts (e.g. Farmer → Builder)

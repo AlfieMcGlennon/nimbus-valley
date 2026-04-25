@@ -92,6 +92,24 @@ export interface PopulationConfig {
   startingPopulation: number;
   /** Agent traits either influence behaviour ('active') or are cosmetic. */
   traitMode: TraitMode;
+  /**
+   * Generational respawn — when enabled, agents that die are replaced after
+   * a delay so the village can run for many in-game years. v3C — see
+   * `brains.inheritance` for how the new agent's brain is constructed.
+   */
+  respawn?: PopulationRespawnConfig;
+}
+
+export interface PopulationRespawnConfig {
+  /** If false, dying agents are not replaced (Phase-1 default). */
+  enabled: boolean;
+  /** Ticks to wait after a death before scheduling the replacement. */
+  delayTicks: number;
+  /** Minimum food the community must have stockpiled (storage + summed
+   *  inventories) before a respawn fires — prevents births in famine. */
+  requiresFood: number;
+  /** Hard cap on population per community. Respawn won't push above this. */
+  maxPerCommunity: number;
 }
 
 /**
@@ -122,7 +140,21 @@ export interface BrainAssignmentConfig {
   mix?: Readonly<Partial<Record<BrainType, number>>>;
   /** Cold-start / warmup parameters for learning brains. */
   training?: BrainTrainingConfig;
+  /**
+   * Brain inheritance mode for replacement agents (v3C). When the engine
+   * spawns a respawn into a community, this controls how the new brain is
+   * constructed:
+   *  - 'off'  : fresh brain, no inheritance.
+   *  - 'full' : clone the highest-skill living agent's brain via
+   *             serialise/deserialise. The new agent starts with the
+   *             ancestor's full learned policy.
+   *
+   * Default: 'full' (cheap when no respawn fires; visible when it does).
+   */
+  inheritance?: BrainInheritanceMode;
 }
+
+export type BrainInheritanceMode = 'off' | 'full';
 
 /**
  * Learning brains tend to die before they've learned anything. During the

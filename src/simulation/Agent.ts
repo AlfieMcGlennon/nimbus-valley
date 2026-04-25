@@ -77,6 +77,10 @@ export interface AgentSnapshot {
    *  an apprentice (rule-based agents, or warmup disabled). */
   apprenticeUntilTick?: number | null;
   wintersSurvived?: number;
+  /** Generation number — 0 for fresh spawns, +1 per inheritance. */
+  generation?: number;
+  /** Donor name when this agent's brain was inherited (v3C). */
+  inheritedFrom?: string | null;
 }
 
 /** Thresholds for critical-need events. */
@@ -100,6 +104,14 @@ export class Agent {
   readonly roles: RoleTracker = new RoleTracker();
   /** Cached role label, refreshed by SimulationEngine on a slow cadence. */
   currentRole: Role = 'generalist';
+  /**
+   * Generation number — 0 for initial spawns, incremented when an agent
+   * inherits its brain from a community ancestor (v3C). Surfaces in the
+   * inspector so the player can see "Bram (Gen 3)" once descent kicks in.
+   */
+  generation = 0;
+  /** Optional name of the donor agent this brain was cloned from. */
+  inheritedFrom: string | null = null;
   brain: BrainInterface;
 
   x: number;
@@ -361,6 +373,8 @@ export class Agent {
       memory: this.memory.toSnapshot(),
       apprenticeUntilTick: this.apprenticeUntilTick,
       wintersSurvived: this.wintersSurvived,
+      generation: this.generation,
+      inheritedFrom: this.inheritedFrom,
     };
   }
 

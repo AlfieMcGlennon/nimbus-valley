@@ -11,6 +11,7 @@
 // then, this class is intentionally slim.
 
 import type { Agent, AgentId } from './Agent';
+import type { MemoryEntry } from './Memory';
 import { ResearchLog } from './TechTree';
 
 export type CommunityId = string;
@@ -34,6 +35,10 @@ export interface CommunitySnapshot {
   centre: { x: number; y: number };
   shared: CommunityShared;
   agentIds: AgentId[];
+  /** Optional — present for v3C+ saves carrying a community knowledge base. */
+  knowledgeBase?: MemoryEntry[];
+  /** Generations passed — increments with each successful respawn. */
+  generationsPassed?: number;
 }
 
 export class Community {
@@ -48,6 +53,20 @@ export class Community {
 
   /** Most recent shared observations — Tier-4 communication pool. */
   sharedObservations: { agentId: number; temperatureC: number; precipitation: number; tick: number }[] = [];
+
+  /**
+   * v3C — community knowledge base. Persists across generations: when an
+   * agent dies, the engine harvests their highest-importance memories and
+   * appends them here. Newly-respawned agents inherit a copy as starter
+   * memories so the village's accumulated wisdom survives any one death.
+   */
+  knowledgeBase: MemoryEntry[] = [];
+
+  /** v3C — number of successful respawns. Surfaced in the inspector. */
+  generationsPassed = 0;
+
+  /** Cap on the knowledge base — beyond this we drop the oldest non-reflection. */
+  static readonly KNOWLEDGE_CAPACITY = 50;
 
   constructor(init: CommunityInit) {
     this.id = init.id;
@@ -83,6 +102,27 @@ export class Community {
     return this.agents.size;
   }
 
+  /**
+   * Add fresh entries to the knowledge base. Reflections are protected from
+   * eviction (they're rare and high-value); other entries get popped from
+   * the oldest end when the cap is hit.
+   */
+  addToKnowledge(entries: readonly MemoryEntry[]): void {
+    for (const e of entries) {
+      this.knowledgeBase.push({ ...e });
+    }
+    while (this.knowledgeBase.length > Community.KNOWLEDGE_CAPACITY) {
+      // Find the oldest non-reflection entry to evict.
+      const idx = this.knowledgeBase.findIndex((e) => e.type !== 'reflection');
+      if (idx === -1) {
+        // All reflections — keep capacity by dropping the oldest one anyway.
+        this.knowledgeBase.shift();
+      } else {
+        this.knowledgeBase.splice(idx, 1);
+      }
+    }
+  }
+
   toSnapshot(): CommunitySnapshot {
     return {
       id: this.id,
@@ -90,6 +130,8 @@ export class Community {
       centre: { ...this.centre },
       shared: { ...this.shared },
       agentIds: [...this.agents.keys()],
+      knowledgeBase: this.knowledgeBase.map((e) => ({ ...e })),
+      generationsPassed: this.generationsPassed,
     };
   }
 }

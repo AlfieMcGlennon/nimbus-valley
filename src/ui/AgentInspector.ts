@@ -98,11 +98,14 @@ export function mountAgentInspector(
       ? ` · ${winters} winter${winters === 1 ? '' : 's'} behind them`
       : '';
     const activity = agent.alive && agent.activityNote ? ` — ${agent.activityNote}` : '';
+    const generationNote = agent.generation > 0
+      ? ` · Gen ${agent.generation}${agent.inheritedFrom ? ` (after ${agent.inheritedFrom})` : ''}`
+      : '';
     heading.textContent = `${agent.name}`;
     subtitle.textContent = archetype
-      ? `${archetype.displayName}${winterNote}${activity}${agent.alive ? '' : ` — dead (${agent.deathCause})`}`
+      ? `${archetype.displayName}${winterNote}${generationNote}${activity}${agent.alive ? '' : ` — dead (${agent.deathCause})`}`
       : agent.alive
-        ? `alive${winterNote}${activity}`
+        ? `alive${winterNote}${generationNote}${activity}`
         : `dead (${agent.deathCause})`;
 
     renderPersonality(personalityEl, agent);

@@ -164,6 +164,13 @@ export class SimulationEngine {
   /** Tracks whether we were in compound extreme weather last tick (two+ actives). */
   private compoundLastTick = false;
 
+  /**
+   * v3C — pending respawns. Filled by the `agent_died` handler when
+   * `population.respawn.enabled`; drained by `tickOnce` once the delay has
+   * elapsed and the village has the food to support a new arrival.
+   */
+  private readonly pendingRespawns: { communityId: string; readyAtTick: number }[] = [];
+
   constructor(config: GameConfig = DEFAULT_GAME_CONFIG) {
     this.config = config;
     this.events = new EventBus();
@@ -242,6 +249,26 @@ export class SimulationEngine {
     // Track death causes through the run so we can summarise on game_over.
     this.events.on('agent_died', (ev) => {
       this.deathsByCause[ev.cause] = (this.deathsByCause[ev.cause] ?? 0) + 1;
+      // v3C: harvest the agent's most-important memories into the community
+      // knowledge base so the next generation inherits something. Schedule a
+      // respawn if the config asks for it and the community needs the body.
+      const agent = this.agents.get(ev.agentId);
+      if (!agent) return;
+      const community = this.communities.get(agent.communityId);
+      if (!community) return;
+
+      const top = [...agent.memory.recent()]
+        .sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0))
+        .slice(0, 5);
+      if (top.length > 0) community.addToKnowledge(top);
+
+      const respawn = this.config.population.respawn;
+      if (respawn?.enabled) {
+        this.pendingRespawns.push({
+          communityId: community.id,
+          readyAtTick: ev.tick + respawn.delayTicks,
+        });
+      }
     });
 
     this.spawnInitialCommunity();
@@ -611,6 +638,11 @@ export class SimulationEngine {
         }
       }
     }
+
+    // v3C: drain pending respawns that have come of age. A respawn fires
+    // when (a) the delay has elapsed, (b) the village has the food the
+    // config requires, and (c) the population cap isn't already met.
+    if (this.pendingRespawns.length > 0) this.processPendingRespawns(t);
 
     // Victory check — fires when every community has Tier 6 AND mean Brier
     // over the living population is low enough (rough proxy for "accurate
@@ -1060,6 +1092,154 @@ export class SimulationEngine {
   // Spawn
 
   /**
+   * v3C — drain the pending-respawns queue. Each entry is checked once: if
+   * the delay has elapsed AND the community has the food + headroom to
+   * support a new arrival, the agent is spawned with an inherited brain.
+   * Otherwise the entry is left in place to retry next tick.
+   */
+  private processPendingRespawns(t: number): void {
+    const respawn = this.config.population.respawn;
+    if (!respawn?.enabled) {
+      this.pendingRespawns.length = 0;
+      return;
+    }
+    const remaining: { communityId: string; readyAtTick: number }[] = [];
+    for (const pending of this.pendingRespawns) {
+      if (t < pending.readyAtTick) {
+        remaining.push(pending);
+        continue;
+      }
+      const community = this.communities.get(pending.communityId);
+      if (!community) continue; // community gone — drop silently
+      const livingHere = community.livingAgents();
+      if (livingHere.length >= respawn.maxPerCommunity) {
+        // Cap reached — drop quietly.
+        continue;
+      }
+      // Sum food across living inventories + community storage so famine
+      // gates the birth.
+      let foodOnHand = community.shared.food;
+      for (const a of livingHere) foodOnHand += a.inventory.food;
+      if (foodOnHand < respawn.requiresFood) {
+        // Try again later — push back with a small delay.
+        remaining.push({
+          communityId: pending.communityId,
+          readyAtTick: t + this.config.time.ticksPerDay,
+        });
+        continue;
+      }
+      this.spawnReplacementAgent(community, t);
+    }
+    this.pendingRespawns.length = 0;
+    for (const r of remaining) this.pendingRespawns.push(r);
+  }
+
+  /**
+   * v3C — spawn one replacement agent into a community. Uses brain
+   * inheritance per `config.brains.inheritance`: 'full' clones the
+   * highest-skill living agent's brain (preserving the learned policy);
+   * 'off' starts the new brain fresh. The new agent inherits a copy of
+   * the community's knowledge base as starter memory entries so accumulated
+   * wisdom survives across generations.
+   */
+  private spawnReplacementAgent(community: Community, t: number): void {
+    const startingPop = this.config.population.startingPopulation;
+    const archetype =
+      ARCHETYPE_IDS[(community.generationsPassed + community.size) % ARCHETYPE_IDS.length]!;
+    const traits =
+      this.config.population.traitMode === 'active'
+        ? rollTraits(archetype, this.rng)
+        : neutralTraits();
+    const spawn = this.findNearestPassable(
+      community.centre.x + this.rng.nextInt(-3, 3),
+      community.centre.y + this.rng.nextInt(-3, 3),
+    ) ?? { x: community.centre.x, y: community.centre.y };
+    // Names — keep distinct from existing villagers.
+    const taken = new Set<string>();
+    for (const a of this.agents.values()) taken.add(a.name);
+    const name = pickName(this.rng, taken);
+
+    // Pick a donor — highest composite-skill living agent in the community.
+    // Falls back to the highest-health agent if no skill samples have
+    // accumulated yet (early game).
+    const candidates = community.livingAgents();
+    let donor: Agent | null = null;
+    let bestScore = -Infinity;
+    for (const a of candidates) {
+      const skill = this.predictions.agentSkill(a.id);
+      const score = skill.samples > 5 ? skill.composite : a.needs.health * 0.1;
+      if (score > bestScore) {
+        bestScore = score;
+        donor = a;
+      }
+    }
+
+    const inheritanceMode = this.config.brains.inheritance ?? 'full';
+    const agentId = this.nextAgentId++;
+    const agentSeed = combineSeeds(this.config.world.seed, AGENT_BRAIN_SEED_SALT, agentId);
+    const rng = mulberry32(agentSeed);
+
+    let brain;
+    let inheritedFrom: string | null = null;
+    if (donor && inheritanceMode === 'full') {
+      // Clone the donor's brain via the existing serialise/deserialise path.
+      brain = deserializeBrain(donor.brain.serialize() as BrainSerialisedState, rng);
+      inheritedFrom = donor.name;
+    } else {
+      const kind = donor?.brain.type === 'rule_based'
+        ? 'rule_based'
+        : (this.config.brains.defaultBrainType);
+      // Use the donor's brain *type* if we have one; otherwise fall back to
+      // the config default. Lets a community of evolved q_learners keep
+      // producing q_learners even if the player switched the default.
+      const inheritedType =
+        (donor?.brain.type as import('@/config').BrainType | undefined) ?? kind;
+      brain = createBrain(inheritedType, rng);
+    }
+
+    const agent = new Agent({
+      id: agentId,
+      name,
+      communityId: community.id,
+      archetype,
+      traits,
+      brain,
+      x: spawn.x,
+      y: spawn.y,
+      events: this.events,
+    });
+    agent.generation = (donor?.generation ?? 0) + 1;
+    agent.inheritedFrom = inheritedFrom;
+
+    // Seed the new agent's memory with the community knowledge base so the
+    // village's accumulated wisdom carries forward.
+    for (const e of community.knowledgeBase) {
+      agent.memory.append({ ...e, tick: t });
+    }
+    // Apprenticeship for learning brains — full warmup again so the inherited
+    // brain has time to integrate experiences before going solo.
+    this.setupApprenticeship(agent, brain.type as import('@/config').BrainType);
+
+    community.addAgent(agent);
+    this.agents.set(agent.id, agent);
+    community.generationsPassed += 1;
+
+    this.events.emit({
+      type: 'agent_spawned',
+      tick: t,
+      agentId: agent.id,
+      communityId: community.id,
+      archetype,
+      brainType: agent.brain.type,
+      x: agent.x,
+      y: agent.y,
+    });
+    // Voice — pretend the population cap is the starter pop so the player
+    // can see growth past the original count when scenarios allow it.
+    void startingPop;
+  }
+
+  /**
    * Union of instrument kinds unlocked by a given community. Used by the
    * satellite-placement subscriber — it picks from this pool when spreading
    * extra copies around the map at T4+.
@@ -1471,6 +1651,12 @@ export class SimulationEngine {
         centre: { x: c.centre.x, y: c.centre.y },
       });
       community.shared = { ...c.shared };
+      if (c.knowledgeBase) {
+        community.knowledgeBase = c.knowledgeBase.map((e) => ({ ...e }));
+      }
+      if (c.generationsPassed !== undefined) {
+        community.generationsPassed = c.generationsPassed;
+      }
       this.communities.set(community.id, community);
     }
     for (const snap of snapshot.agents) {
@@ -1491,6 +1677,8 @@ export class SimulationEngine {
       agent.inventory = { ...snap.inventory };
       agent.memory.restoreFromSnapshot(snap.memory);
       if (snap.wintersSurvived !== undefined) agent.wintersSurvived = snap.wintersSurvived;
+      if (snap.generation !== undefined) agent.generation = snap.generation;
+      if (snap.inheritedFrom !== undefined) agent.inheritedFrom = snap.inheritedFrom;
       // Reinstate apprenticeship if the snapshot still has time on it.
       if (snap.apprenticeUntilTick != null && snap.apprenticeUntilTick > this.currentTick) {
         const mentorSeed = combineSeeds(this.world.seed, AGENT_MENTOR_SEED_SALT, snap.id);

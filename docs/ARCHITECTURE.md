@@ -61,7 +61,10 @@ src/
 │   │                                       wintersSurvived, trait-tuned behaviour inputs,
 │   │                                       optional apprenticeship (mentor + isApprentice()). COMPLETE
 │   ├── Community.ts                      — Settlement grouping. Owns ResearchLog +
-│   │                                       sharedObservations pool (Tier 4). COMPLETE
+│   │                                       sharedObservations pool (Tier 4) +
+│   │                                       knowledgeBase (v3C, persists across
+│   │                                       generations) + generationsPassed counter.
+│   │                                       COMPLETE
 │   ├── Buildings.ts                      — BuildingLayer: house/farm/storage/well/research with
 │   │                                       placement rules, condition field, damage/repair,
 │   │                                       shelter threshold. COMPLETE

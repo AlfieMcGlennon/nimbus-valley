@@ -37,6 +37,15 @@ const defaults: GameConfig = {
     // through mild spring so the survival cycle is visible.
     startingPopulation: 12,
     traitMode: 'active',
+    // Generational respawn off by default — scenarios in v2A/5 turn it on
+    // for runs that want to demonstrate brain inheritance and the village
+    // surviving across human-scale timeframes.
+    respawn: {
+      enabled: false,
+      delayTicks: 240,
+      requiresFood: 4,
+      maxPerCommunity: 16,
+    },
   },
   brains: {
     defaultBrainType: 'rule_based',
@@ -46,6 +55,10 @@ const defaults: GameConfig = {
       // still died in their first winter before any policy could emerge.
       warmupDays: 60,
     },
+    // Inheritance is "full" by default — a no-op when respawn is disabled,
+    // but enabled scenarios get clean knowledge transfer without further
+    // wiring.
+    inheritance: 'full',
   },
   research: {
     mode: 'autonomous',
