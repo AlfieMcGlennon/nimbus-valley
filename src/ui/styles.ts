@@ -504,6 +504,169 @@ html, body {
 }
 .nv-role-bar > span { display: block; min-width: 1px; }
 
+/* Tech-celebration overlay (v3.x — global, three depths, observatory). */
+.nv-tech-celebration-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--nv-bg-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1100;
+  animation: nv-celeb-fade 220ms ease;
+}
+@keyframes nv-celeb-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.nv-tech-celebration-panel {
+  width: min(560px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--nv-bg-panel);
+  border: 1px solid var(--nv-brass);
+  border-radius: 3px;
+  padding: 30px 36px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  box-shadow: 0 10px 50px rgba(0, 0, 0, 0.6);
+  /* Brass-themed scrollbar (overrides system chrome). */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 162, 86, 0.4) transparent;
+}
+.nv-tech-celebration-panel::-webkit-scrollbar { width: 6px; }
+.nv-tech-celebration-panel::-webkit-scrollbar-track { background: transparent; }
+.nv-tech-celebration-panel::-webkit-scrollbar-thumb {
+  background: rgba(212, 162, 86, 0.4);
+  border-radius: 3px;
+}
+.nv-tech-celebration-eyebrow {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nv-brass);
+  text-align: center;
+}
+.nv-tech-celebration-illustration {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  margin: 4px 0;
+  filter: drop-shadow(0 2px 6px rgba(212, 162, 86, 0.25));
+}
+.nv-tech-celebration-illustration-img {
+  width: 96px;
+  height: 96px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.nv-tech-celebration-title {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--nv-ink);
+  text-align: center;
+  margin: 0;
+}
+.nv-tech-celebration-flavour {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 15px;
+  text-align: center;
+  color: var(--nv-ink-soft);
+  line-height: 1.5;
+}
+.nv-tech-celebration-body {
+  font-family: var(--nv-font-body);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--nv-ink);
+  background: rgba(212, 162, 86, 0.05);
+  border-left: 2px solid var(--nv-brass);
+  padding: 12px 16px;
+  margin-top: 4px;
+}
+.nv-tech-celebration-skill {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  color: var(--nv-ink-soft);
+  margin-top: 4px;
+}
+.nv-tech-celebration-skill .lbl {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nv-ink-dim);
+  font-size: 10px;
+}
+.nv-tech-celebration-skill .from {
+  color: var(--nv-ink-soft);
+}
+.nv-tech-celebration-skill .arr {
+  color: var(--nv-brass);
+  font-size: 14px;
+  font-weight: 700;
+}
+.nv-tech-celebration-skill .to {
+  color: var(--nv-brass-bright);
+  font-weight: 600;
+}
+.nv-tech-celebration-learnmore {
+  margin-top: 4px;
+  border-top: 1px solid var(--nv-hair);
+  padding-top: 10px;
+}
+.nv-tech-celebration-learnmore summary {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--nv-brass);
+  cursor: pointer;
+  letter-spacing: 0.01em;
+  padding: 4px 0;
+  list-style: none;
+}
+.nv-tech-celebration-learnmore summary::before {
+  content: '✦ ';
+}
+.nv-tech-celebration-learnmore[open] summary::before {
+  content: '✦ ';
+}
+.nv-tech-celebration-learnmore-body {
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--nv-ink-soft);
+  padding: 8px 0;
+}
+.nv-tech-celebration-resume {
+  align-self: center;
+  margin-top: 10px;
+  background: transparent;
+  border: 1px solid var(--nv-brass);
+  color: var(--nv-brass-bright);
+  padding: 9px 28px;
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color 150ms ease, background 150ms ease;
+}
+.nv-tech-celebration-resume:hover {
+  background: var(--nv-brass);
+  color: #0a0d17;
+}
+
 /* Dashboard "Research progress" panel. */
 .nv-research-panel {
   display: flex;

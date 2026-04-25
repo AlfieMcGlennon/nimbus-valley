@@ -65,7 +65,10 @@ const defaults: GameConfig = {
   },
   player: {
     mode: 'observe',
-    display: 'detailed',
+    // v3.x — default to the middle "standard" depth for tech-tree popups.
+    // Players with a younger audience can switch to 'simple', researchers
+    // to 'detailed' on the start screen.
+    display: 'standard',
   },
   render: {
     // 8 px per tile keeps the default medium world (128 tiles = 1024 px) on

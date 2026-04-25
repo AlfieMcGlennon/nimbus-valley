@@ -11,7 +11,17 @@
 export type SeasonMode = 'fixed' | 'variable' | 'continuous';
 export type WeatherMode = 'procedural' | 'era5' | 'custom';
 export type PlayerMode = 'observe' | 'nudge' | 'god';
-export type DisplayMode = 'simplified' | 'detailed';
+/**
+ * Three-depth display mode for celebration popups (and any future
+ * educational surface). Per `docs/TECH_TREE.md`:
+ * - `simple`   = primary / KS1-2 (ages 5-9), short and friendly.
+ * - `standard` = secondary / KS3-4 (ages 11-16), one paragraph of context.
+ * - `detailed` = KS5+, full historical and scientific context.
+ *
+ * The legacy values `simplified` / `detailed` are kept as accepted aliases
+ * (`simplified` ≡ `simple`) so existing saves and configs still parse.
+ */
+export type DisplayMode = 'simple' | 'standard' | 'detailed' | 'simplified';
 export type PopulationMode = 'growth' | 'fixed_replacement' | 'consequences_only';
 export type TraitMode = 'active' | 'aesthetic';
 export type ResearchMode = 'autonomous' | 'player' | 'vote' | 'hybrid';

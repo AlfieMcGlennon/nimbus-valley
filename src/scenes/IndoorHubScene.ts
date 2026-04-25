@@ -262,7 +262,12 @@ export class IndoorHubScene extends Phaser.Scene {
     this.engine.events.on('agent_action', (ev) => {
       this.lastAction.set(ev.agentId, { action: ev.action, tick: ev.tick });
     });
-    this.engine.events.on('tech_unlocked', (ev) => this.openTierCelebration(ev.tier, ev.node));
+    // v3.x — celebration overlay is now mounted globally in `main.ts` via
+    // `mountTechCelebration` so it fires regardless of which scene the
+    // player is in. The `openTierCelebration` method below is retained as
+    // dead code for the moment in case a future hub-scoped variant wants
+    // to reuse the helpers.
+    void this.openTierCelebration;
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!this.visible) return;

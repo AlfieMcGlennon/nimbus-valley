@@ -20,6 +20,7 @@ import {
   mountRosterSidebar,
   mountShell,
   mountStartScreen,
+  mountTechCelebration,
   mountToolbar,
   mountWeatherEffects,
   type StartResult,
@@ -118,6 +119,10 @@ function startSession(result: StartResult): void {
   cleanups.push(mountDashboard(shell.dashboard, engine, selection, chronicle));
   cleanups.push(mountWeatherEffects(shell.mapHost, engine));
   cleanups.push(mountChronicleToast(shell.mapHost, chronicle));
+  // v3.x — global tech-unlock celebration. Subscribes to `tech_unlocked`
+  // and shows a pausable, three-depth popup regardless of which scene the
+  // player is in. Mount into document.body so it floats over Phaser too.
+  cleanups.push(mountTechCelebration(document.body, engine, config));
   // "Indoors" toggle — swaps the outdoor map camera with the Indoor Hub
   // scene. The simulation keeps ticking in the outdoor scene regardless.
   let indoorActive = false;

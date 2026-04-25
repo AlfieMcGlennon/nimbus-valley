@@ -397,6 +397,7 @@ function renderCustom(
     seasonLength: init.time.daysPerSeason,
     startSeason: init.seasons.startSeasonIndex,
     seed: init.world.seed,
+    display: (init.player.display === 'simplified' ? 'simple' : init.player.display) as 'simple' | 'standard' | 'detailed',
     mix: normalizeMix(options.initialBrainMix ?? { rule_based: init.population.startingPopulation || 10 }, init.population.startingPopulation || 10),
   };
 
@@ -523,6 +524,25 @@ function renderCustom(
   seedSection.appendChild(seedRow);
   rightCol.appendChild(seedSection);
 
+  // v3.x — Display mode (Simple / Standard / Detailed). Affects only the
+  // tier-unlock celebration popup depth, not gameplay.
+  const displaySection = section('Educational depth');
+  displaySection.appendChild(choiceRow<'simple' | 'standard' | 'detailed'>(
+    [
+      { value: 'simple', label: 'Young Explorer' },
+      { value: 'standard', label: 'Student' },
+      { value: 'detailed', label: 'Researcher' },
+    ],
+    state.display,
+    (v) => { state.display = v; },
+  ));
+  const displayHint = document.createElement('div');
+  displayHint.className = 'nv-mix-sub';
+  displayHint.style.marginTop = '4px';
+  displayHint.textContent = 'How deep should the tech-tree popups go? Affects educational text only.';
+  displaySection.appendChild(displayHint);
+  rightCol.appendChild(displaySection);
+
   // Footer — Randomise all + Begin
   const footer = document.createElement('div');
   footer.className = 'nv-start-footer';
@@ -565,6 +585,10 @@ function renderCustom(
       brains: {
         ...DEFAULT_GAME_CONFIG.brains,
         defaultBrainType: dominantBrain(state.mix),
+      },
+      player: {
+        ...DEFAULT_GAME_CONFIG.player,
+        display: state.display,
       },
     };
     onStart({ config, brainMix: { ...state.mix } });
