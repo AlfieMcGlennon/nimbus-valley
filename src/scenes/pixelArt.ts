@@ -45,9 +45,11 @@ const FOREST: Record<Season, { trunk: string; dark: string; mid: string; hi: str
 };
 
 const WATER: Record<Season, { deep: string; mid: string; hi: string; foam: string; ice?: string }> = {
-  spring: { deep: '#1a335c', mid: '#2f5aa8', hi: '#5a8cc8', foam: '#a0c0e0' },
-  summer: { deep: '#1e3a6a', mid: '#3566b8', hi: '#6a9cd0', foam: '#b0d0e8' },
-  autumn: { deep: '#1a2e52', mid: '#2a4e94', hi: '#4a78b0', foam: '#8cb4d0' },
+  // Foam values pushed bluer so they don't read as snow petals on the
+  // spring map. The old #a0c0e0 was too washed out at 8 px / tile.
+  spring: { deep: '#1a335c', mid: '#2f5aa8', hi: '#5a8cc8', foam: '#7ca8d8' },
+  summer: { deep: '#1e3a6a', mid: '#3566b8', hi: '#6a9cd0', foam: '#85b8e0' },
+  autumn: { deep: '#1a2e52', mid: '#2a4e94', hi: '#4a78b0', foam: '#7099c4' },
   winter: { deep: '#1a2838', mid: '#2a3a54', hi: '#5a7088', foam: '#a0b8c8', ice: '#d8e0ea' },
 };
 
@@ -235,6 +237,10 @@ function drawForest(ctx: CanvasRenderingContext2D, season: Season, h: number, px
 }
 
 function drawWater(ctx: CanvasRenderingContext2D, season: Season, h: number, px: number): void {
+  // INVARIANT: this function never paints anything that could read as a
+  // grassland flourish (pale pink/white speck). Playtesters mistook the
+  // earlier single-pixel foam on spring water for "flowers" — fixed by
+  // (a) lowering foam density and (b) keeping the colour clearly blue.
   const pal = WATER[season];
   ctx.fillStyle = pal.mid;
   ctx.fillRect(0, 0, px, px);
@@ -249,10 +255,11 @@ function drawWater(ctx: CanvasRenderingContext2D, season: Season, h: number, px:
     const ry = Math.floor((hh / Math.max(1, px - 1)) % px);
     ctx.fillRect(rx, ry, 2, 1);
   }
-  // Foam occasional single pixel
+  // Foam occasional single pixel — was 25% of tiles, now 6% so it doesn't
+  // get mistaken for spring flowers / snow petals.
   ctx.fillStyle = pal.foam;
   const fh = hashInt(h + 41);
-  if ((fh & 0x3) === 0) {
+  if ((fh & 0xf) === 0) {
     ctx.fillRect(fh % px, (fh >> 4) % px, 1, 1);
   }
   // Winter: ice crust with a broader coverage and an edge-trim along the

@@ -1832,6 +1832,21 @@ html, body {
   opacity: 0.5;
   background: radial-gradient(ellipse at center, transparent 55%, rgba(8, 10, 19, 0.8) 100%);
 }
+/* v3.x — Lightning flash. The ::after layer runs an opacity keyframe at a
+   slow rhythm so flashes feel sparse; mix-blend-mode: screen keeps the
+   colour clean above the rain streaks. */
+.nv-weather-effects.storm::after {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0);
+  animation: nv-lightning 6.7s steps(1, end) infinite;
+  mix-blend-mode: screen;
+}
+@keyframes nv-lightning {
+  0%, 96%, 100% { background: rgba(255, 255, 255, 0); }
+  97% { background: rgba(255, 255, 255, 0.85); }
+  98% { background: rgba(255, 255, 255, 0); }
+  99% { background: rgba(255, 255, 255, 0.55); }
+}
 
 /* Drought — desaturated and slightly yellowed. */
 .nv-weather-effects.drought::before {
