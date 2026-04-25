@@ -685,7 +685,7 @@ html, body {
 
 .nv-memory-list {
   margin-top: 8px;
-  max-height: 140px;
+  max-height: 220px;
   overflow-y: auto;
   font-family: var(--nv-font-mono);
   font-size: 10.5px;
@@ -696,6 +696,55 @@ html, body {
   border-left: 1px solid var(--nv-hair-warm);
 }
 .nv-memory-list .entry { font-variant-numeric: tabular-nums; }
+.nv-memory-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.nv-memory-chip {
+  background: transparent;
+  border: 1px solid var(--nv-hair);
+  color: var(--nv-ink-dim);
+  font-family: var(--nv-font-body);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.nv-memory-chip:hover {
+  color: var(--nv-ink);
+  border-color: var(--nv-hair-warm);
+}
+.nv-memory-chip.active {
+  color: var(--nv-bg-deep);
+  background: var(--nv-brass);
+  border-color: var(--nv-brass);
+}
+.nv-memory-chip.nv-memory-sort {
+  margin-left: auto;
+  font-family: var(--nv-font-mono);
+}
+.nv-memory-entry {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  gap: 6px;
+  align-items: baseline;
+  padding: 1px 0;
+}
+.nv-memory-entry[data-type='reflection'] { color: var(--nv-brass-bright); }
+.nv-memory-entry[data-type='summary'] { color: var(--nv-ink-mute); font-style: italic; }
+.nv-memory-entry[data-type='prediction'] { color: var(--nv-ink-soft); }
+.nv-memory-pip {
+  width: 6px;
+  height: 6px;
+  background: var(--nv-brass);
+  border-radius: 50%;
+  margin-top: 4px;
+}
 
 .nv-skill-row {
   margin-top: 6px;

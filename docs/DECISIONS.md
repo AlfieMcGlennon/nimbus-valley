@@ -116,6 +116,13 @@
 **Affects:** Agent action space is flat; availableActions gates per-tile legality. Future tech tree unlocks expand the action set rather than adding plans.
 **Spec ref:** Sections 2.2, 5.1, 5.3 (OpenAI reward-shape philosophy)
 
+### 2026-04-25 — MemoryStream replaces ring buffer (v2A)
+**Decision:** Upgrade the Phase-1B `MemoryStore` from a bounded ring buffer to a full Stanford-Generative-Agents-style memory stream. Each entry now carries a rule-based importance score, an optional `weatherSnapshot`, and an optional `outcome`. New `retrieve(currentTick, snapshot, k)` ranks entries by recency × 0.35 + importance × 0.40 + relevance × 0.25 and returns the top-K. New `compress(tick)` folds runs of old low-importance entries into single 'summary' memories. Capacity raised from 120 to 500. The engine attaches the top-5 retrieved memories to every Observation so brains can read context-relevant past experiences.
+**Alternatives:** (A) Keep the ring buffer and bolt importance on as a metadata side-table — fragments the data model. (B) Use embedding-based retrieval — would require an LLM or vector store, neither of which we want.
+**Reasoning:** The Phase-1B stub said "v2A replaces the implementation in-place, keeping the same public API." That promise held: existing callers (`memory.append`, `memory.recent`, `memory.toSnapshot`) still work; new callers (`retrieve`, `compress`) layer on top. Rule-based importance avoids LLM dependency while capturing the salient moments the spec calls out. Snapshot compatibility: legacy entries without `importance` are scored on restore.
+**Affects:** Every brain has access to retrieved memories via `Observation.retrievedMemories` (later commits will let rule-based / Q-learning / PPO actually consume them). AgentInspector gains a filterable Memory tab. Snapshot serialised entries are larger but JSON-safe. No engine API change.
+**Spec ref:** Section 2A (memory), Section 5.2 (Stanford reference).
+
 ### 2026-04-24 — Memory as a bounded ring buffer in 1B
 **Decision:** `MemoryStore` is a capped array of `MemoryEntry`. v2A replaces the implementation with the Stanford-inspired importance-scored retrieval store, keeping the same public API (`append`, `recent`, snapshot/restore).
 **Alternatives:** Ship importance scoring and similarity retrieval in 1B; skip memory entirely until 2A.

@@ -571,6 +571,13 @@ export class SimulationEngine {
     // at tick t-1, so resolve here.
     this.predictions.resolve(t, regional);
 
+    // v2A: periodic memory compression. Every 100 ticks (~8 in-game days)
+    // each living agent collapses old low-importance entries into summary
+    // memories. Keeps the stream bounded without losing the salient bits.
+    if (t % 100 === 0 && t > 0) {
+      for (const agent of this.livingAgents()) agent.memory.compress(t);
+    }
+
     // Victory check — fires when every community has Tier 6 AND mean Brier
     // over the living population is low enough (rough proxy for "accurate
     // predictions across the board").
@@ -670,6 +677,22 @@ export class SimulationEngine {
     };
 
     const obs = agent.toObservation(t, season, terrain, localWeather, inShelter, nearby, tier0Sense);
+
+    // v2A: attach the top-5 retrieved memories so brains can consult them
+    // when deciding actions or producing predictions. Cheap call — the
+    // store iterates its bounded array once.
+    const memorySnapshot = {
+      temperatureC: localWeather.temperatureC,
+      precipitation: localWeather.precipitation,
+      pressureAnomalyHpa: localWeather.pressureAnomalyHpa,
+      windSpeed: localWeather.windSpeed,
+      humidity: localWeather.humidity,
+      feelsLike: tier0Sense.feelsLike,
+      isWet: tier0Sense.isWet,
+      season,
+    };
+    const retrieved = agent.memory.retrieve(t, memorySnapshot, 5);
+    (obs as { retrievedMemories?: readonly import('./Memory').MemoryEntry[] }).retrievedMemories = retrieved;
     // Dynamic tiers — non-contiguous set derived from the unlocked nodes.
     const tiers = new Set<number>([0]);
     for (const node of unlockedNodes) {

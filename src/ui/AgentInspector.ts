@@ -376,45 +376,117 @@ function renderSkill(root: HTMLElement, engine: SimulationEngine, agent: Agent):
     `<div style="color: var(--nv-ink-dim); font-family: var(--nv-font-mono); font-size: 10.5px;">${parts.join(' · ')} · Brier ${skill.brierMean.toFixed(3)}</div>`;
 }
 
+// v2A: per-inspector filter + sort state, persists across re-renders.
+let memoryFilter: string = 'all';
+let memorySort: 'time' | 'importance' = 'time';
+
 function renderMemory(root: HTMLElement, agent: Agent): void {
   root.innerHTML = '';
-  const entries = agent.memory.recent(10);
+
+  // Filter chips
+  const chips = document.createElement('div');
+  chips.className = 'nv-memory-chips';
+  const FILTERS: { key: string; label: string }[] = [
+    { key: 'all', label: 'All' },
+    { key: 'reflection', label: 'Reflections' },
+    { key: 'prediction', label: 'Predictions' },
+    { key: 'action', label: 'Actions' },
+    { key: 'outcome', label: 'Outcomes' },
+    { key: 'communication', label: 'Talk' },
+    { key: 'summary', label: 'Summaries' },
+  ];
+  for (const f of FILTERS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'nv-memory-chip';
+    btn.textContent = f.label;
+    btn.classList.toggle('active', memoryFilter === f.key);
+    btn.addEventListener('click', () => {
+      memoryFilter = f.key;
+      renderMemory(root, agent);
+    });
+    chips.appendChild(btn);
+  }
+  // Sort toggle
+  const sortBtn = document.createElement('button');
+  sortBtn.type = 'button';
+  sortBtn.className = 'nv-memory-chip nv-memory-sort';
+  sortBtn.textContent = memorySort === 'importance' ? '☆ importance' : '↻ recent';
+  sortBtn.addEventListener('click', () => {
+    memorySort = memorySort === 'importance' ? 'time' : 'importance';
+    renderMemory(root, agent);
+  });
+  chips.appendChild(sortBtn);
+  root.appendChild(chips);
+
+  let entries = [...agent.memory.recent()];
+  if (memoryFilter !== 'all') entries = entries.filter((e) => e.type === memoryFilter);
+  if (memorySort === 'importance') {
+    entries.sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0));
+  } else {
+    entries.reverse(); // newest first
+  }
+  // Cap at 20 rendered entries to keep the panel tractable.
+  entries = entries.slice(0, 20);
+
   if (entries.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'entry';
-    empty.textContent = '—';
+    empty.textContent = 'No memories matching this filter yet.';
     root.appendChild(empty);
     return;
   }
   for (const e of entries) {
     const div = document.createElement('div');
-    div.className = 'entry';
-    div.textContent = describe(e);
+    div.className = 'entry nv-memory-entry';
+    div.dataset['type'] = e.type;
+    const imp = e.importance ?? 0;
+    const importancePip = document.createElement('span');
+    importancePip.className = 'nv-memory-pip';
+    importancePip.style.opacity = `${Math.max(0.2, imp).toFixed(2)}`;
+    importancePip.title = `Importance ${imp.toFixed(2)}`;
+    const text = document.createElement('span');
+    text.className = 'nv-memory-text';
+    text.textContent = describe(e);
+    div.appendChild(importancePip);
+    div.appendChild(text);
     root.appendChild(div);
   }
 }
 
 function describe(entry: MemoryEntry): string {
   const t = `t${entry.tick}`;
-  if (entry.type === 'action' && entry.action) {
-    const a = entry.action;
+  // The new MemoryStream writes actionTaken; the legacy ring buffer wrote
+  // action. Read both for backwards-compatibility on saved games.
+  const action = entry.actionTaken ?? entry.action;
+  if (entry.type === 'action' && action) {
+    const a = action;
     if (a.kind === 'move') return `${t}  move (${a.dx}, ${a.dy})`;
     if (a.kind === 'gather') return `${t}  gather ${a.resource}`;
     if (a.kind === 'build') return `${t}  build ${a.building}`;
     return `${t}  ${a.kind}`;
   }
-  if (entry.type === 'prediction' && entry.prediction) {
-    const p = entry.prediction;
-    return `${t}  predict T=${p.temperatureC.toFixed(1)}°C precip=${p.precipitation.toFixed(2)}`;
+  const prediction = entry.predictionMade ?? entry.prediction;
+  if (entry.type === 'prediction' && prediction) {
+    return `${t}  predict T=${prediction.temperatureC.toFixed(1)}°C precip=${prediction.precipitation.toFixed(2)}`;
   }
   if (entry.type === 'observation') {
+    const w = entry.weatherSnapshot;
+    if (w?.temperatureC !== undefined) return `${t}  observed ${w.temperatureC.toFixed(1)}°C`;
     return `${t}  observed`;
   }
-  if (entry.type === 'outcome' && entry.needDelta) {
-    const delta = Object.entries(entry.needDelta)
+  const needDelta = entry.outcome?.needDeltas ?? entry.needDelta;
+  if (entry.type === 'outcome' && needDelta) {
+    const delta = Object.entries(needDelta)
       .map(([k, v]) => `${k}${v! >= 0 ? '+' : ''}${v!.toFixed(2)}`)
       .join(' ');
     return `${t}  outcome ${delta}`;
+  }
+  if (entry.type === 'reflection') return `${t}  ${entry.note ?? 'reflection'}`;
+  if (entry.type === 'summary') return `${t}  ${entry.note ?? 'summary'}`;
+  if (entry.type === 'communication') {
+    const peer = entry.communicationWith ?? '?';
+    return `${t}  shared with #${peer}`;
   }
   return `${t}  ${entry.type}`;
 }

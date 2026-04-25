@@ -107,6 +107,12 @@ export interface Observation {
   /** Tech tiers unlocked so far — 1B is 0, 1D adds more. Reserved. */
   unlockedTiers: readonly number[];
   /**
+   * Top-K most relevant memories for the current observation context,
+   * scored by recency + importance + relevance via MemoryStore.retrieve.
+   * v2A: brains may consult these for context-sensitive decisions.
+   */
+  retrievedMemories?: readonly import('@/simulation').MemoryEntry[];
+  /**
    * Tier-0 spatial senses: direction to the nearest visible resource of each
    * kind within a fixed sense radius. `null` when nothing is visible. These
    * let even the rule-based brain be goal-seeking, and they form part of the
