@@ -30,7 +30,8 @@ describe('Instruments', () => {
     const events = vi.fn();
     engine.events.on('instrument_placed', events);
     const community = engine.communities.get('community-0')!;
-    community.research.contribute(550, engine.events, 0);
+    // v3.x — Tier 1 cost lifted to 5000 RP under the multi-source system.
+    community.research.contribute(5500, engine.events, 0);
     // After the tier 1 unlock fires, the engine's own listener places the
     // matching instruments.
     const placed = engine.instruments.all();
@@ -62,7 +63,9 @@ describe('Instruments', () => {
       population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 2 },
     });
     const a = new SimulationEngine(config);
-    a.communities.get('community-0')!.research.contribute(1200, a.events, 0);
+    // v3.x — RP costs lifted; we want at least one instrument unlocked, so
+    // cross the Tier 1 threshold (5000 RP) plus a margin.
+    a.communities.get('community-0')!.research.contribute(6000, a.events, 0);
     const snap = JSON.parse(JSON.stringify(a.getFullState()));
     const b = new SimulationEngine(config);
     b.loadFullState(snap);

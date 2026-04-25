@@ -105,6 +105,29 @@ const AGENT_MENTOR_SEED_SALT = 0x5afe_1337;
 /** Wood inventory required for an agent to build a house. */
 const HOUSE_WOOD_COST = 2;
 
+/**
+ * Research-point rates and amounts. Multi-source RP system (v3.x) replaces
+ * the single-tick research accumulator. See `docs/TECH_TREE.md` for the
+ * underlying design and balance targets.
+ */
+const RP_ACTIVE_RESEARCH = 1.0;          // RP per tick at a research building
+const RP_INSTRUMENT_READ = 0.5;           // RP per cooldown-eligible read
+const RP_INSTRUMENT_COOLDOWN = 30;        // ticks per (agent × instrument)
+const RP_INDOOR_THINKING = 0.1;           // RP per tick sheltering anywhere
+const RP_INDOOR_THINKING_WINTER = 0.2;    // boosted when snowed in
+const RP_EXPLORATION = 5;                 // flat per first-visit (community)
+const RP_OBSERVATION_SHARE = 3;           // flat per share_observation event
+const RP_SURVIVED_EXTREME = 10;           // flat per (agent × extreme event end)
+const RP_ACCURATE_PREDICTION = 2;         // flat per prediction with err < threshold
+const RP_PAINFUL_FAILURE = 5;             // flat per wrong prediction with suffering
+
+/** T-MAE below this counts as an "accurate prediction" for RP purposes. */
+const RP_TEMP_ACCURATE_THRESHOLD = 1.5;
+/** Precip-MAE below this counts as an accurate-precip prediction. */
+const RP_PRECIP_ACCURATE_THRESHOLD = 0.10;
+/** Warmth/health drop in the verifying tick large enough to mark "suffered". */
+const RP_SUFFERING_DELTA = 0.08;
+
 /** Ticks before an evolutionary population runs its first generation step.
  *  Matches the literal used in EvolutionaryPopulation construction below. */
 const EVOLUTIONARY_FIRST_GEN_TICKS = 240;
@@ -170,6 +193,21 @@ export class SimulationEngine {
    * elapsed and the village has the food to support a new arrival.
    */
   private readonly pendingRespawns: { communityId: string; readyAtTick: number }[] = [];
+
+  /**
+   * v3.x RP plumbing — agent needs from the previous tick, used to detect
+   * suffering when a prediction is scored. Map from agentId → previous-tick
+   * snapshot of warmth/health so painful-failure RP can be granted.
+   */
+  private readonly prevAgentNeeds: Map<number, { warmth: number; health: number }> = new Map();
+
+  /**
+   * v3.x RP plumbing — agents observed alive during an active extreme event.
+   * On event end (`extreme_weather` phase 'end'), every recorded agent gets
+   * RP_SURVIVED_EXTREME RP. Keyed by extreme event kind so compound events
+   * grant once per kind.
+   */
+  private readonly extremeEventSurvivors: Map<string, Set<number>> = new Map();
 
   constructor(config: GameConfig = DEFAULT_GAME_CONFIG) {
     this.config = config;
@@ -245,6 +283,36 @@ export class SimulationEngine {
     );
 
     this.rng = mulberry32(combineSeeds(config.world.seed, AGENT_SPAWN_SEED_SALT));
+
+    // v3.x — Prediction-driven RP. Each scored forecast contributes RP to
+    // the predictor's community: accurate forecasts grant 2 RP; wrong
+    // forecasts that coincided with the predictor *suffering* (warmth/health
+    // dropped meaningfully in the verifying tick) grant 5 RP. Failure
+    // teaches more than success — a deliberate design echo of how human
+    // forecasting traditions have actually progressed.
+    this.events.on('agent_prediction_scored', (ev) => {
+      const agent = this.agents.get(ev.agentId);
+      if (!agent || !agent.alive) return;
+      const community = this.communities.get(agent.communityId);
+      if (!community || community.research.currentTier >= 6) return;
+
+      const accurateTemp = ev.temperatureError < RP_TEMP_ACCURATE_THRESHOLD;
+      const accuratePrecip = ev.precipitationError < RP_PRECIP_ACCURATE_THRESHOLD;
+      if (accurateTemp || accuratePrecip) {
+        community.research.contribute(RP_ACCURATE_PREDICTION, this.events, ev.tick);
+        return;
+      }
+      // Painful failure: forecast was poor AND the agent's needs dropped.
+      const prev = this.prevAgentNeeds.get(agent.id);
+      if (!prev) return;
+      const warmthDelta = agent.needs.warmth - prev.warmth;
+      const healthDelta = agent.needs.health - prev.health;
+      if (warmthDelta <= -RP_SUFFERING_DELTA || healthDelta <= -RP_SUFFERING_DELTA) {
+        if (ev.temperatureError > 5 || ev.precipitationError > 0.4) {
+          community.research.contribute(RP_PAINFUL_FAILURE, this.events, ev.tick);
+        }
+      }
+    });
 
     // Track death causes through the run so we can summarise on game_over.
     this.events.on('agent_died', (ev) => {
@@ -509,6 +577,15 @@ export class SimulationEngine {
       if (community) pop.tick(t, community);
     }
 
+    // v3.x — Snapshot per-agent needs BEFORE the per-agent passive tick so
+    // the prediction-scored handler can detect "agent suffered this tick"
+    // by comparing prev → current. The snapshot is read in the
+    // agent_prediction_scored subscriber installed in the constructor.
+    this.prevAgentNeeds.clear();
+    for (const a of this.livingAgents()) {
+      this.prevAgentNeeds.set(a.id, { warmth: a.needs.warmth, health: a.needs.health });
+    }
+
     // Per-agent sequence. Staged: observe → predict → decide → apply → passive.
     // This matches Mesa's staged activation pattern — all observations happen
     // on the same world state before any actions mutate it.
@@ -562,24 +639,22 @@ export class SimulationEngine {
       const inShelter = this.buildings.shelterAt(agent.x, agent.y);
       const windSpeed = Math.hypot(tile.windU, tile.windV);
       agent.tick(t, tile.temperatureC, tile.precipitation, windSpeed, inShelter);
-      // Indoor activity — sheltering agents passively contribute research
-      // to their community whenever a research building exists somewhere in
-      // the valley. Year-round, at a reduced rate compared to agents
-      // actually at the research building. Winter bumps the rate because
-      // more agents are indoors and have time to think.
+      // v3.x — Indoor thinking: sheltering agents passively contribute RP
+      // to their community whenever they're inside any building. Doubles in
+      // winter when there's nothing else to do.
       //
       // Preserve any emergency- or instinct-override note set upstream —
       // those are the player's cue that something noteworthy happened.
       const overrideTag =
         agent.activityNote &&
         (agent.activityNote.startsWith('emergency') || agent.activityNote.startsWith('instinct'));
+      const community = this.communities.get(agent.communityId);
       if (overrideTag) {
         // keep as-is
-      } else if (inShelter && this.buildings.byKind('research').length > 0) {
-        const community = this.communities.get(agent.communityId);
-        if (community && community.research.currentTier < 6) {
-          const indoorRate = season === 'winter' ? 0.3 : 0.15;
-          community.research.contribute(indoorRate, this.events, t);
+      } else if (inShelter && community && community.research.currentTier < 6) {
+        const indoorRate = season === 'winter' ? RP_INDOOR_THINKING_WINTER : RP_INDOOR_THINKING;
+        community.research.contribute(indoorRate, this.events, t);
+        if (this.buildings.byKind('research').length > 0) {
           agent.activityNote = season === 'winter'
             ? 'studying by the fire'
             : 'poring over notes indoors';
@@ -588,6 +663,16 @@ export class SimulationEngine {
         }
       } else {
         agent.activityNote = null;
+      }
+      // v3.x — Exploration RP: first time the community visits this tile
+      // grants 5 RP. Curious archetypes naturally accumulate this faster
+      // because they wander further from the village centre.
+      if (community && community.research.currentTier < 6) {
+        const tileKey = `${agent.x},${agent.y}`;
+        if (!community.firstVisitedTiles.has(tileKey)) {
+          community.firstVisitedTiles.add(tileKey);
+          community.research.contribute(RP_EXPLORATION, this.events, t);
+        }
       }
       // Learning hook — no-op for RuleBasedBrain, real work in 1C.
       const reward = this.computeReward(agent, obs);
@@ -598,6 +683,38 @@ export class SimulationEngine {
     // against regional reality at this tick. Predictions for t are recorded
     // at tick t-1, so resolve here.
     this.predictions.resolve(t, regional);
+
+    // v3.x — Survived extreme events. For every active extreme this tick,
+    // record every living agent in the affected community as a survivor.
+    // RP is granted on event end so a single tick of activeness doesn't
+    // reward a transient gust.
+    if (active.length > 0) {
+      for (const ev of active) {
+        const set = this.extremeEventSurvivors.get(ev.kind) ?? new Set<number>();
+        for (const a of this.livingAgents()) set.add(a.id);
+        this.extremeEventSurvivors.set(ev.kind, set);
+      }
+    }
+    // Drain end-of-extreme transitions and grant survival RP. A second
+    // drainExtremeEventTransitions later in the tick won't double-fire —
+    // the provider clears its buffer on read.
+    // Note: we already drained transitions above for the chronicle event;
+    // this set is filled while the event is *active*, then granted here on
+    // every transition labelled 'end' that we've recorded survivors for.
+    for (const [kind, survivors] of [...this.extremeEventSurvivors]) {
+      const stillActive = active.some((e) => e.kind === kind);
+      if (stillActive) continue;
+      // Event has ended this tick (or earlier and we're catching up). Grant
+      // RP per surviving agent and clear.
+      for (const id of survivors) {
+        const agent = this.agents.get(id);
+        if (!agent || !agent.alive) continue;
+        const community = this.communities.get(agent.communityId);
+        if (!community) continue;
+        community.research.contribute(RP_SURVIVED_EXTREME, this.events, t);
+      }
+      this.extremeEventSurvivors.delete(kind);
+    }
 
     // v2A: periodic memory compression. Every 100 ticks (~8 in-game days)
     // each living agent collapses old low-importance entries into summary
@@ -999,8 +1116,8 @@ export class SimulationEngine {
         const community = this.communities.get(agent.communityId);
         if (!community) break;
         if (!this.buildings.researchAt(agent.x, agent.y)) break;
-        // One research-tick per agent-tick at the building.
-        community.research.contribute(1, this.events, t);
+        // v3.x — Active research at the bench: 1.0 RP per tick.
+        community.research.contribute(RP_ACTIVE_RESEARCH, this.events, t);
         break;
       }
       case 'read_instrument': {
@@ -1010,10 +1127,12 @@ export class SimulationEngine {
           .forCommunity(agent.communityId)
           .find((i) => i.x === agent.x && i.y === agent.y);
         if (!inst) break;
-        // Taking a reading is a slower-rate research contribution than
-        // dedicated desk work, but still valuable — "using the tools
-        // teaches you about them".
-        community.research.contribute(0.3, this.events, t);
+        // v3.x — 30-tick cooldown per (agent × instrument). Stops a single
+        // thermometer being farmed for free RP.
+        const lastRead = agent.lastInstrumentReadAt.get(inst.id) ?? -Infinity;
+        if (t - lastRead < RP_INSTRUMENT_COOLDOWN) break;
+        agent.lastInstrumentReadAt.set(inst.id, t);
+        community.research.contribute(RP_INSTRUMENT_READ, this.events, t);
         break;
       }
       case 'share_observation': {
@@ -1038,6 +1157,8 @@ export class SimulationEngine {
           temperatureC: tile.temperatureC,
           precipitation: tile.precipitation,
         });
+        // v3.x — Sharing is knowledge-bearing — 3 RP per share event.
+        community.research.contribute(RP_OBSERVATION_SHARE, this.events, t);
         break;
       }
       default:
@@ -1657,6 +1778,10 @@ export class SimulationEngine {
       if (c.generationsPassed !== undefined) {
         community.generationsPassed = c.generationsPassed;
       }
+      if (c.firstVisitedTiles) {
+        for (const k of c.firstVisitedTiles) community.firstVisitedTiles.add(k);
+      }
+      if (c.research) community.research.restoreFromSnapshot(c.research);
       this.communities.set(community.id, community);
     }
     for (const snap of snapshot.agents) {

@@ -170,6 +170,14 @@ export class Agent {
   /** Rule-based mentor that supervises the real brain during warmup. */
   mentor: BrainInterface | null = null;
 
+  /**
+   * v3.x — last tick this agent read a given instrument id. The
+   * `read_instrument` action enforces a 30-tick cooldown per (agent ×
+   * instrument) so the player can't game the RP system by camping on a
+   * single thermometer.
+   */
+  readonly lastInstrumentReadAt: Map<number, number> = new Map();
+
   /** Per-need 'is in critical state' latch so we only emit on transitions. */
   private criticalLatch: Record<AgentNeedName, boolean> = {
     food: false,

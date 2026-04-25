@@ -504,6 +504,66 @@ html, body {
 }
 .nv-role-bar > span { display: block; min-width: 1px; }
 
+/* Dashboard "Research progress" panel. */
+.nv-research-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0 6px;
+}
+.nv-research-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid rgba(212, 162, 86, 0.2);
+  border-radius: 3px;
+  background: rgba(212, 162, 86, 0.04);
+}
+.nv-research-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  letter-spacing: 0.01em;
+}
+.nv-research-name {
+  font-size: 14px;
+  color: var(--nv-ink);
+}
+.nv-research-total {
+  font-family: var(--nv-font-mono);
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--nv-brass);
+  letter-spacing: 0.04em;
+}
+.nv-research-goal {
+  font-family: var(--nv-font-body);
+  font-size: 11.5px;
+  color: var(--nv-ink-soft);
+}
+.nv-research-bar {
+  height: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid rgba(212, 162, 86, 0.18);
+}
+.nv-research-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--nv-brass) 0%, var(--nv-brass-bright) 100%);
+  transition: width 240ms ease;
+}
+.nv-research-num {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.03em;
+  text-align: right;
+}
+
 /* Dashboard "Village roles" pie panel. */
 .nv-roles-panel { padding: 6px 0; }
 .nv-roles-note {

@@ -678,20 +678,21 @@ export class IndoorHubScene extends Phaser.Scene {
       body.appendChild(next);
     }
 
-    // Per-community progress bars.
+    // Per-community progress bars + lifetime RP totals.
     for (const c of this.engine.communities.values()) {
       const row = document.createElement('div');
       row.className = 'nv-hub-row';
       const label = document.createElement('span');
       label.className = 'nv-hub-row-label';
-      label.textContent = `${c.name} — Tier ${c.research.currentTier}`;
+      const lifetime = Math.floor(c.research.lifetimeResearchPoints).toLocaleString();
+      label.textContent = `${c.name} — Tier ${c.research.currentTier} · ${lifetime} RP`;
       const bar = document.createElement('div');
       bar.className = 'nv-hub-row-bar';
       const fill = document.createElement('div');
       fill.className = 'nv-hub-row-bar-fill';
-      const cost = this.nextCost(c.research.currentTier);
-      const pct = cost > 0 ? Math.min(1, c.research.progressTicks / cost) : 1;
-      fill.style.width = `${(pct * 100).toFixed(1)}%`;
+      // v3.x — read directly from the ResearchLog so we always reflect the
+      // current goal's cost, not a duplicated tier-cost lookup.
+      fill.style.width = `${(c.research.progressFraction * 100).toFixed(1)}%`;
       bar.appendChild(fill);
       row.appendChild(label);
       row.appendChild(bar);
@@ -1038,11 +1039,6 @@ export class IndoorHubScene extends Phaser.Scene {
     return sum / living.length;
   }
 
-  private nextCost(currentTier: number): number {
-    // Keep in sync with TIER_COST_TICKS without importing engine internals here.
-    const costs = [0, 500, 400, 900, 1000, 1400, 1600];
-    return costs[currentTier + 1] ?? 0;
-  }
 }
 
 // -------------------------------------------------------------------------

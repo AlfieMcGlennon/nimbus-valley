@@ -96,16 +96,27 @@ export const NODE_PREREQS: Readonly<Record<TechNode, readonly TechNode[]>> = Obj
 
 // ---- Costs ----
 
-/** Research ticks required to unlock each node. */
+/**
+ * Research POINTS required to unlock each node. v3.x replaced the
+ * single-source "research tick" model with a multi-source RP system —
+ * see SimulationEngine.tickOnce for contributing sources (active research,
+ * instrument reading w/ cooldown, indoor thinking, exploration tile-firsts,
+ * observation sharing, surviving extreme events, accurate predictions, and
+ * painful failures). Costs were 10× lifted vs. the earlier single-source
+ * model so that with 7+ agents Tier 1 unlocks at ~100–150 in-game days.
+ *
+ * The legacy export name `NODE_COST_TICKS` is kept so save files referencing
+ * "ticks" still parse — the unit is now RP.
+ */
 export const NODE_COST_TICKS: Readonly<Record<TechNode, number>> = Object.freeze({
   innate: 0,
-  thermometer: 500,
-  precipwind: 400,    // was tier-2 linear cost
-  barometer: 900,     // was tier-3
-  station: 1000,      // was tier-4
-  communication: 1400,
-  circulation: 1400,  // same cost as communication (parallel branches)
-  omniscience: 1600,
+  thermometer: 5000,
+  precipwind: 4500,
+  barometer: 4500,
+  station: 7000,
+  communication: 8000,
+  circulation: 8000,
+  omniscience: 12000,
 });
 
 /** Legacy constant for tests that still reference numeric tiers. Maps the
@@ -217,6 +228,8 @@ export interface TechTreeSnapshot {
   unlocked: TechNode[];
   currentGoal: TechNode | null;
   progressTicks: number;
+  /** Optional — present in v3.x+ saves so lifetime stats survive reload. */
+  lifetimeResearchPoints?: number;
 }
 
 export class ResearchLog {
@@ -225,10 +238,33 @@ export class ResearchLog {
   readonly unlocked: Set<TechNode> = new Set(['innate']);
   /** The node currently being researched — one of the available choices. */
   currentGoal: TechNode | null = 'thermometer';
+  /**
+   * Accumulated research points toward `currentGoal`. v3.x — RP, not ticks.
+   * Field name kept as `progressTicks` for backward-compat with save files.
+   */
   progressTicks = 0;
+  /**
+   * Lifetime research points earned by this community across all goals.
+   * Surfaces in the dashboard as "X RP earned this run" so the player can
+   * see steady progress even when each unlock is far away.
+   */
+  lifetimeResearchPoints = 0;
 
   constructor(communityId: CommunityId) {
     this.communityId = communityId;
+  }
+
+  /** Cost of the current goal in RP, or 0 if the tree is complete. */
+  get currentGoalCost(): number {
+    if (this.currentGoal === null) return 0;
+    return NODE_COST_TICKS[this.currentGoal];
+  }
+
+  /** Fraction in [0,1] toward unlocking the current goal. */
+  get progressFraction(): number {
+    const cost = this.currentGoalCost;
+    if (cost <= 0) return 1;
+    return Math.min(1, this.progressTicks / cost);
   }
 
   /** Legacy getter — "highest contiguous numeric tier reached". */
@@ -268,6 +304,7 @@ export class ResearchLog {
     if (this.currentGoal === null) return;
     if (ticks <= 0) return;
     this.progressTicks += ticks;
+    this.lifetimeResearchPoints += ticks;
     // Unlock in a loop so a huge one-shot contribution can cross multiple
     // nodes (used by tests that step thousands of ticks at once).
     while (this.currentGoal !== null) {
@@ -315,6 +352,7 @@ export class ResearchLog {
       unlocked: [...this.unlocked],
       currentGoal: this.currentGoal,
       progressTicks: this.progressTicks,
+      lifetimeResearchPoints: this.lifetimeResearchPoints,
     };
   }
 
@@ -324,6 +362,9 @@ export class ResearchLog {
     if (!this.unlocked.has('innate')) this.unlocked.add('innate');
     this.currentGoal = snap.currentGoal;
     this.progressTicks = snap.progressTicks;
+    if (snap.lifetimeResearchPoints !== undefined) {
+      this.lifetimeResearchPoints = snap.lifetimeResearchPoints;
+    }
   }
 }
 

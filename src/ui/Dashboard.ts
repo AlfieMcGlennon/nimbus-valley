@@ -13,6 +13,7 @@ import { mountHiveMindView } from './HiveMindView';
 import { mountChronicleLog } from './ChronicleLog';
 import { mountTechTreePanel } from './TechTreePanel';
 import { mountRolesPanel } from './RolesPanel';
+import { mountResearchPanel } from './ResearchPanel';
 import type { ChronicleStore } from './Chronicle';
 import type { SelectionStore } from './selection';
 
@@ -31,6 +32,10 @@ export function mountDashboard(
   const chronicleSection = section('Valley Chronicle');
   const chronicleCleanup = mountChronicleLog(chronicleSection, chronicle);
   container.appendChild(chronicleSection);
+
+  const researchSection = section('Research progress');
+  const researchCleanup = mountResearchPanel(researchSection, engine);
+  container.appendChild(researchSection);
 
   const analyticsSection = section('Signals');
   const analyticsHandle = mountAnalytics(analyticsSection);
@@ -83,6 +88,7 @@ export function mountDashboard(
     techCleanup();
     chronicleCleanup();
     rolesCleanup();
+    researchCleanup();
     container.remove();
   };
 }

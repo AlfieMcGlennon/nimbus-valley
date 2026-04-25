@@ -12,7 +12,7 @@
 
 import type { Agent, AgentId } from './Agent';
 import type { MemoryEntry } from './Memory';
-import { ResearchLog } from './TechTree';
+import { ResearchLog, type TechTreeSnapshot } from './TechTree';
 
 export type CommunityId = string;
 
@@ -39,6 +39,10 @@ export interface CommunitySnapshot {
   knowledgeBase?: MemoryEntry[];
   /** Generations passed — increments with each successful respawn. */
   generationsPassed?: number;
+  /** v3.x — set of "x,y" tile keys discovered for the exploration RP source. */
+  firstVisitedTiles?: string[];
+  /** Research log — unlocked nodes, current goal, RP progress. */
+  research?: TechTreeSnapshot;
 }
 
 export class Community {
@@ -67,6 +71,14 @@ export class Community {
 
   /** Cap on the knowledge base — beyond this we drop the oldest non-reflection. */
   static readonly KNOWLEDGE_CAPACITY = 50;
+
+  /**
+   * v3.x — set of "x,y" tile keys this community has visited at least once.
+   * Drives the exploration-discovery RP source: each first visit grants the
+   * community 5 RP. Soft-bounded — a 64×64 world has 4096 tiles, well under
+   * any practical memory budget.
+   */
+  readonly firstVisitedTiles: Set<string> = new Set();
 
   constructor(init: CommunityInit) {
     this.id = init.id;
@@ -132,6 +144,8 @@ export class Community {
       agentIds: [...this.agents.keys()],
       knowledgeBase: this.knowledgeBase.map((e) => ({ ...e })),
       generationsPassed: this.generationsPassed,
+      firstVisitedTiles: [...this.firstVisitedTiles],
+      research: this.research.toSnapshot(),
     };
   }
 }
