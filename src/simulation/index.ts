@@ -10,6 +10,7 @@ export * from './WeatherProvider';
 export * from './ProceduralWeatherProvider';
 export * from './PredictionTracker';
 export * from './Memory';
+export * from './Reflection';
 export * from './Agent';
 export * from './Community';
 export * from './Buildings';

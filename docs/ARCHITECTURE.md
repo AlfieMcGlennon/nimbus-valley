@@ -38,7 +38,18 @@ src/
 │   │                                       storm / heatwave / frost / drought. COMPLETE
 │   ├── Season.ts                         — Calendar helpers. COMPLETE
 │   ├── EventBus.ts                       — Discriminated-union pub/sub covering 1A/1B/1C/1D events. COMPLETE
-│   ├── Memory.ts                         — Bounded ring buffer; replaced in-place in v2A. COMPLETE
+│   ├── Memory.ts                         — Stanford-inspired MemoryStream (v2A). Append-only
+│   │                                       with rule-based importance scoring, top-K retrieval
+│   │                                       (recency × importance × relevance), rolling
+│   │                                       compression of old low-importance runs into summary
+│   │                                       entries. 500-entry cap. COMPLETE
+│   ├── Reflection.ts                      — Periodic statistical pattern cycle (v2A) over each
+│   │                                       agent's MemoryStream. Three detectors (pressure→rain,
+│   │                                       cold near-miss, prediction trend) write reflection
+│   │                                       entries at importance 0.6/0.8 and emit
+│   │                                       `agent_reflected` events for Chronicle. Engine calls
+│   │                                       `reflectAgent` every REFLECTION_INTERVAL_TICKS=120
+│   │                                       ticks staggered per agent. COMPLETE
 │   ├── Agent.ts                          — Five needs, traits, memory, brain ref, shelter-aware
 │   │                                       weather drain, winter cold-tolerance bonus from
 │   │                                       wintersSurvived, trait-tuned behaviour inputs,
@@ -225,6 +236,11 @@ Phase 1C:
 Phase 1D:
 - `tech_unlocked` (communityId, tier)
 - `observation_shared` (fromAgentId, communityId, temperatureC, precipitation)
+
+v2A:
+- `agent_reflected` (agentId, note, importance) — fired by `reflectAgent` when a
+  high-importance pattern is detected. Chronicle subscribes and renders a
+  flavoured journal line per detector.
 
 ### `ResearchLog` (src/simulation/TechTree.ts)
 

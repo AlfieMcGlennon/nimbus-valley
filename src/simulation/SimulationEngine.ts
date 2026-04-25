@@ -56,6 +56,7 @@ import {
 } from './Instruments';
 import type { InstrumentKind } from './EventBus';
 import { NODE_TO_TIER, type TechNode } from './TechTree';
+import { reflectAgent, REFLECTION_INTERVAL_TICKS } from './Reflection';
 import {
   EvolutionaryPopulation,
   createBrain,
@@ -576,6 +577,18 @@ export class SimulationEngine {
     // memories. Keeps the stream bounded without losing the salient bits.
     if (t % 100 === 0 && t > 0) {
       for (const agent of this.livingAgents()) agent.memory.compress(t);
+    }
+
+    // v2A: per-agent reflection cycle. Each agent reflects every
+    // REFLECTION_INTERVAL_TICKS ticks staggered by their id so the cohort
+    // doesn't all reflect on the same tick. Cheap statistical pattern
+    // detection over their own memory stream — see Reflection.ts.
+    if (t > 0) {
+      for (const agent of this.livingAgents()) {
+        if ((t + agent.id) % REFLECTION_INTERVAL_TICKS === 0) {
+          reflectAgent(agent, t, this.events);
+        }
+      }
     }
 
     // Victory check — fires when every community has Tier 6 AND mean Brier

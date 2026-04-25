@@ -194,6 +194,19 @@ export interface ObservationSharedEvent extends BaseEvent {
 }
 
 /**
+ * Periodic reflection cycle produced a higher-level insight for an agent.
+ * Carries the note text and the importance score so Chronicle can decide
+ * whether to surface the line as a narrative entry. v2A — emitted by the
+ * `reflectAgent` cycle alongside the MemoryStream additions.
+ */
+export interface AgentReflectedEvent extends BaseEvent {
+  type: 'agent_reflected';
+  agentId: number;
+  note: string;
+  importance: number;
+}
+
+/**
  * A physical instrument was placed in the world — usually as a visible
  * consequence of a tech-tree unlock. The Valley Chronicle detector and the
  * renderer both listen for this event. Kinds map to pixel-art sprites.
@@ -242,7 +255,8 @@ export type SimEvent =
   | BrainGenerationEvent
   | TechUnlockedEvent
   | ObservationSharedEvent
-  | InstrumentPlacedEvent;
+  | InstrumentPlacedEvent
+  | AgentReflectedEvent;
 
 export type SimEventType = SimEvent['type'];
 

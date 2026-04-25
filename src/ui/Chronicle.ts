@@ -568,6 +568,58 @@ export function attachChronicleDetectors(
     );
   }));
 
+  // ---- Reflections ----
+  // The reflection cycle (v2A) emits these when an agent's pattern detector
+  // produces a high-importance insight. Surface them as evocative narrative
+  // beats — the per-kind cooldown keeps the feed from filling up when many
+  // agents converge on the same realisation.
+  unsubs.push(engine.events.on('agent_reflected', (ev) => {
+    const agent = engine.agents.get(ev.agentId);
+    const name = agent?.name ?? `Agent #${ev.agentId}`;
+    // Map the canonical detector notes to flavoured Chronicle lines so the
+    // log reads like a journal rather than a debug stream. Unknown notes
+    // fall through to a generic line with the original phrasing.
+    const note = ev.note;
+    const flavoured: { kind: string; text: string } = (() => {
+      if (note.startsWith('Pressure drops')) {
+        return {
+          kind: 'reflection_pressure_rain',
+          text: `${name} has noticed a pattern — falling pressure tends to bring rain.`,
+        };
+      }
+      if (note.includes('bitter cold')) {
+        return {
+          kind: 'reflection_cold_lesson',
+          text: `${name} carries a hard lesson from the cold — to seek shelter sooner.`,
+        };
+      }
+      if (note.includes('improving')) {
+        return {
+          kind: 'reflection_forecast_improving',
+          text: `${name} senses their forecasts sharpening — the sky reads truer than before.`,
+        };
+      }
+      if (note.includes('slipping')) {
+        return {
+          kind: 'reflection_forecast_slipping',
+          text: `${name} suspects their forecasts have slipped — the weather is harder to read of late.`,
+        };
+      }
+      return {
+        kind: 'reflection_other',
+        text: `${name} reflects: ${note}`,
+      };
+    })();
+    store.record(
+      flavoured.kind,
+      flavoured.text,
+      'celebration',
+      ev.tick,
+      day(ev.tick),
+      'research',
+    );
+  }));
+
   return () => {
     for (const u of unsubs) u();
   };
