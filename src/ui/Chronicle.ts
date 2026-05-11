@@ -103,6 +103,53 @@ function variant(tick: number, kind: string, variants: readonly string[]): strin
 }
 
 /**
+ * Brain-typed dialogue lines for a sighting share. Each brain has a
+ * distinct register so the player gradually recognises *who* is speaking.
+ * Returns 3–4 variants so the deterministic variant picker has range.
+ */
+function brainSharingLines(
+  brainType: string,
+  from: string,
+  to: string,
+  phrase: string,
+): readonly string[] {
+  switch (brainType) {
+    case 'q_learning':
+      return [
+        `${from} has seen this pattern before — tells ${to} of ${phrase}.`,
+        `${from} recognises the signs and warns ${to}: "${phrase}."`,
+        `${from} catches ${to} by the well: "I've watched this happen before — ${phrase}."`,
+      ];
+    case 'neural_net':
+      return [
+        `${from}, certain of the reading, warns ${to} of ${phrase}.`,
+        `${from} translates the figures for ${to}: ${phrase}.`,
+        `${from} consults the instruments and tells ${to}: "${phrase}."`,
+      ];
+    case 'evolutionary':
+      return [
+        `${from} feels what their parents felt — passes word of ${phrase} to ${to}.`,
+        `${from} acts on something older than thought, telling ${to} of ${phrase}.`,
+        `${from} obeys the instinct of generations and warns ${to}: "${phrase}."`,
+      ];
+    case 'ppo':
+      return [
+        `${from} weighs the warning and tells ${to} — ${phrase}.`,
+        `${from} judges the risk and turns to ${to}: "${phrase}."`,
+        `${from} balances what they know against what they fear, then warns ${to} of ${phrase}.`,
+      ];
+    case 'rule_based':
+    default:
+      return [
+        `${from} hurries to ${to}: "${phrase}."`,
+        `${from} warns ${to} of ${phrase}.`,
+        `${from} tells ${to} what they have seen — ${phrase}.`,
+        `${from} catches ${to} by the well: "${phrase}."`,
+      ];
+  }
+}
+
+/**
  * Compose a human-readable sighting phrase for chronicle dialogue.
  * Mirrors `sightingPhrase` in simulation/Visibility.ts but lives in the
  * UI layer because the wording is presentation, not simulation.
@@ -296,19 +343,23 @@ export function attachChronicleDetectors(
       }
     }
 
-    // v3.x/spatial — when the share carries a spatial sighting (storm
-    // approaching from the west, etc.) the chronicle reads as proper
-    // dialogue: the speaker is *warning* the listener, not exchanging
-    // tile readings. This is the moment the communication tier earns
-    // its keep.
+    // v3.x/spatial — when the share carries a spatial sighting the
+    // chronicle reads as proper dialogue, voiced by brain type. Each
+    // brain has a distinct register so the player gradually recognises
+    // who is talking:
+    //   rule_based  — plain, direct, hurried
+    //   q_learning  — pattern-aware, "I have seen this before"
+    //   neural_net  — confidence-laden, "the reading is clear"
+    //   evolutionary — lineage-aware, "instinct says"
+    //   ppo         — weighed, "I judge it"
+    // This is the moment the communication tier earns its keep, and the
+    // moment the player starts caring about which brain a particular
+    // villager is running.
     if (ev.sighting) {
       const phrase = sightingPhraseFor(ev.sighting);
-      const sightingLines = [
-        `${fromName} hurries to ${toName}: "${phrase}."`,
-        `${fromName} warns ${toName} of ${phrase}.`,
-        `${fromName} tells ${toName} what they have seen — ${phrase}.`,
-        `${fromName} catches ${toName} by the well: "${phrase}."`,
-      ];
+      const fromAgent = engine.agents.get(ev.fromAgentId);
+      const brainType = fromAgent?.brain.type ?? 'rule_based';
+      const sightingLines = brainSharingLines(brainType, fromName, toName, phrase);
       store.record(
         `warn_${ev.fromAgentId}_${ev.sighting.type}`,
         variant(ev.tick, 'warn', sightingLines),

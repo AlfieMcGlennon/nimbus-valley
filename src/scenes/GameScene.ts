@@ -44,6 +44,26 @@ const ZOOM_STEP = 0.15;
 const DRAG_THRESHOLD_PX = 4;
 
 /**
+ * Pictogram glyph for a sighting type — what shows in the outdoor speech
+ * bubble when an agent shares a warning. Single visible char per type so
+ * the bubble reads cleanly from any zoom level. Falls back to a generic
+ * chat bubble for unknown types.
+ */
+function speechGlyphFor(type: string): string {
+  switch (type) {
+    case 'storm':        return '⛈';
+    case 'rain_band':    return '☂';
+    case 'warm_front':   return '☁';
+    case 'cold_front':   return '❄';
+    case 'cold_pool':    return '❄';
+    case 'heatwave':     return '☀';
+    case 'drought_dome': return '⌬';
+    case 'fog':          return '〰';
+    default:             return '…';
+  }
+}
+
+/**
  * Map a WeatherBlob type to its colour family from the 4-colour palette.
  * Eight blob types collapse to four colours so the player can read the
  * nature of a system at a glance:
@@ -157,6 +177,15 @@ export class GameScene extends Phaser.Scene {
       const b = this.engine.buildings.allBuildings().find((x) => x.id === ev.buildingId);
       if (b) this.addBuildingSprite(b);
     });
+    // v3.x/spatial/6 — outdoor speech bubble when agents talk. Brief
+    // floating callout over the speaker's head; carries an emoji-like
+    // glyph for the sighting type when one is shared. Makes the village
+    // visibly chatty when something is happening, and silent in fair
+    // weather. Tweens to fade + drift up over ~1.4s.
+    this.engine.events.on('observation_shared', (ev) => {
+      this.spawnSpeechBubble(ev.fromAgentId, ev.sighting?.type ?? null);
+    });
+
     this.engine.events.on('building_demolished', (ev) => {
       const sprite = this.buildingSprites.get(ev.buildingId);
       if (sprite) {
@@ -582,6 +611,41 @@ export class GameScene extends Phaser.Scene {
         g.strokePath();
       }
     }
+  }
+
+  /**
+   * Brief floating callout over an agent's head when they share a sighting.
+   * The glyph is keyed on the sighting type so the player can see at a
+   * glance "Bram is warning someone about a storm" without reading text.
+   * No sighting = a plain chat bubble. Tweens to fade + drift up over
+   * ~1.4s and destroys itself.
+   */
+  private spawnSpeechBubble(agentId: number, sightingType: string | null): void {
+    const agent = this.engine.agents.get(agentId);
+    if (!agent) return;
+    const sprite = this.agentSprites.get(agentId);
+    if (!sprite) return;
+    const px = this.tilePx;
+    const x = sprite.x;
+    const y = sprite.y - px * 0.8;
+    const glyph = sightingType ? speechGlyphFor(sightingType) : '…';
+    const text = this.add.text(x, y, glyph, {
+      fontFamily: 'sans-serif',
+      fontSize: '14px',
+      color: '#fff8e8',
+      stroke: '#1a1a1a',
+      strokeThickness: 3,
+    });
+    text.setOrigin(0.5, 0.5);
+    text.setDepth(3);
+    this.tweens.add({
+      targets: text,
+      y: y - px * 0.6,
+      alpha: 0,
+      duration: 1400,
+      ease: 'Sine.easeOut',
+      onComplete: () => text.destroy(),
+    });
   }
 
   private drawWindOverlay(): void {
