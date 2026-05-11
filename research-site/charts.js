@@ -1,458 +1,447 @@
-/* charts.js — vision mock-up of the research-pivot visual layer.
+/* charts.js — research-site v2.
  *
- * Synthetic illustrative data renders the five chart families recommended by
- * the framing research:
- *   1. The unlock-tier step chart (the headline visual)
- *   2. A methodology diagram (hand-rolled SVG)
- *   3. Per-variable skill heatmap
- *   4. Truth-vs-prediction strip plot
- *   5. Pareto: skill vs compute cost
+ * Loads the real run data written by tests/research-harness.test.ts and
+ * renders:
+ *   1. Methodology diagram (hand-rolled SVG)
+ *   2. Survival heatmap   — Fig. 01 — brains × tiers × % alive
+ *   3. Interactive skill chart with season filter — Fig. 02 — the headline
+ *   4. Per-variable MAE bars for the surviving architectures — Fig. 03
  *
- * Numbers below are plausible-shaped illustrative values, NOT live runs.
- * Each chart carries a `footer-meta` line in the surrounding HTML so the
- * reader knows what's a sim run and what's a mock-up.
+ * No synthetic data path remains. If data.json is missing the page renders
+ * a single visible error so the broken state is obvious.
  */
 
 const BRAINS = [
-  { key: 'rule_based',   label: 'rule-based',  colour: '#6b6a63' },
-  { key: 'q_learning',   label: 'q-learning',  colour: '#5a8ca8' },
-  { key: 'neural_net',   label: 'neural net',  colour: '#b48a4a' },
-  { key: 'ppo',          label: 'PPO',         colour: '#a45a78' },
-  { key: 'evolutionary', label: 'evolutionary',colour: '#6f8f5a' },
+  { key: 'rule_based',   label: 'rule-based',   colour: '#4a4a4a' },
+  { key: 'q_learning',   label: 'q-learning',   colour: '#3d6a8c' },
+  { key: 'neural_net',   label: 'neural net',   colour: '#b06030' },
+  { key: 'ppo',          label: 'PPO',          colour: '#8e3a5e' },
+  { key: 'evolutionary', label: 'evolutionary', colour: '#4a7a3f' },
 ];
 
+const BRAIN_LABEL = Object.fromEntries(BRAINS.map((b) => [b.key, b.label]));
 const BRAIN_COLOUR = Object.fromEntries(BRAINS.map((b) => [b.key, b.colour]));
-
-// ============================================================================
-// 1. Hero — unlock-tier step chart
-// ============================================================================
-
 const TIER_LABELS = {
   0: 'innate',
   1: 'thermometer',
-  2: 'precip + wind',
-  3: 'barometer',
-  4: 'station',
-  5: 'comms',
-  6: 'network',
-  7: 'circulation',
-  8: 'numerical',
-  9: 'omniscience',
+  2: '+ precip/wind',
+  4: '+ barometer + station',
+  6: '+ network',
 };
 
-// Plausible illustrative skill curves. Captures the finding: rule-based is
-// strong at tier 0 and plateaus; RL hugs persistence and creeps up slowly;
-// supervised NN ramps up rapidly once instruments arrive.
-const TIER_SKILL = {
-  rule_based:   [0.45, 0.55, 0.62, 0.68, 0.72, 0.74, 0.76, 0.77, 0.78, 0.79],
-  q_learning:   [0.42, 0.48, 0.57, 0.66, 0.72, 0.76, 0.79, 0.81, 0.82, 0.83],
-  neural_net:   [0.40, 0.52, 0.65, 0.74, 0.81, 0.85, 0.88, 0.90, 0.91, 0.92],
-  ppo:          [0.38, 0.42, 0.48, 0.55, 0.62, 0.66, 0.69, 0.71, 0.72, 0.73],
-  evolutionary: [0.36, 0.40, 0.46, 0.52, 0.58, 0.62, 0.66, 0.69, 0.71, 0.72],
-};
+// =============================================================================
+// Methodology diagram (static SVG)
+// =============================================================================
 
-const heroData = [];
-for (const brain of BRAINS) {
-  for (let t = 0; t <= 9; t++) {
-    heroData.push({
-      tier: t,
-      brain: brain.label,
-      brainKey: brain.key,
-      skill: TIER_SKILL[brain.key][t],
-    });
-  }
-}
-
-const INSTRUMENT_TIERS = [
-  { tier: 1, label: 'thermometer' },
-  { tier: 3, label: 'barometer' },
-  { tier: 4, label: 'station' },
-  { tier: 6, label: 'network' },
-];
-
-const heroChart = Plot.plot({
-  width: 700,
-  height: 360,
-  marginLeft: 56,
-  marginRight: 32,
-  marginTop: 28,
-  marginBottom: 48,
-  style: { fontFamily: 'IBM Plex Mono, monospace', background: 'transparent' },
-  x: {
-    label: 'tech tier (observation richness →)',
-    domain: [0, 9],
-    ticks: 10,
-    tickFormat: (d) => String(d),
-  },
-  y: {
-    label: 'composite skill (1 − Brier)',
-    domain: [0.3, 1.0],
-    grid: true,
-    tickFormat: (d) => d.toFixed(2),
-  },
-  color: { type: 'categorical', domain: BRAINS.map((b) => b.label), range: BRAINS.map((b) => b.colour) },
-  marks: [
-    // Vertical dashed guides at instrument unlocks
-    Plot.ruleX(INSTRUMENT_TIERS, {
-      x: 'tier',
-      stroke: '#b48a4a',
-      strokeDasharray: '3,3',
-      strokeOpacity: 0.45,
-    }),
-    Plot.text(INSTRUMENT_TIERS, {
-      x: 'tier',
-      y: 0.98,
-      text: 'label',
-      fontFamily: 'IBM Plex Mono, monospace',
-      fontSize: 9.5,
-      fill: '#b48a4a',
-      textAnchor: 'start',
-      dx: 4,
-      dy: 0,
-    }),
-    // Step lines per brain
-    Plot.line(heroData, {
-      x: 'tier',
-      y: 'skill',
-      stroke: 'brain',
-      strokeWidth: 1.8,
-      curve: 'step-after',
-    }),
-    Plot.dot(heroData, {
-      x: 'tier',
-      y: 'skill',
-      fill: 'brain',
-      r: 2.2,
-    }),
-  ],
-});
-document.getElementById('hero-chart').appendChild(heroChart);
-
-// Legend
-const heroLegend = Plot.legend({
-  color: {
-    type: 'categorical',
-    domain: BRAINS.map((b) => b.label),
-    range: BRAINS.map((b) => b.colour),
-  },
-  style: { fontFamily: 'IBM Plex Mono, monospace', fontSize: 11, background: 'transparent' },
-});
-document.getElementById('hero-chart').appendChild(heroLegend);
-
-// ============================================================================
-// 2. Methodology diagram — hand-rolled SVG
-// ============================================================================
-
-const methodologyDiv = document.getElementById('methodology-diagram');
-methodologyDiv.innerHTML = `
-<svg viewBox="0 0 660 240" xmlns="http://www.w3.org/2000/svg">
+document.getElementById('methodology-diagram').innerHTML = `
+<svg viewBox="0 0 680 260" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 Z" fill="#3a3b38"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#3a3d39"/>
     </marker>
   </defs>
 
-  <!-- Weather generator -->
-  <g transform="translate(20, 90)">
-    <rect class="node-rect" width="120" height="60" rx="2"/>
-    <text class="node-text label" x="60" y="20">SIM</text>
-    <text class="node-text" x="60" y="38">procedural</text>
-    <text class="node-text" x="60" y="52">weather</text>
+  <g transform="translate(20, 100)">
+    <rect class="node-rect" width="130" height="64" rx="1"/>
+    <text class="node-text heading" x="65" y="20">PROCEDURAL</text>
+    <text class="node-text" x="65" y="40">weather</text>
+    <text class="node-text" x="65" y="56">AR(1) + blobs</text>
   </g>
 
-  <!-- Observation -->
-  <g transform="translate(180, 90)">
-    <rect class="node-rect" width="110" height="60" rx="2"/>
-    <text class="node-text label" x="55" y="20">SHARED</text>
-    <text class="node-text" x="55" y="38">observation</text>
-    <text class="node-text" x="55" y="52">vector</text>
+  <g transform="translate(190, 100)">
+    <rect class="node-rect" width="120" height="64" rx="1"/>
+    <text class="node-text heading" x="60" y="20">SHARED</text>
+    <text class="node-text" x="60" y="40">observation</text>
+    <text class="node-text" x="60" y="56">vector</text>
   </g>
 
-  <!-- Five brains stack -->
-  <g transform="translate(330, 30)">
-    <rect class="node-rect brain" width="140" height="34" rx="2"/>
-    <text class="node-text" x="70" y="22">rule-based</text>
+  <g transform="translate(350, 30)">
+    <rect class="node-rect brain" width="160" height="36" rx="1"/>
+    <text class="node-text" x="80" y="23">rule-based</text>
   </g>
-  <g transform="translate(330, 72)">
-    <rect class="node-rect brain" width="140" height="34" rx="2"/>
-    <text class="node-text" x="70" y="22">q-learning</text>
+  <g transform="translate(350, 76)">
+    <rect class="node-rect brain" width="160" height="36" rx="1"/>
+    <text class="node-text" x="80" y="23">q-learning</text>
   </g>
-  <g transform="translate(330, 114)">
-    <rect class="node-rect brain" width="140" height="34" rx="2"/>
-    <text class="node-text" x="70" y="22">neural net (MLP)</text>
+  <g transform="translate(350, 122)">
+    <rect class="node-rect brain" width="160" height="36" rx="1"/>
+    <text class="node-text" x="80" y="23">neural net (MLP)</text>
   </g>
-  <g transform="translate(330, 156)">
-    <rect class="node-rect brain" width="140" height="34" rx="2"/>
-    <text class="node-text" x="70" y="22">PPO</text>
+  <g transform="translate(350, 168)">
+    <rect class="node-rect brain" width="160" height="36" rx="1"/>
+    <text class="node-text" x="80" y="23">PPO</text>
   </g>
-  <g transform="translate(330, 198)">
-    <rect class="node-rect brain" width="140" height="34" rx="2"/>
-    <text class="node-text" x="70" y="22">evolutionary</text>
-  </g>
-
-  <!-- Score -->
-  <g transform="translate(510, 90)">
-    <rect class="node-rect" width="130" height="60" rx="2"/>
-    <text class="node-text label" x="65" y="20">SCORE</text>
-    <text class="node-text" x="65" y="38">Brier × 5</text>
-    <text class="node-text" x="65" y="52">→ composite</text>
+  <g transform="translate(350, 214)">
+    <rect class="node-rect brain" width="160" height="36" rx="1"/>
+    <text class="node-text" x="80" y="23">evolutionary</text>
   </g>
 
-  <!-- Edges -->
-  <path class="edge" d="M140,120 L180,120"/>
-  <path class="edge" d="M290,118 C310,118 320,47 330,47"/>
-  <path class="edge" d="M290,120 C310,120 320,89 330,89"/>
-  <path class="edge" d="M290,120 L330,131"/>
-  <path class="edge" d="M290,122 C310,122 320,173 330,173"/>
-  <path class="edge" d="M290,123 C310,123 320,215 330,215"/>
-  <path class="edge" d="M470,47 C490,47 500,118 510,118"/>
-  <path class="edge" d="M470,89 C490,89 500,120 510,120"/>
-  <path class="edge" d="M470,131 L510,122"/>
-  <path class="edge" d="M470,173 C490,173 500,122 510,122"/>
-  <path class="edge" d="M470,215 C490,215 500,124 510,124"/>
+  <g transform="translate(550, 100)">
+    <rect class="node-rect" width="120" height="64" rx="1"/>
+    <text class="node-text heading" x="60" y="20">SCORED</text>
+    <text class="node-text" x="60" y="40">composite</text>
+    <text class="node-text" x="60" y="56">Brier × 5</text>
+  </g>
+
+  <path class="edge" d="M150,132 L190,132"/>
+  <path class="edge" d="M310,128 C330,128 340,48 350,48"/>
+  <path class="edge" d="M310,130 C330,130 340,94 350,94"/>
+  <path class="edge" d="M310,132 L350,140"/>
+  <path class="edge" d="M310,134 C330,134 340,186 350,186"/>
+  <path class="edge" d="M310,136 C330,136 340,232 350,232"/>
+  <path class="edge" d="M510,48 C530,48 540,128 550,128"/>
+  <path class="edge" d="M510,94 C530,94 540,130 550,130"/>
+  <path class="edge" d="M510,140 L550,132"/>
+  <path class="edge" d="M510,186 C530,186 540,134 550,134"/>
+  <path class="edge" d="M510,232 C530,232 540,136 550,136"/>
 </svg>
 `;
 
-// ============================================================================
-// 3. Per-variable skill heatmap
-// ============================================================================
+// =============================================================================
+// Load real run data
+// =============================================================================
 
-const VARIABLES = ['temperature', 'precipitation', 'wind', 'pressure', 'humidity'];
+let RUN = null;
 
-// Skill against climatology baseline. 0.0 = climatology, 1.0 = perfect.
-// Captures finding: NN wins on smooth signals; rule-based wins on wind
-// (mechanical); RL flat across the board.
-const VARIABLE_SKILL = {
-  rule_based:   [0.30, 0.22, 0.42, 0.18, 0.20],
-  q_learning:   [0.32, 0.28, 0.31, 0.28, 0.22],
-  neural_net:   [0.42, 0.38, 0.36, 0.40, 0.34],
-  ppo:          [0.22, 0.20, 0.20, 0.22, 0.18],
-  evolutionary: [0.26, 0.18, 0.24, 0.20, 0.16],
-};
+async function loadData() {
+  try {
+    const res = await fetch('./data.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+    RUN = await res.json();
+  } catch (err) {
+    showError(err);
+    throw err;
+  }
+}
 
-const heatmapData = [];
-for (const brain of BRAINS) {
-  VARIABLES.forEach((v, i) => {
-    heatmapData.push({
-      brain: brain.label,
-      variable: v,
-      skill: VARIABLE_SKILL[brain.key][i],
+function showError(err) {
+  const panels = ['survival-chart', 'skill-chart', 'variables-chart'];
+  for (const id of panels) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.innerHTML = `
+      <div style="padding: 24px; font-family: var(--font-mono); font-size: 12px; color: var(--warn);">
+        data.json not found — run the harness to regenerate:<br><br>
+        <code style="background: var(--bg-deep); padding: 4px 8px;">RESEARCH_HARNESS=1 npx vitest run tests/research-harness.test.ts</code>
+        <br><br>error: ${err && err.message ? err.message : err}
+      </div>
+    `;
+  }
+}
+
+// =============================================================================
+// Fig. 01 — Survival heatmap
+// =============================================================================
+
+function renderSurvival() {
+  if (!RUN) return;
+  const samples = RUN.samples;
+  const POP = RUN.meta.population;
+  const tiers = RUN.meta.tierSetups.map((s) => s.tier);
+
+  // For each (brain, tier) take the LAST sample's livingAtSampleEnd and divide
+  // by population to get the final survival fraction.
+  const finals = [];
+  for (const brain of BRAINS) {
+    for (const tier of tiers) {
+      const matching = samples.filter((s) => s.brain === brain.key && s.tier === tier);
+      if (matching.length === 0) continue;
+      // Take the final sample (highest year+season ordinal).
+      const final = matching[matching.length - 1];
+      finals.push({
+        brainKey: brain.key,
+        brain: brain.label,
+        tier,
+        survival: final.livingAtSampleEnd / POP,
+        livingAtSampleEnd: final.livingAtSampleEnd,
+      });
+    }
+  }
+
+  const host = document.getElementById('survival-chart');
+  host.innerHTML = '';
+  const chart = Plot.plot({
+    width: 720,
+    height: 240,
+    marginLeft: 110,
+    marginRight: 28,
+    marginTop: 30,
+    marginBottom: 60,
+    style: { fontFamily: 'JetBrains Mono, monospace', background: 'transparent' },
+    x: { label: null, domain: tiers.map(String), tickFormat: (d) => `T${d}`, tickRotate: 0 },
+    y: { label: null, domain: BRAINS.map((b) => b.label) },
+    color: {
+      type: 'linear',
+      domain: [0, 1],
+      range: ['#cc7755', '#4a7a3f'],
+      label: 'fraction alive after 2 yr',
+      legend: true,
+      width: 260,
+    },
+    marks: [
+      Plot.cell(finals, {
+        x: (d) => String(d.tier),
+        y: 'brain',
+        fill: 'survival',
+        stroke: '#ece8db',
+        strokeWidth: 2,
+      }),
+      Plot.text(finals, {
+        x: (d) => String(d.tier),
+        y: 'brain',
+        text: (d) => `${d.livingAtSampleEnd}/${POP}`,
+        fontFamily: 'JetBrains Mono, monospace',
+        fontSize: 12,
+        fontWeight: 600,
+        fill: (d) => (d.survival > 0.5 ? 'white' : '#1c1d1a'),
+      }),
+    ],
+  });
+  host.appendChild(chart);
+
+  document.getElementById('survival-meta').textContent =
+    `seed=${RUN.meta.seedBase} · ${RUN.meta.yearsPerRun} yr sim · pop=${POP} · ` +
+    `harness took ${Math.round(RUN.meta.elapsedSeconds / 6) / 10} min`;
+}
+
+// =============================================================================
+// Fig. 02 — Interactive forecast-skill chart with season filter
+// =============================================================================
+
+let currentSeason = 'all';
+
+function renderSkill() {
+  if (!RUN) return;
+  const samples = RUN.samples;
+  const tiers = RUN.meta.tierSetups.map((s) => s.tier);
+
+  // Aggregate by (brain, tier). When season filter is "all" we average across
+  // the seasons; when a specific season is selected we average across years
+  // for just that season.
+  const points = [];
+  for (const brain of BRAINS) {
+    for (const tier of tiers) {
+      const matching = samples.filter((s) =>
+        s.brain === brain.key &&
+        s.tier === tier &&
+        (currentSeason === 'all' || s.season === currentSeason),
+      );
+      if (matching.length === 0) {
+        points.push({ brain: brain.label, brainKey: brain.key, tier, skill: 0, predictors: 0, alive: 0 });
+        continue;
+      }
+      // Average where there were predictors; if all zero (collapsed runs), keep 0.
+      let skillSum = 0;
+      let predSum = 0;
+      let aliveSum = 0;
+      let n = 0;
+      for (const m of matching) {
+        if (m.samples > 0) {
+          skillSum += m.compositeSkill;
+          n += 1;
+        }
+        predSum += m.samples;
+        aliveSum += m.livingAtSampleEnd;
+      }
+      points.push({
+        brain: brain.label,
+        brainKey: brain.key,
+        tier,
+        skill: n > 0 ? skillSum / n : 0,
+        predictors: predSum / matching.length,
+        alive: aliveSum / matching.length,
+      });
+    }
+  }
+
+  const host = document.getElementById('skill-chart');
+  host.innerHTML = '';
+
+  const chart = Plot.plot({
+    width: 720,
+    height: 380,
+    marginLeft: 64,
+    marginRight: 28,
+    marginTop: 28,
+    marginBottom: 54,
+    style: { fontFamily: 'JetBrains Mono, monospace', background: 'transparent' },
+    x: {
+      label: 'tier (observation richness →)',
+      domain: [-0.3, Math.max(...tiers) + 0.3],
+      ticks: tiers,
+      tickFormat: (d) => `T${d}`,
+    },
+    y: {
+      label: 'composite skill (1 − Brier)',
+      domain: [0, 1],
+      grid: true,
+      tickFormat: (d) => d.toFixed(1),
+    },
+    color: {
+      type: 'categorical',
+      domain: BRAINS.map((b) => b.label),
+      range: BRAINS.map((b) => b.colour),
+      legend: true,
+    },
+    marks: [
+      // Vertical guides at instrument-unlock tiers (T1, T2, T4, T6).
+      Plot.ruleX([1, 2, 4, 6], { stroke: '#1f3f5e', strokeDasharray: '2,4', strokeOpacity: 0.25 }),
+      Plot.text(
+        [
+          { tier: 1, label: 'thermometer' },
+          { tier: 2, label: 'precip / wind' },
+          { tier: 4, label: 'station' },
+          { tier: 6, label: 'network' },
+        ],
+        {
+          x: 'tier',
+          y: 0.97,
+          text: 'label',
+          fontSize: 9,
+          fill: '#1f3f5e',
+          fontFamily: 'JetBrains Mono, monospace',
+          textAnchor: 'start',
+          dx: 4,
+        },
+      ),
+      // Per-brain line. Skip points with zero skill (population collapsed).
+      Plot.line(points.filter((p) => p.skill > 0), {
+        x: 'tier',
+        y: 'skill',
+        stroke: 'brain',
+        strokeWidth: 1.8,
+        curve: 'linear',
+      }),
+      Plot.dot(points, {
+        x: 'tier',
+        y: 'skill',
+        fill: 'brain',
+        r: (d) => 3 + Math.min(6, d.alive),
+        stroke: '#ece8db',
+        strokeWidth: 1.4,
+      }),
+      // Mark zero-skill points (population collapse) with an open circle so
+      // they read as "no data" not "actually zero skill."
+      Plot.dot(points.filter((p) => p.skill === 0), {
+        x: 'tier',
+        y: 0.02,
+        fill: 'white',
+        stroke: (d) => BRAIN_COLOUR[d.brainKey],
+        strokeWidth: 1.4,
+        r: 4,
+        symbol: 'times',
+      }),
+    ],
+  });
+  host.appendChild(chart);
+
+  // Subtitle with the active filter.
+  const sub = document.createElement('div');
+  sub.style.cssText =
+    'font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-dim);' +
+    'letter-spacing: 0.06em; margin: 6px 0 0;';
+  const seasonLabel = currentSeason === 'all' ? 'all four seasons' : currentSeason;
+  sub.innerHTML =
+    `Showing <span style="color: var(--accent);">${seasonLabel}</span> · ` +
+    `× = condition where population collapsed before producing predictions`;
+  host.appendChild(sub);
+
+  document.getElementById('skill-meta').textContent =
+    `seed=${RUN.meta.seedBase} · ${RUN.meta.yearsPerRun} yr sim · pop=${RUN.meta.population} · ` +
+    `${RUN.samples.length} samples across the grid`;
+}
+
+// =============================================================================
+// Fig. 03 — Per-variable MAE bars (rule_based + neural_net only)
+// =============================================================================
+
+function renderVariables() {
+  if (!RUN) return;
+  const samples = RUN.samples;
+  const SURVIVING = ['rule_based', 'neural_net'];
+  const tiers = RUN.meta.tierSetups.map((s) => s.tier);
+
+  // For each (surviving brain, tier), average tempMae and precipMae across the
+  // run.
+  const rows = [];
+  for (const brainKey of SURVIVING) {
+    for (const tier of tiers) {
+      const matching = samples.filter((s) =>
+        s.brain === brainKey && s.tier === tier && s.samples > 0,
+      );
+      if (matching.length === 0) continue;
+      const tempMae = matching.reduce((a, b) => a + b.meanTemperatureMae, 0) / matching.length;
+      const precipMae = matching.reduce((a, b) => a + b.meanPrecipitationMae, 0) / matching.length;
+      rows.push({ brain: BRAIN_LABEL[brainKey], brainKey, tier, variable: 'temperature', mae: tempMae });
+      rows.push({ brain: BRAIN_LABEL[brainKey], brainKey, tier, variable: 'precipitation', mae: precipMae });
+    }
+  }
+
+  const host = document.getElementById('variables-chart');
+  host.innerHTML = '';
+  const chart = Plot.plot({
+    width: 720,
+    height: 300,
+    marginLeft: 70,
+    marginRight: 24,
+    marginTop: 30,
+    marginBottom: 64,
+    style: { fontFamily: 'JetBrains Mono, monospace', background: 'transparent' },
+    x: {
+      label: 'tier →',
+      domain: tiers.map(String),
+      tickFormat: (d) => `T${d}`,
+    },
+    y: { label: 'mean abs error (lower is better)', grid: true },
+    fx: { label: null, domain: ['temperature', 'precipitation'] },
+    color: {
+      type: 'categorical',
+      domain: SURVIVING.map((k) => BRAIN_LABEL[k]),
+      range: SURVIVING.map((k) => BRAIN_COLOUR[k]),
+      legend: true,
+    },
+    marks: [
+      Plot.barY(rows, {
+        x: (d) => String(d.tier),
+        y: 'mae',
+        fill: 'brain',
+        fx: 'variable',
+        insetLeft: 1,
+        insetRight: 1,
+      }),
+    ],
+  });
+  host.appendChild(chart);
+
+  document.getElementById('variables-meta').textContent =
+    `seed=${RUN.meta.seedBase} · rule-based + neural-net only — the two architectures that survived every condition`;
+}
+
+// =============================================================================
+// Wire season filter pills
+// =============================================================================
+
+function wirePills() {
+  const pills = document.querySelectorAll('.pill[data-season]');
+  pills.forEach((p) => {
+    p.addEventListener('click', () => {
+      pills.forEach((other) => other.classList.remove('active'));
+      p.classList.add('active');
+      currentSeason = p.getAttribute('data-season');
+      renderSkill();
     });
   });
 }
 
-const heatmapChart = Plot.plot({
-  width: 700,
-  height: 240,
-  marginLeft: 110,
-  marginRight: 32,
-  marginTop: 32,
-  marginBottom: 48,
-  style: { fontFamily: 'IBM Plex Mono, monospace', background: 'transparent' },
-  x: { label: null, domain: VARIABLES, tickRotate: 0 },
-  y: { label: null, domain: BRAINS.map((b) => b.label) },
-  color: {
-    type: 'linear',
-    domain: [0, 0.4],
-    range: ['#ece8dc', '#b48a4a'],
-    label: 'skill vs climatology',
-    legend: true,
-    width: 240,
-  },
-  marks: [
-    Plot.cell(heatmapData, {
-      x: 'variable',
-      y: 'brain',
-      fill: 'skill',
-      stroke: 'white',
-      strokeWidth: 1,
-    }),
-    Plot.text(heatmapData, {
-      x: 'variable',
-      y: 'brain',
-      text: (d) => d.skill.toFixed(2),
-      fontFamily: 'IBM Plex Mono, monospace',
-      fontSize: 11,
-      fill: (d) => (d.skill > 0.28 ? 'white' : '#3a3b38'),
-    }),
-  ],
-});
-document.getElementById('heatmap-chart').appendChild(heatmapChart);
+// =============================================================================
+// Boot
+// =============================================================================
 
-// ============================================================================
-// 4. Truth-vs-prediction strip plot
-// ============================================================================
-
-const PRECIP_BINS = ['dry', 'light', 'moderate', 'heavy'];
-const PRECIP_COLOURS = {
-  dry:      '#ece8dc',
-  light:    '#cdc0a8',
-  moderate: '#8aa6b4',
-  heavy:    '#3a5566',
-};
-
-// Deterministic pseudo-random year of binned precipitation.
-function pseudoYear(seed) {
-  const out = [];
-  let s = seed | 0;
-  for (let d = 0; d < 360; d++) {
-    s = ((s * 1664525) + 1013904223) | 0;
-    const r = ((s >>> 0) % 1000) / 1000;
-    // Seasonal modulation — wetter in winter/spring (days 0–90, 270–360).
-    const season = Math.sin((d / 360) * 2 * Math.PI + 1.0);
-    const wetness = 0.35 + season * 0.18;
-    if (r < wetness * 0.55) out.push('dry');
-    else if (r < wetness * 0.80) out.push('light');
-    else if (r < wetness * 0.95) out.push('moderate');
-    else out.push('heavy');
-  }
-  return out;
-}
-
-const truth = pseudoYear(42);
-
-// Each brain's predictions match truth N% of the time, plus a brain-typed
-// error pattern (rule-based gets persistence-style errors; RL collapses to
-// 'dry' a lot; NN gets occasional misses but high overall match rate).
-function makePredictions(truth, brainKey) {
-  const match = {
-    rule_based:   0.72,
-    q_learning:   0.70,
-    neural_net:   0.82,
-    ppo:          0.62, // collapsed-to-persistence pattern
-    evolutionary: 0.66,
-  }[brainKey];
-  let s = brainKey.length * 1000 + 17;
-  const out = [];
-  for (let d = 0; d < truth.length; d++) {
-    s = ((s * 1103515245) + 12345) | 0;
-    const r = ((s >>> 0) % 1000) / 1000;
-    if (r < match) {
-      out.push(truth[d]);
-    } else if (brainKey === 'ppo') {
-      // PPO collapses to dry/light a lot.
-      out.push(r < match + 0.13 ? 'dry' : 'light');
-    } else if (brainKey === 'rule_based') {
-      // Rule-based makes persistence-style errors — predicts yesterday.
-      out.push(truth[Math.max(0, d - 1)]);
-    } else {
-      out.push(PRECIP_BINS[(s >>> 8) % 4]);
-    }
-  }
-  return out;
-}
-
-const stripRows = [
-  { brain: 'truth',        key: 'truth',        series: truth },
-  ...BRAINS.map((b) => ({
-    brain: b.label,
-    key: b.key,
-    series: makePredictions(truth, b.key),
-  })),
-];
-
-const stripData = [];
-for (const row of stripRows) {
-  for (let d = 0; d < row.series.length; d++) {
-    const v = row.series[d];
-    const match = row.key === 'truth' || v === truth[d];
-    stripData.push({
-      brain: row.brain,
-      day: d,
-      bin: v,
-      match,
-    });
-  }
-}
-
-const stripChart = Plot.plot({
-  width: 700,
-  height: 200,
-  marginLeft: 110,
-  marginRight: 16,
-  marginTop: 12,
-  marginBottom: 36,
-  style: { fontFamily: 'IBM Plex Mono, monospace', background: 'transparent' },
-  x: { label: 'day of year', domain: [0, 360], ticks: 6 },
-  y: {
-    label: null,
-    domain: ['truth', 'rule-based', 'q-learning', 'neural net', 'PPO', 'evolutionary'],
-  },
-  color: {
-    type: 'categorical',
-    domain: PRECIP_BINS,
-    range: PRECIP_BINS.map((b) => PRECIP_COLOURS[b]),
-  },
-  marks: [
-    Plot.cell(stripData, {
-      x: 'day',
-      y: 'brain',
-      fill: (d) => (d.match ? PRECIP_COLOURS[d.bin] : '#a45a78'),
-      stroke: null,
-      inset: 0,
-    }),
-  ],
-});
-document.getElementById('strip-chart').appendChild(stripChart);
-
-const stripLegend = document.createElement('div');
-stripLegend.style.cssText =
-  'font-family: IBM Plex Mono, monospace; font-size: 11px; color: #6b6a63;' +
-  'display: flex; gap: 18px; margin-top: 6px; flex-wrap: wrap; align-items: center;';
-stripLegend.innerHTML = `
-  <span style="display:inline-flex;align-items:center;gap:6px;">
-    <span style="width:12px;height:12px;background:${PRECIP_COLOURS.dry};display:inline-block;"></span>dry</span>
-  <span style="display:inline-flex;align-items:center;gap:6px;">
-    <span style="width:12px;height:12px;background:${PRECIP_COLOURS.light};display:inline-block;"></span>light</span>
-  <span style="display:inline-flex;align-items:center;gap:6px;">
-    <span style="width:12px;height:12px;background:${PRECIP_COLOURS.moderate};display:inline-block;"></span>moderate</span>
-  <span style="display:inline-flex;align-items:center;gap:6px;">
-    <span style="width:12px;height:12px;background:${PRECIP_COLOURS.heavy};display:inline-block;"></span>heavy</span>
-  <span style="display:inline-flex;align-items:center;gap:6px;margin-left:18px;">
-    <span style="width:12px;height:12px;background:#a45a78;display:inline-block;"></span>mismatch with truth</span>
-`;
-document.getElementById('strip-chart').appendChild(stripLegend);
-
-// ============================================================================
-// 5. Pareto: skill vs compute cost
-// ============================================================================
-
-const PARETO = [
-  { brain: 'rule-based',  key: 'rule_based',   compute:  0.8, skill: 0.79 },
-  { brain: 'q-learning',  key: 'q_learning',   compute:  3.4, skill: 0.83 },
-  { brain: 'neural net',  key: 'neural_net',   compute: 18.0, skill: 0.92 },
-  { brain: 'PPO',         key: 'ppo',          compute: 24.0, skill: 0.73 },
-  { brain: 'evolutionary',key: 'evolutionary', compute: 11.0, skill: 0.72 },
-];
-
-const paretoChart = Plot.plot({
-  width: 700,
-  height: 320,
-  marginLeft: 56,
-  marginRight: 56,
-  marginTop: 28,
-  marginBottom: 56,
-  style: { fontFamily: 'IBM Plex Mono, monospace', background: 'transparent' },
-  x: { label: 'compute (CPU tick-seconds per evaluation →)', type: 'log', domain: [0.5, 40], grid: true },
-  y: { label: 'final composite skill (1 − Brier)', domain: [0.65, 1.0], grid: true },
-  marks: [
-    Plot.dot(PARETO, {
-      x: 'compute',
-      y: 'skill',
-      r: 8,
-      fill: (d) => BRAIN_COLOUR[d.key],
-      stroke: 'white',
-      strokeWidth: 1.5,
-    }),
-    Plot.text(PARETO, {
-      x: 'compute',
-      y: 'skill',
-      text: 'brain',
-      dy: -16,
-      fontFamily: 'IBM Plex Mono, monospace',
-      fontSize: 11,
-      fill: (d) => BRAIN_COLOUR[d.key],
-    }),
-  ],
-});
-document.getElementById('pareto-chart').appendChild(paretoChart);
+(async () => {
+  await loadData();
+  renderSurvival();
+  renderSkill();
+  renderVariables();
+  wirePills();
+})();

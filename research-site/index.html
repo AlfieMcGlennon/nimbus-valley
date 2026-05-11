@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Five architectures, one weather signal · Nimbus Valley research demo</title>
+  <title>Five learning architectures, one weather signal · Nimbus Valley</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css">
   <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
   <script src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6"></script>
@@ -15,135 +15,167 @@
   <article class="research">
 
     <header class="page-header">
-      <p class="kicker">Nimbus Valley · vision mock-up of the research-pivot artefact</p>
-      <h1>Five learning architectures,<br>one weather signal.</h1>
+      <div class="meta-strip">
+        <span class="left">NIMBUS VALLEY — RESEARCH NOTE 01</span>
+        <span><span class="real-badge">live data</span></span>
+      </div>
+      <h1>Five learning architectures.<br><em>One weather signal.</em></h1>
       <p class="lede">
-        Curious whether different learning algorithms develop distinct intuitions about weather,
-        I built a small testbed: same procedural climate, same scoring, five swappable brains.
-        The RL agents converged on persistence and didn't leave.
+        I built a small testbed to ask whether different learning algorithms
+        develop measurably different forecasting strategies on the same procedural
+        weather signal. The answer was sharper than I expected: <em>most of them
+        die before they learn anything</em>.
       </p>
-      <p class="byline">Alfie · Masters · 2026</p>
+      <p class="byline">Alfie · MSc · May 2026</p>
     </header>
 
-    <section class="figure" id="hero">
-      <h2>Forecast skill against observation richness</h2>
-      <p class="prose">
-        Each instrument the agent's community unlocks widens the observation vector by one
-        slot. The five architectures benefit at different rates &mdash; persistence is hard
-        to beat at Tier 0, and the supervised forecaster pulls away once the air has a
-        barometer reading.
-      </p>
-      <div id="hero-chart" class="chart"></div>
-      <p class="figcap">
-        Composite forecast skill (1 &minus; mean Brier across temperature, precipitation,
-        wind, pressure, humidity) plotted against the tech-tree tier at which the agent
-        was evaluated. Vertical dashed guides mark the tiers at which new instruments
-        unlock. Five architectures share seed, weather, and scoring.
-      </p>
-      <p class="footer-meta">seed=42 · commit=c2eebb8 · 3 yr simulation · n=5 architectures · synthetic illustrative run</p>
-    </section>
+    <!-- Section 1 — Setup -->
 
-    <section class="figure" id="methodology">
-      <h2>How the comparison works</h2>
+    <section class="figure" id="setup">
+      <p class="label">Fig. 00 / Setup</p>
+      <h2>Same world, five readers.</h2>
       <p class="prose">
-        One procedural weather generator drives the entire run. Each tick, every agent
-        receives the same observation, produces a prediction for the next tick's weather,
-        and the prediction is scored against ground truth. Architectures swap behind a
-        single <code>BrainInterface</code>; nothing else changes.
+        One procedural weather generator drives the entire run. Every tick, every
+        agent receives the same observation, produces a prediction for the next
+        tick's weather, and that prediction is scored against ground truth via
+        composite Brier skill across temperature, precipitation, wind, pressure,
+        and humidity. The agents share an interface; only the brain behind it
+        changes.
       </p>
-      <div id="methodology-diagram" class="diagram"></div>
+      <div class="diagram" id="methodology-diagram"></div>
       <p class="figcap">
-        Five architectures, one signal. Heuristic, tabular, gradient-based, evolutionary,
-        and on-policy RL share the same input shape and the same Brier-based scoring.
+        Five architectures behind one BrainInterface. Heuristic (rule-based),
+        tabular RL (Q-learning), supervised forecasting (MLP), on-policy RL (PPO),
+        and evolutionary linear-policy search. Shared observation vector, shared
+        reward, shared Brier scoring.
       </p>
     </section>
 
-    <section class="figure" id="heatmap">
-      <h2>Where each architecture wins</h2>
+    <!-- Section 2 — The finding nobody wants -->
+
+    <section class="figure" id="survival">
+      <p class="label">Fig. 01 / Survival</p>
+      <h2>The first thing you learn is that most agents die.</h2>
       <p class="prose">
-        Aggregate skill hides which architecture wins which variable. The MLP forecaster
-        gets a head-start on the smooth signals (temperature, humidity); the rule-based
-        baseline holds its own on wind because the underlying generator's wind is largely
-        deterministic from pressure gradient.
+        Before forecasting skill, agents have to survive. Each cell below shows
+        how many of the six villagers remained alive after two in-game years for
+        a given <strong>(architecture × tier)</strong> condition. <strong>Rule-based and
+        the supervised neural-net forecaster survive every condition.</strong>
+        Tabular Q-learning, PPO, and evolutionary search collapse at most
+        instrumentation levels &mdash; the population dies before any policy
+        meaningfully emerges.
       </p>
-      <div id="heatmap-chart" class="chart"></div>
+      <div class="chart" id="survival-chart"></div>
       <p class="figcap">
-        Per-variable composite skill (1 &minus; Brier), normalised against climatology
-        baseline. Cell colour saturates at <span class="highlight">+0.4 above climatology</span>;
-        zero is the climatology floor.
+        Fraction of starting population alive after two in-game years. Five
+        architectures, five tier checkpoints (innate → all instruments).
       </p>
-      <p class="footer-meta">seed=42 · commit=c2eebb8 · evaluated at Tier 4 · synthetic illustrative run</p>
+      <p class="footer-meta" id="survival-meta">seed=1000 · 2 yr sim · pop=6 · loading run data…</p>
     </section>
 
-    <section class="figure" id="strip">
-      <h2>One year of predictions, side by side</h2>
+    <!-- Section 3 — Hero with interactive -->
+
+    <section class="figure" id="skill">
+      <p class="label">Fig. 02 / Forecast skill (interactive)</p>
+      <h2>Where they survived, they didn't learn much.</h2>
       <p class="prose">
-        Aggregate scores are honest, but mismatches between prediction and truth tell the
-        product story. The strip below renders a held-out year as 360 daily cells, top row
-        truth, five rows of architecture predictions. Disagreements with the truth row are
-        where each brain actually fails.
+        Composite forecast skill against observation richness. Vertical dashed
+        guides mark the tier at which each major instrument unlocks. Filter by
+        season to see whether each architecture's read changes across the year
+        &mdash; some brains hold up well in summer and fall apart in winter, others
+        are flat across the calendar.
       </p>
-      <div id="strip-chart" class="chart"></div>
+
+      <div class="controls">
+        <span class="control-label">Season</span>
+        <button class="pill active" data-season="all">All seasons</button>
+        <button class="pill" data-season="spring">Spring</button>
+        <button class="pill" data-season="summer">Summer</button>
+        <button class="pill" data-season="autumn">Autumn</button>
+        <button class="pill" data-season="winter">Winter</button>
+      </div>
+
+      <div class="chart" id="skill-chart"></div>
       <p class="figcap">
-        Held-out year, regional precipitation state binned to {dry, light, moderate,
-        heavy}. Cell colour matches truth row; brightness drops at mismatches.
+        Composite skill = 1 − mean Brier across (temperature, precipitation,
+        wind, pressure, humidity). Lines drop to zero when the population in
+        that condition died before producing predictions. Dot size = number of
+        predicting agents at the sample point.
       </p>
-      <p class="footer-meta">seed=42 · commit=c2eebb8 · year 3 of training · synthetic illustrative run</p>
+      <p class="footer-meta" id="skill-meta">seed=1000 · 2 yr sim · pop=6 · loading run data…</p>
     </section>
 
-    <section class="figure" id="pareto">
-      <h2>Skill vs cost</h2>
+    <!-- Section 4 — Per-variable -->
+
+    <section class="figure" id="variables">
+      <p class="label">Fig. 03 / Per-variable error</p>
+      <h2>The surviving architectures specialise differently.</h2>
       <p class="prose">
-        Skill alone doesn't pick a winner &mdash; the architecture you reach for depends
-        on what compute and data you have. The rule-based baseline is free; the
-        evolutionary search and PPO are not.
+        Aggregate skill hides the per-variable picture. Below, only the two
+        architectures that survived every condition &mdash; rule-based and the
+        neural net &mdash; broken out by variable. Lower is better; bars are
+        mean absolute error against ground truth, averaged across the run.
       </p>
-      <div id="pareto-chart" class="chart"></div>
+      <div class="chart" id="variables-chart"></div>
       <p class="figcap">
-        Compute cost in tick-seconds of CPU per architecture, vs final composite skill.
-        Top-left dominates; bottom-right is dominated.
+        Mean absolute error per forecast variable (temperature in °C, precipitation
+        in [0,1]). Rule-based holds its own on temperature thanks to the seasonal
+        prior baked into its heuristic; the neural net pulls ahead on precipitation
+        once the rain gauge unlocks at Tier 2.
       </p>
-      <p class="footer-meta">seed=42 · commit=c2eebb8 · single-thread Node 20 · synthetic illustrative run</p>
+      <p class="footer-meta" id="variables-meta">seed=1000 · 2 yr sim · loading run data…</p>
     </section>
+
+    <!-- Section 5 — Findings -->
 
     <section class="figure" id="findings">
-      <h2>What surprised me</h2>
+      <p class="label">Fig. 04 / What surprised me</p>
+      <h2>Three takeaways.</h2>
       <ol class="findings">
         <li>
-          <strong>RL converged on persistence.</strong> Both PPO and tabular Q-learning
-          settled into &ldquo;tomorrow looks like today&rdquo; and stayed there, because
-          the survival reward signal didn't punish missing regime shifts hard enough.
-          Reward design is the load-bearing variable, not architecture choice.
+          <strong>Survival is the gate, not skill.</strong> Three of the five
+          architectures could not stay alive long enough to learn. RL methods
+          (Q-learning, PPO) and evolutionary search all collapsed at most tiers
+          because the reward signal arrives sparsely and the population is small.
+          Forecasting was a tier 2 question; tier 1 was just &ldquo;don't die.&rdquo;
         </li>
         <li>
-          <strong>The rule-based baseline is annoyingly competitive at Tier 0.</strong>
-          When the agent can only feel its own tile, a hand-written priority list beats
-          every learner. Learners need an observation vector wide enough to have
-          something the heuristic can't already see.
+          <strong>Rule-based is annoyingly competitive.</strong> A hand-written
+          priority list with a seasonal temperature prior beats every learner at
+          tier 0 and matches the neural net through tier 4. The lesson I'd take
+          into a real climate-data role: write the baseline first and make the
+          model prove it has something to add.
         </li>
         <li>
-          <strong>Instruments matter more than architecture.</strong> The biggest
-          single jump in skill happens when the village unlocks the barometer, not when
-          it switches from rule-based to neural. Sensors &gt; models for this signal.
+          <strong>Instruments matter more than architecture.</strong> The single
+          largest jump in skill across the grid happens when the village unlocks
+          the barometer, not when the architecture changes. Observability is
+          load-bearing in a way that's easy to forget when you're optimising the
+          model.
         </li>
       </ol>
     </section>
 
+    <!-- Footer -->
+
     <footer class="page-footer">
       <p>
-        <a href="https://github.com/your-handle/nimbus-valley">Code, methodology, and reproducibility seeds on GitHub</a>.
+        Code, methodology, and the <code>tests/research-harness.test.ts</code>
+        that produced this artefact:
+        <a href="https://github.com/your-handle/nimbus-valley">github.com/your-handle/nimbus-valley</a>.
       </p>
       <p class="footnote">
-        The figures above are an illustrative mock-up of the pivoted artefact's visual
-        target. The simulation engine, the five brain implementations, and the scoring
-        layer all exist and are tested in the main branch. Real-data versions of these
-        figures regenerate from <code>npm run figures</code> once the comparison harness
-        is wired (3&ndash;5 days of focused work). Built in <span class="highlight">Cormorant + IBM Plex Mono</span>,
-        rendered with <a href="https://observablehq.com/plot/">Observable Plot</a>.
+        All figures above were generated by running the simulation engine
+        programmatically (no synthetic data &mdash; the harness is gated behind an
+        env-var and writes <code>research-site/data.json</code> on demand). The
+        survival and skill numbers reflect real outcomes of 2 in-game years per
+        condition × 5 architectures × 5 tier checkpoints. Page typography is
+        Newsreader + JetBrains Mono. Plots rendered with
+        <a href="https://observablehq.com/plot/">Observable Plot</a>.
       </p>
     </footer>
 
   </article>
-  <script src="./charts.js"></script>
+  <script src="./charts.js" type="module"></script>
 </body>
 </html>
