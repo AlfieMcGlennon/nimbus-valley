@@ -14,6 +14,7 @@
 
 import type { Season } from './Season';
 import type { ExtremeEventKind } from './WeatherTypes';
+import type { SharedSighting } from './Community';
 
 /** Core event shape. Every event carries the tick it was emitted on. */
 interface BaseEvent {
@@ -188,9 +189,18 @@ export interface TechUnlockedEvent extends BaseEvent {
 export interface ObservationSharedEvent extends BaseEvent {
   type: 'observation_shared';
   fromAgentId: number;
+  /** Speaker's display name — populated for chronicle dialogue. */
+  fromAgentName?: string;
   communityId: string;
   temperatureC: number;
   precipitation: number;
+  /**
+   * Spatial sighting carried with the share, if the speaker had a
+   * threatening blob in their nearbyBlobs at the moment they spoke.
+   * Lets the chronicle write the share as proper dialogue:
+   *   "Bram saw a storm to the west and warned the village."
+   */
+  sighting?: SharedSighting;
 }
 
 /**

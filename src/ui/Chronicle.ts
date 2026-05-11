@@ -103,6 +103,35 @@ function variant(tick: number, kind: string, variants: readonly string[]): strin
 }
 
 /**
+ * Compose a human-readable sighting phrase for chronicle dialogue.
+ * Mirrors `sightingPhrase` in simulation/Visibility.ts but lives in the
+ * UI layer because the wording is presentation, not simulation.
+ */
+function sightingPhraseFor(s: {
+  type: string;
+  bearing: string;
+  approaching: boolean;
+}): string {
+  const TYPE_WORDS: Record<string, string> = {
+    storm: 'a storm',
+    rain_band: 'heavy rain',
+    warm_front: 'a warm front',
+    cold_front: 'a cold front',
+    heatwave: 'a heatwave',
+    drought_dome: 'a dry high',
+    fog: 'thick fog',
+    cold_pool: 'a pool of cold air',
+  };
+  const COMPASS: Record<string, string> = {
+    N: 'the north', NE: 'the northeast', E: 'the east', SE: 'the southeast',
+    S: 'the south', SW: 'the southwest', W: 'the west', NW: 'the northwest',
+  };
+  const typeWord = TYPE_WORDS[s.type] ?? s.type;
+  const dir = COMPASS[s.bearing] ?? s.bearing;
+  return s.approaching ? `${typeWord} approaching from ${dir}` : `${typeWord} sitting to ${dir}`;
+}
+
+/**
  * Wire the store to an engine. Returns an unsubscribe function that detaches
  * every event handler.
  */
@@ -266,6 +295,31 @@ export function attachChronicleDetectors(
         toName = peer.name;
       }
     }
+
+    // v3.x/spatial — when the share carries a spatial sighting (storm
+    // approaching from the west, etc.) the chronicle reads as proper
+    // dialogue: the speaker is *warning* the listener, not exchanging
+    // tile readings. This is the moment the communication tier earns
+    // its keep.
+    if (ev.sighting) {
+      const phrase = sightingPhraseFor(ev.sighting);
+      const sightingLines = [
+        `${fromName} hurries to ${toName}: "${phrase}."`,
+        `${fromName} warns ${toName} of ${phrase}.`,
+        `${fromName} tells ${toName} what they have seen — ${phrase}.`,
+        `${fromName} catches ${toName} by the well: "${phrase}."`,
+      ];
+      store.record(
+        `warn_${ev.fromAgentId}_${ev.sighting.type}`,
+        variant(ev.tick, 'warn', sightingLines),
+        'celebration',
+        ev.tick,
+        day(ev.tick),
+        'social',
+      );
+      return;
+    }
+
     const lines = [
       `${fromName} shares a reading with ${toName} — knowledge travels.`,
       `${fromName} passes a sky-note to ${toName} in the square.`,

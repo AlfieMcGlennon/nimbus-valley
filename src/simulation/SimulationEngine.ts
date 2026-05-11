@@ -56,7 +56,8 @@ import {
 } from './Instruments';
 import type { InstrumentKind } from './EventBus';
 import { NODE_TO_TIER, type TechNode } from './TechTree';
-import { blobVisibilityRadius } from './Visibility';
+import { blobVisibilityRadius, pickThreateningSighting, sightingPhrase } from './Visibility';
+import type { SharedObservation } from './Community';
 import { reflectAgent, REFLECTION_INTERVAL_TICKS } from './Reflection';
 import {
   EvolutionaryPopulation,
@@ -670,7 +671,7 @@ export class SimulationEngine {
         agent.activityNote = emergency.note;
       }
       agent.applyAction(action, t, this.world.width, this.world.height);
-      this.applyActionSideEffects(agent, action, t, season);
+      this.applyActionSideEffects(agent, action, t, season, obs);
       // Passive tick — weather and activity drain. Uses the *tile weather at
       // the agent's post-action position* so moving into shelter matters.
       const tile = this.weather.tileAt(agent.x, agent.y);
@@ -1159,7 +1160,13 @@ export class SimulationEngine {
     return actions;
   }
 
-  private applyActionSideEffects(agent: Agent, action: Action, t: number, season: Season): void {
+  private applyActionSideEffects(
+    agent: Agent,
+    action: Action,
+    t: number,
+    season: Season,
+    obs: Observation,
+  ): void {
     switch (action.kind) {
       case 'plant': {
         const planted = this.crops.plant(agent.x, agent.y, t, season, agent.id);
@@ -1234,12 +1241,22 @@ export class SimulationEngine {
         const community = this.communities.get(agent.communityId);
         if (!community || !community.research.unlocked.has('communication')) break;
         const tile = this.weather.tileAt(agent.x, agent.y);
-        community.sharedObservations.push({
+
+        // If the speaker had a threatening blob in their nearbyBlobs at
+        // the moment of speaking, carry the most-threatening sighting
+        // alongside the readings. This is what makes the share genuinely
+        // valuable — upstream observers warn downstream agents.
+        const sighting = pickThreateningSighting(obs.nearbyBlobs);
+
+        const sharedEntry: SharedObservation = {
           agentId: agent.id,
+          agentName: agent.name,
           temperatureC: tile.temperatureC,
           precipitation: tile.precipitation,
           tick: t,
-        });
+          ...(sighting ? { sighting } : {}),
+        };
+        community.sharedObservations.push(sharedEntry);
         // Bound the pool so it doesn't grow forever — keep last 32 observations.
         while (community.sharedObservations.length > 32) {
           community.sharedObservations.shift();
@@ -1248,12 +1265,31 @@ export class SimulationEngine {
           type: 'observation_shared',
           tick: t,
           fromAgentId: agent.id,
+          fromAgentName: agent.name,
           communityId: community.id,
           temperatureC: tile.temperatureC,
           precipitation: tile.precipitation,
+          ...(sighting ? { sighting } : {}),
         });
         // v3.x — Sharing is knowledge-bearing — 3 RP per share event.
-        community.research.contribute(RP_OBSERVATION_SHARE, this.events, t);
+        // A share that carries a real spatial sighting earns double — the
+        // village just got actionable forecast information, not a tile
+        // reading they could have collected themselves.
+        community.research.contribute(
+          sighting ? RP_OBSERVATION_SHARE * 2 : RP_OBSERVATION_SHARE,
+          this.events,
+          t,
+        );
+        // Drop a journal entry on the speaker so reflection can pick up
+        // the sharing behaviour as a habit and grade them on it later.
+        agent.memory.append({
+          tick: t,
+          type: 'communication',
+          note: sighting
+            ? `Told the village about a ${sightingPhrase(sighting)}.`
+            : 'Shared the day\'s readings with the village.',
+          importance: sighting ? 0.7 : 0.3,
+        });
         break;
       }
       default:

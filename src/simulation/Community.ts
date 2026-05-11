@@ -13,8 +13,44 @@
 import type { Agent, AgentId } from './Agent';
 import type { MemoryEntry } from './Memory';
 import { ResearchLog, type TechTreeSnapshot } from './TechTree';
+import type { WeatherBlobType } from './WeatherBlob';
 
 export type CommunityId = string;
+
+/**
+ * A single entry in a community's shared-observation pool — what one agent
+ * told the village at a given tick. Carries the basic tile readings (temp,
+ * precip) and, when the speaker had a spatial sighting in view, the closest
+ * threatening WeatherBlob from their nearbyBlobs. The sighting is what
+ * makes the communication tier genuinely valuable: an upstream observer
+ * has time to warn a downstream community before the front lands.
+ */
+export interface SharedObservation {
+  agentId: number;
+  /** Display name of the speaker — populated for chronicle dialogue. */
+  agentName?: string;
+  temperatureC: number;
+  precipitation: number;
+  tick: number;
+  /**
+   * Optional spatial sighting carried with the share. Present when the
+   * sharing agent had a threatening blob in their nearbyBlobs at the
+   * moment they spoke.
+   */
+  sighting?: SharedSighting;
+}
+
+export interface SharedSighting {
+  type: WeatherBlobType;
+  /** Compass bearing from speaker to blob centre — N/NE/E/SE/S/SW/W/NW. */
+  bearing: CompassBearing;
+  /** Tile distance from speaker to blob centre at sighting. */
+  distance: number;
+  /** True when the blob's velocity points back toward the speaker. */
+  approaching: boolean;
+}
+
+export type CompassBearing = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
 
 export interface CommunityShared {
   food: number;
@@ -56,7 +92,7 @@ export class Community {
   shared: CommunityShared = { food: 0, wood: 0, stone: 0, water: 0 };
 
   /** Most recent shared observations — Tier-4 communication pool. */
-  sharedObservations: { agentId: number; temperatureC: number; precipitation: number; tick: number }[] = [];
+  sharedObservations: SharedObservation[] = [];
 
   /**
    * v3C — community knowledge base. Persists across generations: when an

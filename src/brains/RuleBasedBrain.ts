@@ -283,13 +283,27 @@ export class RuleBasedBrain implements BrainInterface {
       return this.commit({ kind: 'read_instrument' }, available);
     }
 
-    // Rule 2d — if the community has tier-4 communication unlocked and we're
-    // nowhere near a crisis, contribute an observation to the pool sometimes.
-    if (
-      available.some((a) => a.kind === 'share_observation') &&
-      needs.food > 0.5 && needs.water > 0.5 && this.rng.chance(0.08)
-    ) {
-      return this.commit({ kind: 'share_observation', targetAgentId: 0 }, available);
+    // Rule 2d — communication. Two trigger modes:
+    //
+    // 1. URGENT: if the agent has nearbyBlobs containing a threatening
+    //    system AND the share_observation action is available, share
+    //    NOW. This is the gameplay payoff of the communication tier —
+    //    upstream observers warn downstream agents about something they
+    //    have not seen themselves. Suppressed during a real crisis
+    //    (warmth/food at risk) so the agent prioritises survival.
+    //
+    // 2. CASUAL: in fair weather with no needs at risk, share a tile
+    //    reading at the existing low rate. Keeps the sharedObservations
+    //    pool populated even when no spatial threat is visible.
+    if (available.some((a) => a.kind === 'share_observation')) {
+      const urgent = hasThreateningSighting(obs.nearbyBlobs);
+      const safe = needs.food > LOW && needs.water > LOW && needs.warmth > LOW;
+      if (urgent && safe) {
+        return this.commit({ kind: 'share_observation', targetAgentId: 0 }, available);
+      }
+      if (!urgent && needs.food > 0.5 && needs.water > 0.5 && this.rng.chance(0.08)) {
+        return this.commit({ kind: 'share_observation', targetAgentId: 0 }, available);
+      }
     }
 
     // Rule 3 — seasonal farming.
@@ -517,4 +531,27 @@ function countColdLessons(
     }
   }
   return count;
+}
+
+/**
+ * True when the agent has at least one threatening blob in view that is
+ * worth telling the village about: a storm at any intensity, a high-
+ * intensity rain band, a hot heatwave, or a sustained drought dome.
+ *
+ * Mirrors `pickThreateningSighting` in simulation/Visibility.ts — kept
+ * inline rather than imported so the brain layer stays decoupled from
+ * simulation helpers (BrainInterface invariant: brains depend only on
+ * observation shape, not on simulation internals).
+ */
+function hasThreateningSighting(
+  nearbyBlobs: Observation['nearbyBlobs'] | undefined,
+): boolean {
+  if (!nearbyBlobs || nearbyBlobs.length === 0) return false;
+  for (const b of nearbyBlobs) {
+    if (b.type === 'storm') return true;
+    if (b.type === 'rain_band' && b.intensity > 0.7) return true;
+    if (b.type === 'heatwave' && b.intensity > 0.6) return true;
+    if (b.type === 'drought_dome' && b.intensity > 0.6) return true;
+  }
+  return false;
 }
