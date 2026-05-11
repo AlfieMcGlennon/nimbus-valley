@@ -56,6 +56,7 @@ import {
 } from './Instruments';
 import type { InstrumentKind } from './EventBus';
 import { NODE_TO_TIER, type TechNode } from './TechTree';
+import { blobVisibilityRadius } from './Visibility';
 import { reflectAgent, REFLECTION_INTERVAL_TICKS } from './Reflection';
 import {
   EvolutionaryPopulation,
@@ -66,6 +67,7 @@ import {
 import type {
   Action,
   BrainSerialisedState,
+  NearbyBlob,
   Observation,
 } from '@/brains';
 import type { SimulationSpeed } from '@/config';
@@ -94,6 +96,9 @@ const TICKS_PER_SECOND: Record<SimulationSpeed, number> = {
 };
 
 const MAX_TICKS_PER_ADVANCE = 1000;
+
+/** Shared empty list to avoid per-tick allocation when no blobs are in range. */
+const EMPTY_NEARBY_BLOBS: readonly NearbyBlob[] = Object.freeze([]);
 
 /** Seed salt used so agent-spawn RNG does not share a stream with weather. */
 const AGENT_SPAWN_SEED_SALT = 0xa6e7_5ba8;
@@ -915,6 +920,16 @@ export class SimulationEngine {
       if (tierNum !== undefined) tiers.add(tierNum);
     }
     (obs as { unlockedTiers: readonly number[] }).unlockedTiers = [...tiers].sort((a, b) => a - b);
+    // Spatial weather sightings — gated by the community's tech tree. A
+    // Tier 0 community sees almost nothing beyond their own tile; an
+    // instrumented community sees a few tiles out; a network / satellite
+    // tier community sees the whole map. This is the perceptual half of
+    // the spatial gameplay — the comms tier is what lets them *share* it.
+    const visibility = blobVisibilityRadius(unlockedNodes);
+    const nearbyBlobs = this.computeNearbyBlobs(agent.x, agent.y, visibility);
+    if (nearbyBlobs.length > 0) {
+      (obs as { nearbyBlobs?: readonly NearbyBlob[] }).nearbyBlobs = nearbyBlobs;
+    }
     // With the `communication` node unlocked, share the community observation
     // pool through the reserved extensions bag. Brains that know to look for
     // these keys get a rudimentary ensemble signal.
@@ -940,6 +955,38 @@ export class SimulationEngine {
    * Expansions arrive with tech tree unlocks (Phase 1D).
    */
   private static readonly SENSE_RADIUS = 10;
+
+  /**
+   * Find every active WeatherBlob whose centre is within the visibility
+   * radius of (ax, ay). Sorted by distance ascending so the closest is
+   * first. Empty array when no blobs are in range or the provider has
+   * none. Called every tick per agent — kept cheap by short-circuiting
+   * on the cheap squared distance test.
+   */
+  private computeNearbyBlobs(ax: number, ay: number, radius: number): readonly NearbyBlob[] {
+    const blobs = this.weather.activeBlobs();
+    if (blobs.length === 0) return EMPTY_NEARBY_BLOBS;
+    const rSq = radius * radius;
+    const out: NearbyBlob[] = [];
+    for (const b of blobs) {
+      const dx = b.x - ax;
+      const dy = b.y - ay;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > rSq) continue;
+      out.push({
+        type: b.type,
+        dx,
+        dy,
+        distance: Math.sqrt(distSq),
+        vx: b.vx,
+        vy: b.vy,
+        radius: b.radius,
+        intensity: b.intensity,
+      });
+    }
+    out.sort((a, b) => a.distance - b.distance);
+    return out;
+  }
 
   /**
    * BFS outward from (x, y) and return, for each resource kind, the direction

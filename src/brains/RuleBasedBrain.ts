@@ -174,6 +174,42 @@ export class RuleBasedBrain implements BrainInterface {
     if (needs.water < CRIT && inv.water > 0) return this.commit({ kind: 'drink' }, available);
     if (needs.energy < CRIT) return this.commit({ kind: 'rest' }, available);
 
+    // Rule 1b — spatial-storm pre-empt. If the agent has visibility (via
+    // instruments) and can see an approaching storm or heavy rain band, head
+    // for shelter ahead of the strike. This is the gameplay payoff for
+    // unlocking the tech tree: instrumented communities visibly react to
+    // upstream weather, uninstrumented ones get caught.
+    //
+    // Trigger:
+    //   - nearbyBlobs has a 'storm' or high-intensity 'rain_band'
+    //   - the blob is moving TOWARD the agent (negative dot of velocity
+    //     with the agent→blob vector, equivalently positive dot of velocity
+    //     with the blob→agent vector)
+    //   - within ~3× blob radius — a "this will hit soon" window
+    //   - agent is outside
+    if (!obs.inShelter && obs.nearbyBlobs && obs.nearbyBlobs.length > 0) {
+      for (const sighting of obs.nearbyBlobs) {
+        const threatening =
+          sighting.type === 'storm' ||
+          (sighting.type === 'rain_band' && sighting.intensity > 0.7);
+        if (!threatening) continue;
+        // Blob→agent vector is the negation of (sighting.dx, sighting.dy)
+        // because sighting.dx/dy points from agent to blob centre. A blob
+        // approaching the agent has its velocity aligned with the negation,
+        // i.e. velocity · (-dx, -dy) > 0  ↔  velocity · (dx, dy) < 0.
+        const approaching = sighting.vx * sighting.dx + sighting.vy * sighting.dy < 0;
+        if (!approaching) continue;
+        const window = sighting.radius * 3;
+        if (sighting.distance > window) continue;
+        if (available.some((a) => a.kind === 'seek_shelter')) {
+          return this.commit({ kind: 'seek_shelter' }, available);
+        }
+        const stepToShelter = this.stepToward(nearby.shelter);
+        if (stepToShelter) return this.commit(stepToShelter, available);
+        break; // skip further sightings — no shelter action found anyway
+      }
+    }
+
     // Rule 2 — warmth management. The season sets a baseline threshold;
     // resilience shifts it — resilient agents tolerate more cold before
     // retreating (up to ~0.2 lower threshold), cautious ones panic earlier.

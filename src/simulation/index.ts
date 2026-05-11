@@ -20,5 +20,6 @@ export * from './Buildings';
 export * from './Crops';
 export * from './Reward';
 export * from './TechTree';
+export * from './Visibility';
 export * from './Instruments';
 export * from './SimulationEngine';

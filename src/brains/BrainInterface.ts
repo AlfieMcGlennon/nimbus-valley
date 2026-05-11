@@ -121,6 +121,14 @@ export interface Observation {
    * Tier 2+ tech tree unlocks will widen (longer radius, more kinds).
    */
   nearby: ResourceHints;
+  /**
+   * Spatial weather sightings — moving blob systems the agent can see from
+   * their current vantage point. Visibility radius is set by the agent's
+   * community's tech tree (1 tile at Tier 0, widening with instruments,
+   * whole map at omniscience). Empty when the agent has no instruments or
+   * no blobs are in range. Sorted by distance ascending.
+   */
+  nearbyBlobs?: readonly NearbyBlob[];
   /** Room for future extensions. Keeping this field keeps brains
    *  tolerant to observation growth without an interface churn. */
   extensions?: Readonly<Record<string, number>>;
@@ -141,6 +149,30 @@ export interface ResourceHints {
   fertileSoil: ResourceHint | null;
   /** Nearest other living agent in the same community, or null. */
   peer: ResourceHint | null;
+}
+
+/**
+ * Sighting of a single WeatherBlob from the agent's vantage point. Distance,
+ * direction, velocity, and type. Visibility radius is gated by the agent's
+ * community's tech tree — Tier 0 agents see ~1 tile (only what they stand
+ * inside), instruments widen it, satellite tier reveals the whole map. See
+ * `blobVisibilityRadius` in SimulationEngine.
+ */
+export interface NearbyBlob {
+  /** WeatherBlob type — 8 kinds mapping to the 4-colour palette. */
+  type: import('@/simulation').WeatherBlobType;
+  /** Vector from agent to blob centre, in tiles. */
+  dx: number;
+  dy: number;
+  /** Euclidean distance from agent to blob centre, in tiles. */
+  distance: number;
+  /** Blob velocity at sighting time, in tiles per tick. */
+  vx: number;
+  vy: number;
+  /** Influence radius of the blob (Gaussian sigma proxy). */
+  radius: number;
+  /** Peak intensity at sighting — useful for ranking threat. */
+  intensity: number;
 }
 
 /** Snapshot for inspector UI / exporter. Content varies per brain type. */
