@@ -137,10 +137,14 @@ describe('WeatherBlob — bounding box', () => {
 });
 
 describe('WeatherBlob — provider integration', () => {
-  /** Test subclass exposes the protected addBlob hook. */
+  /** Test subclass exposes the protected addBlob hook and disables auto
+   *  spawning so injected blobs are the only spatial features in play. */
   class TestableProvider extends ProceduralWeatherProvider {
     inject(blob: WeatherBlob): void {
       this.addBlob(blob);
+    }
+    protected override spawnBlobs(): void {
+      // disabled for deterministic assertions
     }
   }
 

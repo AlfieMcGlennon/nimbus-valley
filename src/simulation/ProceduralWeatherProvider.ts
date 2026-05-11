@@ -61,6 +61,14 @@ import {
   tickBlob,
   type WeatherBlob,
 } from './WeatherBlob';
+import {
+  BASE_SPAWN_CHANCE_PER_EDGE,
+  buildBlob,
+  passesSeasonalFilter,
+  pickBlobTypeForRegime,
+  placeAtEdge,
+  regimeToSpawn,
+} from './WeatherBlobSpawn';
 
 const WEATHER_SEED_SALT = 0x71ee_ba11;
 const LOCAL_NOISE_SALT = 0x9017_10c0;
@@ -764,24 +772,62 @@ export class ProceduralWeatherProvider implements WeatherProvider {
   }
 
   private pickNextRegime(): Z500Regime {
-    // Westerlies dominate; blocked is rare. Tied loosely to z500 anomaly so
-    // a strongly positive z500 (high pressure) makes blocked more likely.
+    // Westerlies dominate, but blocking patterns are deliberately common —
+    // real synoptic climatology has blocked regimes 25-35% of the time in
+    // many mid-latitude summers, and blocked is what produces sustained dry
+    // spells. Blocked likelihood is amplified by positive z500 anomaly.
     const z = this.regionalState.z500Anomaly;
     const rand = this.rng.nextFloat(0, 1);
-    if (z > 0.6 && rand < 0.4) return 'blocked';
-    if (rand < 0.55) return 'westerly';
-    if (rand < 0.75) return 'southwesterly';
-    if (rand < 0.92) return 'northwesterly';
+    if (z > 0.3 && rand < 0.5) return 'blocked';
+    if (rand < 0.50) return 'westerly';
+    if (rand < 0.70) return 'southwesterly';
+    if (rand < 0.85) return 'northwesterly';
     return 'blocked';
   }
 
   /**
-   * Stub — implementation lives in commit 2. The blob system functions
-   * fine without spawns (just empty over time); this keeps commit 1
-   * mechanical-only so the math is verifiable in isolation.
+   * Roll for new blob spawns each tick. Targets ~1–2 new blobs per 30 ticks
+   * across the active edges so the active population averages 5–15 blobs at
+   * steady state given typical lifetimes.
+   *
+   * Cap at 20 simultaneous blobs to keep the per-tick cost bounded.
    */
   protected spawnBlobs(): void {
-    // overridden by full spawn logic in commit 2
+    if (this.blobs.length >= 20) return;
+    // Most regimes spawn from one edge; westerly is the "main" stream.
+    // Fire one roll per active edge — westerly has 1 edge, blocked has 1
+    // (centre), SW/NW have 1 (corner). The base chance keeps the average
+    // spawn rate near the spec target (~1 per 30 ticks).
+    if (this.rng.nextFloat(0, 1) >= BASE_SPAWN_CHANCE_PER_EDGE) return;
+
+    const isNight =
+      (this.currentTick % this.ticksPerDay) >= this.ticksPerDay / 2;
+
+    let attempts = 0;
+    let type = pickBlobTypeForRegime(this.steering.regime, this.rng);
+    while (
+      !passesSeasonalFilter(type, this.currentSeason, isNight) &&
+      attempts < 4
+    ) {
+      type = pickBlobTypeForRegime(this.steering.regime, this.rng);
+      attempts++;
+    }
+    if (!passesSeasonalFilter(type, this.currentSeason, isNight)) return;
+
+    const spawn = regimeToSpawn(this.steering.regime, this.rng);
+    // Build a temporary blob with placeholder position to know the radius,
+    // then position it relative to the edge using that radius.
+    const tempBlob = buildBlob(
+      type,
+      this.nextBlobId(`${this.currentSeason[0]}${this.steering.regime[0]}`),
+      { x: 0, y: 0 },
+      { vx: spawn.vx, vy: spawn.vy },
+      this.rng,
+    );
+    const position = placeAtEdge(spawn.edge, tempBlob.radius, this.width, this.height, this.rng);
+    tempBlob.x = position.x;
+    tempBlob.y = position.y;
+    this.addBlob(tempBlob);
   }
 
   /** Allocate a unique id for a freshly spawned blob. */

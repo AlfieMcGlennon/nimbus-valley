@@ -17,6 +17,7 @@
 import type { ReadonlyGrid } from '@/utils';
 
 import type { Season } from './Season';
+import type { WeatherBlob } from './WeatherBlob';
 import type {
   ActiveExtremeEvent,
   ExtremeEventKind,
@@ -71,6 +72,14 @@ export interface WeatherProvider {
     phase: 'start' | 'end';
     intensity: number;
   }[];
+
+  /**
+   * Discrete moving features (storms, fronts, heatwaves, drought domes, fog,
+   * cold pools, etc) that perturb the per-tile fields. Providers without a
+   * spatial-feature layer (e.g. a future ERA5 provider that reads gridded
+   * reanalysis) return an empty array.
+   */
+  activeBlobs(): readonly WeatherBlob[];
 
   toSnapshot(): WeatherProviderSnapshot;
   restoreFromSnapshot(snapshot: WeatherProviderSnapshot): void;

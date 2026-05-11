@@ -8,6 +8,7 @@ export * from './World';
 export * from './WeatherTypes';
 export * from './WeatherProvider';
 export * from './WeatherBlob';
+export * from './WeatherBlobSpawn';
 export * from './ProceduralWeatherProvider';
 export * from './PredictionTracker';
 export * from './Memory';
