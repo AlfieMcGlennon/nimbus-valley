@@ -1152,6 +1152,65 @@ html, body {
   letter-spacing: 0.02em;
 }
 
+/* v3.x/spatial/7 — three-layer brain inspector.
+   Vibe layer: the one-line brain-voiced summary at the top of the brain
+   panel. Cormorant italic, brass accent for the confidence percentage,
+   plus a thin confidence bar below. */
+.nv-brain-vibe {
+  font-family: var(--nv-font-display);
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--nv-ink);
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+.nv-brain-vibe em {
+  font-style: italic;
+}
+.nv-brain-conf {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-brass);
+  letter-spacing: 0.05em;
+  margin-left: 4px;
+}
+.nv-brain-confbar {
+  height: 3px;
+  background: rgba(232, 221, 199, 0.08);
+  border-radius: 1px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.nv-brain-confbar-fill {
+  height: 100%;
+  background: linear-gradient(to right, rgba(200, 162, 102, 0.4), var(--nv-brass));
+  transition: width 240ms ease;
+}
+
+/* Internals layer: collapsible disclosure wrapping the raw Q-table / MLP /
+   policy probability views. Closed by default so non-ML viewers don't
+   meet a wall of weights on first inspection. */
+.nv-brain-internals {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(232, 221, 199, 0.08);
+}
+.nv-brain-internals > summary {
+  cursor: pointer;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.05em;
+  user-select: none;
+  margin-bottom: 4px;
+}
+.nv-brain-internals[open] > summary {
+  color: var(--nv-brass);
+}
+.nv-brain-internals-body {
+  padding-left: 4px;
+}
+
 .nv-brain-list { margin-top: 6px; }
 .nv-brain-row {
   display: grid;

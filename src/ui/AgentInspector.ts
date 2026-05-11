@@ -272,7 +272,31 @@ function renderBrain(root: HTMLElement, agent: Agent, currentTick: number): void
   const action = inspect.lastAction?.kind ?? agent.lastAction.kind;
   root.innerHTML = '';
 
+  // ---- Vibe layer ----
+  // One-sentence brain-voiced summary of what the agent currently expects
+  // from the weather, plus a confidence bar. This is the line a non-technical
+  // viewer reads first — Foldit's score-bar pattern: one legible signal the
+  // player trusts before they understand it. The full detail lives below,
+  // gated by disclosures.
+  const vibe = buildVibeSentence(agent, inspect);
+  if (vibe) {
+    const vibeLine = document.createElement('div');
+    vibeLine.className = 'nv-brain-vibe';
+    vibeLine.innerHTML = vibe.html;
+    root.appendChild(vibeLine);
+    if (vibe.confidence !== null) {
+      const bar = document.createElement('div');
+      bar.className = 'nv-brain-confbar';
+      const fill = document.createElement('div');
+      fill.className = 'nv-brain-confbar-fill';
+      fill.style.width = `${Math.round(vibe.confidence * 100)}%`;
+      bar.appendChild(fill);
+      root.appendChild(bar);
+    }
+  }
+
   const summary = document.createElement('div');
+  summary.className = 'nv-brain-meta';
   summary.textContent = `${inspect.brainType} · last action: ${action}`;
   root.appendChild(summary);
 
@@ -289,6 +313,20 @@ function renderBrain(root: HTMLElement, agent: Agent, currentTick: number): void
 
   const detail = inspect.detail;
   if (!detail) return;
+
+  // ---- Internals layer ----
+  // Q-tables, MLP outputs, policy probabilities, fitness — the raw view.
+  // Closed by default; opening this is an opt-in for ML-curious players.
+  const internals = document.createElement('details');
+  internals.className = 'nv-brain-internals';
+  const internalsSummary = document.createElement('summary');
+  internalsSummary.textContent = 'Show internals';
+  internals.appendChild(internalsSummary);
+  const internalsBody = document.createElement('div');
+  internalsBody.className = 'nv-brain-internals-body';
+  internals.appendChild(internalsBody);
+  root.appendChild(internals);
+  root = internalsBody; // delegate the existing rendering into the body
 
   // Q-learning detail: top actions list plus state/epsilon.
   if (inspect.brainType === 'q_learning') {
@@ -405,6 +443,74 @@ function renderScoredList(
     list.appendChild(row);
   }
   root.appendChild(list);
+}
+
+/**
+ * Build the one-line brain-voiced summary that opens the brain panel:
+ *
+ *   "Marn's reading says rain by evening — 73%"
+ *
+ * Returns null when the brain has no prediction yet. Brain type colours
+ * the verb so a player gradually recognises rule-based vs Q-learning vs
+ * NN by tone, matching the chronicle dialogue style.
+ */
+function buildVibeSentence(
+  agent: Agent,
+  inspect: ReturnType<Agent['brain']['getInspectionData']>,
+): { html: string; confidence: number | null } | null {
+  const pred = inspect.lastPrediction;
+  if (!pred) return null;
+  const conf = pred.confidence ?? 0;
+  const what = vibeForecastNoun(pred);
+  const sentence = vibeSentence(inspect.brainType, agent.name, what);
+  const confPct = Math.round(conf * 100);
+  const html =
+    `<em>${sentence}.</em>` +
+    ` <span class="nv-brain-conf">${confPct}%</span>`;
+  return { html, confidence: conf };
+}
+
+/**
+ * Compose a single brain-voiced sentence about the agent's current
+ * forecast. Five brain types produce five distinct readings of the same
+ * underlying prediction:
+ *   rule_based   — "Marn expects rain by evening"
+ *   q_learning   — "Marn recognises a pattern: rain by evening"
+ *   neural_net   — "Marn's reading points to rain by evening"
+ *   evolutionary — "Marn's instinct says rain by evening"
+ *   ppo          — "Marn judges rain by evening likely"
+ */
+function vibeSentence(brainType: string, name: string, forecast: string): string {
+  switch (brainType) {
+    case 'q_learning':
+      return `${name} recognises a pattern: ${forecast}`;
+    case 'neural_net':
+      return `${name}'s reading points to ${forecast}`;
+    case 'evolutionary':
+      return `${name}'s instinct says ${forecast}`;
+    case 'ppo':
+      return `${name} judges ${forecast} likely`;
+    case 'rule_based':
+    default:
+      return `${name} expects ${forecast}`;
+  }
+}
+
+function vibeForecastNoun(
+  pred: { temperatureC?: number; precipitation?: number; windSpeed?: number },
+): string {
+  // Precipitation drives the headline if it's meaningful — rain is the
+  // most actionable thing the player cares about.
+  if ((pred.precipitation ?? 0) >= 0.35) return 'heavy rain by evening';
+  if ((pred.precipitation ?? 0) >= 0.12) return 'rain on the way';
+  const t = pred.temperatureC;
+  if (t !== undefined) {
+    if (t < 0) return 'a hard frost';
+    if (t < 6) return 'a cold day';
+    if (t > 28) return 'a hot day';
+    if (t > 22) return 'a warm day';
+  }
+  return 'fair weather to hold';
 }
 
 function renderSkill(root: HTMLElement, engine: SimulationEngine, agent: Agent): void {
