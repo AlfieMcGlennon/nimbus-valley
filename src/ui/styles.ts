@@ -1211,6 +1211,107 @@ html, body {
   padding-left: 4px;
 }
 
+/* HiveMind petri-dish view — one card per community in a stacked grid.
+   The headline visual for the cross-village comparison. */
+.nv-hivemind { margin-top: 6px; }
+.nv-hivemind-header {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--nv-ink);
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+}
+.nv-hivemind-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.nv-hivemind-card {
+  padding: 8px 10px;
+  background: rgba(232, 221, 199, 0.04);
+  border: 1px solid var(--nv-hair);
+  border-left: 2px solid var(--nv-brass);
+  border-radius: 2px;
+}
+.nv-hivemind-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.nv-hivemind-card-name {
+  font-family: var(--nv-font-display);
+  font-size: 13px;
+  font-style: italic;
+  color: var(--nv-ink);
+  letter-spacing: 0.02em;
+}
+.nv-hivemind-card-pop {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+}
+.nv-hivemind-tier {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-soft);
+  margin-bottom: 4px;
+}
+.nv-hivemind-tier-bar {
+  flex: 1;
+  height: 3px;
+  background: rgba(232, 221, 199, 0.08);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.nv-hivemind-tier-bar-fill {
+  height: 100%;
+  background: var(--nv-brass);
+  transition: width 240ms ease;
+}
+.nv-hivemind-skill {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+.nv-hivemind-skill-headline {
+  font-family: var(--nv-font-display);
+  font-size: 18px;
+  color: var(--nv-brass);
+  font-style: italic;
+  letter-spacing: 0.02em;
+}
+.nv-hivemind-skill-sub {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+}
+.nv-hivemind-spark {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin-top: 2px;
+  margin-bottom: 4px;
+}
+.nv-hivemind-brains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.nv-hivemind-brain-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.3);
+}
+
 .nv-brain-list { margin-top: 6px; }
 .nv-brain-row {
   display: grid;
