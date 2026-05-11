@@ -36,6 +36,7 @@ function mkWeather(tile: TileWeather): WeatherProvider {
     }),
     activeExtremeEvents: () => [],
     drainExtremeEventTransitions: () => [],
+    activeBlobs: () => [],
     toSnapshot: () => ({ kind: 'stub', data: null }),
     restoreFromSnapshot: () => {},
   };

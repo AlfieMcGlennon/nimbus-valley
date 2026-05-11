@@ -1335,6 +1335,19 @@ html, body {
 }
 .nv-sparkline { overflow: visible; }
 
+/* Active spatial weather systems line. A single mono-font readable strip
+   under the sparkline that summarises what blob systems are currently in
+   play — players don't need to scan the map to know if a storm is around. */
+.nv-active-systems {
+  margin-top: 6px;
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: rgba(220, 210, 188, 0.62);
+  min-height: 14px;
+}
+.nv-active-systems:empty { min-height: 0; margin-top: 0; }
+
 /* =====================================================================
    Start screen — atmospheric landing page.
    ===================================================================== */

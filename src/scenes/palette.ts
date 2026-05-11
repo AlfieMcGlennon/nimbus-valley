@@ -29,3 +29,16 @@ export const BUILDING_COLOURS: Record<'house' | 'farm' | 'storage' | 'well', num
 
 export const SELECTION_RING_COLOUR = 0xffffaa;
 export const CRITICAL_RING_COLOUR = 0xff5c5c;
+
+// WeatherBlob 4-colour palette. Eight blob types map to four colour
+// families so the player can read a blob's nature at a glance from across
+// the map. Sub-types are differentiated by glyph + saturation, not hue.
+//
+//   blue    — rain    (rain_band, warm_front)
+//   grey    — storm   (storm)
+//   orange  — heat    (heatwave, drought_dome)
+//   white   — cold    (cold_front, cold_pool, fog)
+export const BLOB_COLOUR_RAIN  = 0x4a8bd0;
+export const BLOB_COLOUR_STORM = 0x4a4d58;
+export const BLOB_COLOUR_HEAT  = 0xe6883d;
+export const BLOB_COLOUR_COLD  = 0xd8e4f0;

@@ -19,10 +19,14 @@
 import Phaser from 'phaser';
 
 import type { ArchetypeId } from '@/data';
-import type { SimulationEngine, Agent, Building, Season } from '@/simulation';
+import type { SimulationEngine, Agent, Building, Season, WeatherBlobType } from '@/simulation';
 import type { SelectionStore } from '@/ui';
 
 import {
+  BLOB_COLOUR_COLD,
+  BLOB_COLOUR_HEAT,
+  BLOB_COLOUR_RAIN,
+  BLOB_COLOUR_STORM,
   CLOUD_SHADOW_COLOUR,
   CRITICAL_RING_COLOUR,
   RAIN_COLOUR,
@@ -39,12 +43,39 @@ const ZOOM_STEP = 0.15;
 /** Pointer movement (in screen pixels) above which a press counts as a drag. */
 const DRAG_THRESHOLD_PX = 4;
 
+/**
+ * Map a WeatherBlob type to its colour family from the 4-colour palette.
+ * Eight blob types collapse to four colours so the player can read the
+ * nature of a system at a glance:
+ *   blue   rain  — rain_band, warm_front
+ *   grey   storm — storm
+ *   orange heat  — heatwave, drought_dome
+ *   white  cold  — cold_front, cold_pool, fog
+ */
+function blobColour(type: WeatherBlobType): number {
+  switch (type) {
+    case 'rain_band':
+    case 'warm_front':
+      return BLOB_COLOUR_RAIN;
+    case 'storm':
+      return BLOB_COLOUR_STORM;
+    case 'heatwave':
+    case 'drought_dome':
+      return BLOB_COLOUR_HEAT;
+    case 'cold_front':
+    case 'cold_pool':
+    case 'fog':
+      return BLOB_COLOUR_COLD;
+  }
+}
+
 export class GameScene extends Phaser.Scene {
   private engine!: SimulationEngine;
   private selection!: SelectionStore;
   private tilePx = 8;
 
   private weatherGraphics!: Phaser.GameObjects.Graphics;
+  private blobGraphics!: Phaser.GameObjects.Graphics;
   private windGraphics!: Phaser.GameObjects.Graphics;
   private leafGraphics!: Phaser.GameObjects.Graphics;
   private buildingLayer!: Phaser.GameObjects.Container;
@@ -102,6 +133,7 @@ export class GameScene extends Phaser.Scene {
 
     this.bakeTerrain();
     this.weatherGraphics = this.add.graphics();
+    this.blobGraphics = this.add.graphics();
     this.windGraphics = this.add.graphics();
     this.leafGraphics = this.add.graphics().setDepth(2);
     this.buildingLayer = this.add.container();
@@ -141,6 +173,7 @@ export class GameScene extends Phaser.Scene {
     this.engine.advance(deltaMs);
     this.followUpdate();
     this.drawWeatherOverlay();
+    this.drawBlobOverlay();
     this.drawWindOverlay();
     this.drawAgents();
     this.drawAutumnLeaves();
@@ -468,6 +501,85 @@ export class GameScene extends Phaser.Scene {
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         if (moistureView.get(x, y) < 0.25) g.fillRect(x * px, y * px, px, px);
+      }
+    }
+  }
+
+  /**
+   * Render active WeatherBlobs as soft Gaussian-fade halos on the world.
+   * Each blob is identified by colour from the 4-colour palette (rain /
+   * storm / heat / cold). The halo is the *system identifier* — the
+   * underlying weather effects (rain dots, temperature tints) are drawn
+   * by drawWeatherOverlay underneath and still show through.
+   *
+   * The halo is intentionally low-alpha so it does not drown the village.
+   * A small velocity arrow at the centre tells the player where the
+   * system is going, which is what makes the upstream-prediction story
+   * legible: "that storm is moving east, the western village will see
+   * it first".
+   */
+  private drawBlobOverlay(): void {
+    const g = this.blobGraphics;
+    g.clear();
+    if (!this.engine.config.render.showWeatherOverlay) return;
+    const blobs = this.engine.weather.activeBlobs();
+    if (blobs.length === 0) return;
+
+    const px = this.tilePx;
+    for (const blob of blobs) {
+      const cx = blob.x * px;
+      const cy = blob.y * px;
+      const r = blob.radius * px;
+      const colour = blobColour(blob.type);
+      const lifeFrac = Math.max(0, blob.lifetime / Math.max(1, blob.maxLifetime));
+      const fade = blob.intensity * (0.4 + 0.6 * lifeFrac);
+
+      // Concentric rings approximating a Gaussian falloff. Outer is the
+      // most transparent so the world reads through cleanly; centre is
+      // the strongest. Four rings give a softer falloff than two.
+      const rings: { scale: number; alpha: number }[] = [
+        { scale: 1.0,  alpha: 0.05 * fade },
+        { scale: 0.75, alpha: 0.10 * fade },
+        { scale: 0.50, alpha: 0.18 * fade },
+        { scale: 0.25, alpha: 0.28 * fade },
+      ];
+      for (const ring of rings) {
+        g.fillStyle(colour, ring.alpha);
+        g.fillCircle(cx, cy, r * ring.scale);
+      }
+
+      // Thin outline at the influence boundary — picks the blob out
+      // against terrain. Alpha is also lifetime-scaled so dissipating
+      // blobs softly vanish.
+      g.lineStyle(1, colour, 0.35 * fade);
+      g.strokeCircle(cx, cy, r);
+
+      // Velocity arrow at the centre. Skip if the blob is essentially
+      // stalled (blocked-regime drought domes barely move).
+      const speed = Math.hypot(blob.vx, blob.vy);
+      if (speed > 0.05) {
+        const arrowLen = Math.min(r * 0.6, 6 + speed * 8);
+        const dx = (blob.vx / speed) * arrowLen;
+        const dy = (blob.vy / speed) * arrowLen;
+        g.lineStyle(2, colour, 0.75 * fade);
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(cx + dx, cy + dy);
+        g.strokePath();
+        const headLen = arrowLen * 0.35;
+        const ang = Math.atan2(dy, dx);
+        g.beginPath();
+        g.moveTo(cx + dx, cy + dy);
+        g.lineTo(
+          cx + dx - Math.cos(ang - 0.5) * headLen,
+          cy + dy - Math.sin(ang - 0.5) * headLen,
+        );
+        g.moveTo(cx + dx, cy + dy);
+        g.lineTo(
+          cx + dx - Math.cos(ang + 0.5) * headLen,
+          cy + dy - Math.sin(ang + 0.5) * headLen,
+        );
+        g.strokePath();
       }
     }
   }

@@ -70,6 +70,13 @@ export function mountWeatherPanel(root: HTMLElement, engine: SimulationEngine): 
   extremeList.className = 'nv-extreme-list';
   container.appendChild(extremeList);
 
+  // Active spatial weather systems — a single readable line summarising the
+  // WeatherBlob population. Updates per-tick. Players don't need to scan the
+  // map to know what's around; this is the "weather radar" textual readout.
+  const systemsLine = document.createElement('div');
+  systemsLine.className = 'nv-active-systems';
+  container.appendChild(systemsLine);
+
   root.appendChild(container);
 
   const history: HistoryRow[] = [];
@@ -97,6 +104,7 @@ export function mountWeatherPanel(root: HTMLElement, engine: SimulationEngine): 
 
   const unsubTick = engine.events.on('tick', (ev) => {
     timeLine.textContent = `Year ${ev.year} · Day ${ev.gameDay} · ${ev.season} · tick ${ev.tick}`;
+    updateActiveSystems(systemsLine, engine);
   });
 
   const unsubExtreme = engine.events.on('extreme_weather', (ev) => {
@@ -111,6 +119,48 @@ export function mountWeatherPanel(root: HTMLElement, engine: SimulationEngine): 
     unsubExtreme();
     container.remove();
   };
+}
+
+/**
+ * Render the active-systems line for the WeatherPanel. Reads the current
+ * WeatherBlob population from the provider and groups it into the four
+ * colour-palette families. The output is a single line:
+ *   "Active systems: 2 rain · 1 storm · 1 heat"
+ * Empty when nothing is around.
+ */
+function updateActiveSystems(host: HTMLElement, engine: SimulationEngine): void {
+  const blobs = engine.weather.activeBlobs();
+  if (blobs.length === 0) {
+    host.textContent = '';
+    return;
+  }
+  let rain = 0, storm = 0, heat = 0, cold = 0;
+  for (const b of blobs) {
+    switch (b.type) {
+      case 'rain_band':
+      case 'warm_front':
+        rain += 1;
+        break;
+      case 'storm':
+        storm += 1;
+        break;
+      case 'heatwave':
+      case 'drought_dome':
+        heat += 1;
+        break;
+      case 'cold_front':
+      case 'cold_pool':
+      case 'fog':
+        cold += 1;
+        break;
+    }
+  }
+  const parts: string[] = [];
+  if (rain) parts.push(`${rain} rain`);
+  if (storm) parts.push(`${storm} storm`);
+  if (heat) parts.push(`${heat} heat`);
+  if (cold) parts.push(`${cold} cold`);
+  host.textContent = `Active systems: ${parts.join(' · ')}`;
 }
 
 function addRow(grid: HTMLElement, label: string): HTMLElement {
