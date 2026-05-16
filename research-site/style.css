@@ -445,3 +445,160 @@ a:hover { border-bottom-color: var(--accent); }
   ol.findings li { font-size: 17px; padding-left: 48px; }
   .page-header .meta-strip { flex-direction: column; gap: 6px; align-items: flex-start; }
 }
+
+/* ============================== v2 additions ============================== */
+
+/* Section heading inside the four-ways block. */
+.prof-h {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-style: italic;
+  font-size: 22px;
+  color: var(--accent);
+  margin: 28px 0 8px;
+  letter-spacing: -0.01em;
+}
+
+/* Headline figure — two heatmaps side by side. */
+.headline-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  margin-top: 14px;
+}
+@media (max-width: 760px) {
+  .headline-wrap { grid-template-columns: 1fr; gap: 22px; }
+}
+.heatmap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.heatmap h3 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 17px;
+  margin: 0;
+  color: var(--ink);
+  letter-spacing: -0.005em;
+}
+.heatmap-sub {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--ink-dim);
+  margin: 0 0 8px;
+}
+.heatmap-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.heatmap-table th {
+  font-weight: 500;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  padding: 4px 6px;
+  text-align: center;
+  background: transparent;
+}
+.heatmap-table th.row-label {
+  text-align: right;
+  padding-right: 10px;
+  color: var(--ink-soft);
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 13px;
+  width: 110px;
+}
+.heatmap-table td {
+  padding: 10px 4px;
+  text-align: center;
+  border: 1px solid rgba(28, 29, 26, 0.06);
+  font-feature-settings: "tnum" 1;
+}
+.chart-error {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--warn);
+  background: rgba(168, 68, 46, 0.07);
+  padding: 14px;
+  border-left: 3px solid var(--warn);
+  border-radius: 2px;
+}
+
+/* CTA / sandbox-link section. */
+.figure.cta {
+  background: rgba(31, 63, 94, 0.05);
+  padding: 22px 26px;
+  border-left: 3px solid var(--accent);
+  border-radius: 2px;
+  margin-top: 32px;
+}
+.figure.cta h2 {
+  font-size: 26px;
+  margin-top: 6px;
+}
+
+/* References list — academic shape, light typography. */
+.refs-header {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 18px;
+  margin: 36px 0 10px;
+  color: var(--ink-soft);
+}
+ol.refs {
+  list-style: decimal;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  padding-left: 22px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+ol.refs li {
+  margin: 0;
+}
+ol.refs a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+ol.refs em { color: var(--ink); }
+
+/* Inline footnote superscripts. */
+sup a {
+  color: var(--accent);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 2px;
+}
+sup a:hover { text-decoration: underline; }
+
+/* Byline under the lede. */
+.byline {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+  margin-top: 18px;
+}
+
+/* Right side of meta strip. */
+.meta-strip .right {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--ink-dim);
+  text-transform: uppercase;
+}

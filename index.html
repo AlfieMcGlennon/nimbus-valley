@@ -31,6 +31,85 @@
       #app-shell {
         position: absolute;
         inset: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      /* Twin-track tab bar (R3b). */
+      .nv-app-tabs {
+        display: flex;
+        gap: 0;
+        background: #0a0d17;
+        border-bottom: 1px solid rgba(170, 132, 64, 0.25);
+        padding: 0 8px;
+        flex-shrink: 0;
+        position: relative;
+        /* Above the start-screen scrim (1500) and bg-root (1499) so the
+         * tab bar stays clickable on the landing page. Below the grain
+         * overlay (2000). */
+        z-index: 1600;
+      }
+      .nv-app-tab {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        background: transparent;
+        border: none;
+        border-bottom: 2px solid transparent;
+        color: #8a7d63;
+        padding: 8px 18px 7px;
+        cursor: pointer;
+        text-align: left;
+        font-family: 'Manrope', sans-serif;
+        transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+      }
+      .nv-app-tab:hover {
+        color: #d4a256;
+        background: rgba(170, 132, 64, 0.05);
+      }
+      .nv-app-tab[data-active="true"] {
+        color: #e8ddc7;
+        border-bottom-color: #d4a256;
+        background: rgba(170, 132, 64, 0.08);
+      }
+      .nv-app-tab-eyebrow {
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 9px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: inherit;
+        opacity: 0.65;
+      }
+      .nv-app-tab-name {
+        font-family: 'Cormorant Garamond', serif;
+        font-style: italic;
+        font-size: 15px;
+        color: inherit;
+      }
+      .nv-app-tabbody {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+      }
+      .nv-app-pane {
+        position: absolute;
+        inset: 0;
+        display: none;
+        overflow: auto;
+      }
+      .nv-app-pane.active {
+        display: block;
+      }
+      .nv-app-iframe {
+        width: 100%;
+        height: 100%;
+        border: none;
+        display: block;
+        background: #0a0d17;
+      }
+      #sandbox-root {
+        position: absolute;
+        inset: 0;
       }
       /* Grain overlay — sits above everything except modals, very subtle. */
       #grain-layer {

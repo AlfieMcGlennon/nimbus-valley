@@ -46,15 +46,16 @@ interface DeathRecord {
   cause: string;
 }
 
-/** Brain-type colour palette — single source of truth for charts and
- *  legends. Exported so the radar / per-brain skill chart use the same
- *  colour for the same brain. */
+// Brain-type colour palette — re-exported from `data/architectures.ts`
+// (single source of truth). Kept under the same name for backward
+// compatibility with BrainRadar and the per-brain skill chart.
+import { ARCHITECTURE_PALETTE } from '@/data';
 export const BRAIN_COLOURS: Record<BrainType, string> = {
-  rule_based: '#d4a256',
-  q_learning: '#7db4cd',
-  ppo: '#e68a4a',
-  neural_net: '#8aa77a',
-  evolutionary: '#9d7bff',
+  rule_based: ARCHITECTURE_PALETTE.rule_based.primary,
+  q_learning: ARCHITECTURE_PALETTE.q_learning.primary,
+  ppo: ARCHITECTURE_PALETTE.ppo.primary,
+  neural_net: ARCHITECTURE_PALETTE.neural_net.primary,
+  evolutionary: ARCHITECTURE_PALETTE.evolutionary.primary,
 };
 
 const CAUSE_ICONS: Record<string, string> = {

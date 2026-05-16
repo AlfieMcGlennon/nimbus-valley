@@ -469,8 +469,12 @@ export class ResearchLog {
   readonly communityId: CommunityId;
   /** Set of nodes the community has fully unlocked. `innate` is always in. */
   readonly unlocked: Set<TechNode> = new Set(['innate']);
-  /** The node currently being researched — one of the available choices. */
-  currentGoal: TechNode | null = 'thermometer';
+  /**
+   * The node currently being researched — one of the available choices.
+   * Starts null so the player picks the village's first focus at game start.
+   * Unlocks also clear this back to null so the player chooses each branch.
+   */
+  currentGoal: TechNode | null = null;
   /**
    * Accumulated research points toward `currentGoal`. v3.x — RP, not ticks.
    * Field name kept as `progressTicks` for backward-compat with save files.
@@ -480,6 +484,13 @@ export class ResearchLog {
    * Lifetime research points earned by this community across all goals.
    */
   lifetimeResearchPoints = 0;
+  /**
+   * When true, `contribute` cascades through unlocks, picking the first
+   * available choice automatically. The engine sets this in autonomous
+   * research mode (tests, legacy gameplay); in player-choice mode it stays
+   * false so each unlock halts at a player prompt.
+   */
+  autoPickOnUnlock = false;
 
   constructor(communityId: CommunityId) {
     this.communityId = communityId;
@@ -543,7 +554,13 @@ export class ResearchLog {
         tier: NODE_TO_TIER[unlocked],
         node: unlocked,
       });
-      this.currentGoal = this.autoPickGoal();
+      if (this.autoPickOnUnlock) {
+        this.currentGoal = this.autoPickGoal();
+      } else {
+        // Player-choice: surplus RP carries into the next pick, but the
+        // village waits for the player to decide what to pursue next.
+        this.currentGoal = null;
+      }
     }
   }
 
@@ -553,11 +570,20 @@ export class ResearchLog {
   }
 
   setGoal(node: TechNode | null): void {
-    if (node === null) { this.currentGoal = null; this.progressTicks = 0; return; }
+    if (node === null) {
+      // Pause research — keep accumulated RP so the player's banked progress
+      // applies when they next pick a focus.
+      this.currentGoal = null;
+      return;
+    }
     if (this.unlocked.has(node)) return;
     const prereqs = NODE_PREREQS[node];
     if (!prereqs.every((p) => this.unlocked.has(p))) return;
-    if (this.currentGoal !== node) this.progressTicks = 0;
+    // Switching between non-null goals discards in-flight progress. Picking
+    // from null → node preserves banked RP (so unlock surplus carries).
+    if (this.currentGoal !== null && this.currentGoal !== node) {
+      this.progressTicks = 0;
+    }
     this.currentGoal = node;
   }
 

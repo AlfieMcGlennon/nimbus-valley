@@ -16,6 +16,10 @@ export interface ShellLayout {
   root: HTMLElement;
   hud: HTMLElement;
   roster: HTMLElement;
+  /** Permanent strip between the HUD and the map host. v2 — the village
+   *  comparison view lives here so the cross-village divergence is the
+   *  primary thing in view at all times, not buried in the dashboard. */
+  villageStrip: HTMLElement;
   mapHost: HTMLElement;
   dashboard: HTMLElement;
   status: HTMLElement;
@@ -60,9 +64,14 @@ export function mountShell(root: HTMLElement, options: ShellOptions = {}): Shell
   );
   rosterArea.appendChild(rosterRail.container);
 
-  // ------- Center (map) -------
+  // ------- Center (map area: village strip on top + map host below) -------
   const mapArea = document.createElement('div');
   mapArea.className = 'nv-shell-area-map';
+  // Village comparison strip — always visible above the map. Empty until
+  // a scenario / session mounts HiveMindView into it.
+  const villageStrip = document.createElement('div');
+  villageStrip.className = 'nv-village-strip';
+  mapArea.appendChild(villageStrip);
   const mapHost = document.createElement('div');
   mapHost.className = 'nv-map-host';
   mapHost.id = 'game-root';
@@ -93,11 +102,14 @@ export function mountShell(root: HTMLElement, options: ShellOptions = {}): Shell
   root.appendChild(shell);
 
   // ------- Resize observer bridges Phaser canvas resize -------
+  // v2 — we watch the INNER mapHost (below the village strip), not the outer
+  // map area, so Phaser sizes its canvas to the space actually available
+  // for the world map.
   const handlers = new Set<(rect: DOMRectReadOnly) => void>();
   const notifyMapResize = (): void => {
     // Defer a frame so grid layout settles before measuring.
     requestAnimationFrame(() => {
-      const rect = mapArea.getBoundingClientRect();
+      const rect = mapHost.getBoundingClientRect();
       for (const h of handlers) {
         try {
           h(rect);
@@ -109,13 +121,14 @@ export function mountShell(root: HTMLElement, options: ShellOptions = {}): Shell
   };
 
   const observer = new ResizeObserver(() => notifyMapResize());
-  observer.observe(mapArea);
+  observer.observe(mapHost);
 
   return {
     root: shell,
     hud,
     roster: rosterRail.body,
-    mapHost: mapArea,
+    villageStrip,
+    mapHost,
     dashboard: dashRail.body,
     status,
     onMapResize(handler) {

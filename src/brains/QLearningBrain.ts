@@ -155,6 +155,21 @@ export class QLearningBrain implements BrainInterface {
     }
   }
 
+  /**
+   * Rework v2 — record an externally-chosen action (typically the mentor's
+   * during apprenticeship). Q-learning is naturally off-policy, so we treat
+   * the mentor's action as if it were our own: stash the state + action so
+   * the next `learn()` updates Q(s, mentor_action) instead of skipping. Same
+   * Bellman update path — just sourced from someone else's choice.
+   */
+  recordExternalAction(action: Action, observation: Observation): void {
+    const stateKey = stateKeyOf(observation);
+    this.lastStateKey = stateKey;
+    this.lastAction = action;
+    this.lastActionIdx = indexOfAction(action);
+    this.lastObs = observation;
+  }
+
   getInspectionData(): BrainInspectionData {
     const data: BrainInspectionData = { brainType: this.type };
     data.lastAction = this.lastAction;

@@ -21,7 +21,7 @@
 // - Reflection / memory importance scoring (v2A).
 
 import type { BrainInterface, Action, Observation } from '@/brains';
-import type { Traits } from '@/data';
+import { callingDef, type Traits } from '@/data';
 
 import { clamp01 } from '@/utils';
 
@@ -286,6 +286,8 @@ export class Agent {
         drainMult = 0.7 + 0.3 * into; // 0.7 → 1.0 linearly
       }
     }
+    // Calling multiplier — Survivors take longer to wear down; others sit at 1.0.
+    drainMult *= callingDef(this.archetype).drainMultiplier;
 
     // Base drains — modulated by stamina so high-stamina agents last longer.
     // Tuned so a fresh agent with the default starting inventory can last

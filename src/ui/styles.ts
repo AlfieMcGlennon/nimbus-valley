@@ -84,18 +84,53 @@ html, body {
 
 .nv-shell-area-hud       { grid-area: hud; overflow: hidden; }
 .nv-shell-area-roster    { grid-area: roster; position: relative; overflow: hidden; }
-.nv-shell-area-map       { grid-area: map; position: relative; overflow: hidden; background: var(--nv-bg-deep); }
+.nv-shell-area-map       { grid-area: map; position: relative; overflow: hidden; background: var(--nv-bg-deep); display: flex; flex-direction: column; }
 .nv-shell-area-dashboard { grid-area: dashboard; position: relative; overflow: hidden; }
 .nv-shell-area-status    { grid-area: status; overflow: hidden; }
+
+/* v2 — village strip at the top of the map area. Hosts HiveMindView's
+ * per-village comparison cards in primary view. Fixed-ish height, scrolls
+ * horizontally on narrow viewports rather than stacking. */
+.nv-village-strip {
+  flex: 0 0 auto;
+  max-height: 156px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--nv-hair);
+  background: rgba(11, 14, 22, 0.85);
+}
+.nv-village-strip .nv-hivemind {
+  padding: 8px 12px;
+}
+.nv-village-strip .nv-hivemind-header {
+  display: none; /* "Village comparison" header is redundant in primary view. */
+}
+.nv-village-strip .nv-hivemind-grid {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.nv-village-strip .nv-hivemind-card {
+  flex: 0 0 200px;
+  min-width: 200px;
+  padding: 8px 10px;
+}
+.nv-village-strip .nv-hivemind-card-arch {
+  font-size: 10.5px;
+}
+.nv-village-strip .nv-hivemind-adapt {
+  font-size: 18px;
+}
 
 /* Explicitly prevent scrollbars from appearing on the Phaser canvas host. */
 .nv-map-host { overflow: hidden; }
 .nv-map-host canvas { display: block; }
 
-/* The map area hosts the Phaser canvas plus weather-effect overlays. */
+/* The map host fills the remaining space below the village strip. */
 .nv-map-host {
-  position: absolute;
-  inset: 0;
+  flex: 1 1 0;
+  position: relative;
+  min-height: 0;
 }
 .nv-weather-effects {
   position: absolute;
@@ -692,6 +727,537 @@ html, body {
   color: #0a0d17;
 }
 
+/* ─────────────────────────────────────────────────────────────────────
+ * Scenario summary overlay — end-of-run narrative + per-village stats.
+ * ───────────────────────────────────────────────────────────────────── */
+.nv-summary-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1800;
+  background: rgba(8, 10, 19, 0.85);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 60px 24px;
+  overflow-y: auto;
+  backdrop-filter: blur(6px);
+}
+.nv-summary-panel {
+  width: 100%;
+  max-width: 720px;
+  background: #11141f;
+  border: 1px solid var(--nv-brass);
+  border-radius: 3px;
+  padding: 28px 32px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.nv-summary-eyebrow {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nv-brass);
+}
+.nv-summary-title {
+  font-family: var(--nv-font-display);
+  font-size: 26px;
+  color: var(--nv-brass-bright);
+  margin: 0;
+  font-style: italic;
+}
+.nv-summary-narrative {
+  font-family: var(--nv-font-display);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--nv-ink);
+  margin: 0;
+  padding: 14px 16px;
+  background: rgba(170, 132, 64, 0.06);
+  border-left: 3px solid var(--nv-brass);
+  border-radius: 2px;
+}
+.nv-summary-stats-header {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--nv-ink-dim);
+  text-transform: uppercase;
+  margin-top: 6px;
+}
+.nv-summary-stats {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+}
+.nv-summary-stats th {
+  text-align: left;
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nv-ink-dim);
+  padding: 4px 8px;
+  border-bottom: 1px solid rgba(170, 132, 64, 0.18);
+  font-weight: 400;
+}
+.nv-summary-stats td {
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(170, 132, 64, 0.08);
+  color: var(--nv-ink);
+}
+.nv-summary-stat-sigil {
+  width: 26px;
+  vertical-align: middle;
+}
+.nv-summary-stat-arch {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  color: var(--nv-brass-bright);
+}
+.nv-summary-delta-up    { color: #9bc27a; font-family: var(--nv-font-mono); }
+.nv-summary-delta-flat  { color: var(--nv-ink-dim); font-family: var(--nv-font-mono); }
+.nv-summary-delta-down  { color: #d96a6a; font-family: var(--nv-font-mono); }
+.nv-summary-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.nv-summary-btn {
+  background: transparent;
+  border: 1px solid var(--nv-brass);
+  color: var(--nv-brass-bright);
+  padding: 7px 16px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  text-decoration: none;
+  transition: color 150ms ease, background 150ms ease;
+}
+.nv-summary-btn:hover {
+  background: var(--nv-brass);
+  color: #0a0d17;
+}
+.nv-summary-btn-primary {
+  background: rgba(170, 132, 64, 0.16);
+}
+.nv-summary-btn-quiet {
+  border-color: rgba(170, 132, 64, 0.35);
+  color: var(--nv-ink-soft);
+  margin-left: auto;
+}
+
+/* "Fast-forwarding…" overlay during Skip-to-end. */
+.nv-ff-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1700;
+  background: rgba(8, 10, 19, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+}
+.nv-ff-title {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 22px;
+  color: var(--nv-brass-bright);
+}
+.nv-ff-progress {
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--nv-ink-soft);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+ * Lab tab — v2 experimental configurator on the start screen. Architecture
+ * toggle cards + stress profile cards + run controls.
+ * ───────────────────────────────────────────────────────────────────── */
+.nv-lab {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 4px 20px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.nv-lab-intro {
+  text-align: center;
+  margin-bottom: 4px;
+}
+.nv-lab-eyebrow {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nv-ink-dim);
+  margin-bottom: 4px;
+}
+.nv-lab-lede {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--nv-ink-soft);
+  line-height: 1.45;
+}
+.nv-lab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nv-lab-section-header {
+  font-family: var(--nv-font-display);
+  font-size: 15px;
+  color: var(--nv-brass-bright);
+  margin: 0;
+  font-weight: 500;
+  font-style: italic;
+}
+.nv-lab-section-sub {
+  font-family: var(--nv-font-body);
+  font-size: 11.5px;
+  color: var(--nv-ink-dim);
+  margin: 0 0 4px;
+}
+.nv-lab-arch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.nv-lab-arch-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(170, 132, 64, 0.25);
+  border-radius: 2px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--nv-font-body);
+  transition: border-color 120ms ease, opacity 120ms ease;
+}
+.nv-lab-arch-card[data-enabled="false"] {
+  opacity: 0.32;
+  filter: grayscale(0.6);
+}
+.nv-lab-arch-card:hover {
+  border-color: var(--nv-brass-bright);
+}
+.nv-lab-arch-sigil {
+  flex-shrink: 0;
+}
+.nv-lab-arch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.nv-lab-arch-name {
+  font-family: var(--nv-font-display);
+  font-size: 13px;
+  color: var(--nv-brass-bright);
+}
+.nv-lab-arch-tag {
+  font-family: var(--nv-font-body);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+  line-height: 1.3;
+}
+.nv-lab-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nv-lab-pop-slider {
+  flex: 1;
+  accent-color: var(--nv-brass);
+}
+.nv-lab-pop-label {
+  font-family: var(--nv-font-mono);
+  font-size: 11px;
+  color: var(--nv-brass-bright);
+  letter-spacing: 0.04em;
+  min-width: 110px;
+  text-align: right;
+}
+.nv-lab-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.nv-lab-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(170, 132, 64, 0.25);
+  border-radius: 2px;
+  background: rgba(170, 132, 64, 0.04);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--nv-font-body);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.nv-lab-profile-card:hover {
+  border-color: var(--nv-brass);
+  background: rgba(170, 132, 64, 0.10);
+}
+.nv-lab-profile-card.active {
+  border-color: var(--nv-brass-bright);
+  background: rgba(170, 132, 64, 0.18);
+}
+.nv-lab-profile-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.nv-lab-profile-name {
+  font-family: var(--nv-font-display);
+  font-size: 13px;
+  color: var(--nv-brass-bright);
+  font-style: italic;
+}
+.nv-lab-profile-intensity {
+  font-family: var(--nv-font-mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  color: var(--nv-brass);
+}
+.nv-lab-profile-blurb {
+  font-family: var(--nv-font-body);
+  font-size: 11.5px;
+  color: var(--nv-ink-soft);
+  line-height: 1.4;
+}
+.nv-lab-profile-highlights {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+  line-height: 1.5;
+}
+.nv-lab-profile-highlights li::before {
+  content: '· ';
+  color: var(--nv-brass);
+}
+.nv-lab-run-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(170, 132, 64, 0.15);
+}
+.nv-lab-seed-note {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+}
+.nv-lab-reseed-btn {
+  background: transparent;
+  border: 1px solid rgba(170, 132, 64, 0.30);
+  color: var(--nv-ink-soft);
+  padding: 3px 8px;
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.nv-lab-reseed-btn:hover {
+  border-color: var(--nv-brass);
+  color: var(--nv-brass);
+}
+.nv-lab-run-btn {
+  margin-left: auto;
+  background: transparent;
+  border: 1px solid var(--nv-brass);
+  color: var(--nv-brass-bright);
+  padding: 9px 22px;
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color 150ms ease, background 150ms ease;
+}
+.nv-lab-run-btn:hover {
+  background: var(--nv-brass);
+  color: #0a0d17;
+}
+.nv-lab-world-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.nv-lab-world-label {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--nv-ink-dim);
+  text-transform: uppercase;
+  margin-right: 6px;
+}
+.nv-lab-world-btn {
+  background: transparent;
+  border: 1px solid rgba(170, 132, 64, 0.25);
+  color: var(--nv-ink-soft);
+  padding: 3px 10px;
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.nv-lab-world-btn.active {
+  border-color: var(--nv-brass);
+  color: var(--nv-brass-bright);
+  background: rgba(170, 132, 64, 0.10);
+}
+
+/* Researcher-view toggle — top-of-dashboard switch that hides power-user
+ * panels by default. R3a sandbox simplification. */
+.nv-researcher-toggle-row {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px 8px;
+  border-bottom: 1px solid rgba(170, 132, 64, 0.15);
+  margin-bottom: 6px;
+}
+.nv-researcher-toggle {
+  background: transparent;
+  border: 1px solid rgba(170, 132, 64, 0.4);
+  color: var(--nv-ink-soft);
+  padding: 4px 10px;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.nv-researcher-toggle:hover {
+  border-color: var(--nv-brass-bright);
+  color: var(--nv-brass-bright);
+}
+.nv-researcher-toggle[data-state="on"] {
+  background: rgba(170, 132, 64, 0.12);
+  border-color: var(--nv-brass);
+  color: var(--nv-brass-bright);
+}
+.nv-researcher-divider {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--nv-ink-dim);
+  text-align: center;
+  padding: 12px 0 6px;
+  border-top: 1px dashed rgba(170, 132, 64, 0.25);
+  margin-top: 6px;
+  letter-spacing: 0.06em;
+}
+/* Hide researcher-only sections by default; reveal when the toggle is on. */
+.nv-dashboard:not(.nv-researcher-on) .nv-researcher-only {
+  display: none !important;
+}
+
+/* Goal picker — shown after the celebration in player-choice mode, and on
+ * its own as the persistent "Pick the village's focus" prompt at game
+ * start (driven by ResearchPanel). */
+.nv-goal-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(170, 132, 64, 0.25);
+}
+.nv-goal-picker-title {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--nv-brass-bright);
+  text-align: center;
+  margin-bottom: 4px;
+}
+.nv-goal-picker-subtitle {
+  font-family: var(--nv-font-body);
+  font-size: 11px;
+  color: var(--nv-ink-dim);
+  text-align: center;
+  margin-bottom: 8px;
+  letter-spacing: 0.04em;
+}
+.nv-goal-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  background: rgba(170, 132, 64, 0.06);
+  border: 1px solid rgba(170, 132, 64, 0.35);
+  border-radius: 2px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--nv-font-body);
+  color: var(--nv-ink);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.nv-goal-choice:hover {
+  background: rgba(170, 132, 64, 0.15);
+  border-color: var(--nv-brass-bright);
+}
+.nv-goal-choice-name {
+  font-family: var(--nv-font-display);
+  font-size: 14px;
+  color: var(--nv-brass-bright);
+  letter-spacing: 0.01em;
+}
+.nv-goal-choice-meta {
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.04em;
+}
+.nv-goal-choice-flavour {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 11.5px;
+  color: var(--nv-ink-soft);
+  margin-top: 1px;
+}
+.nv-goal-defer {
+  align-self: center;
+  background: transparent;
+  border: 1px dashed rgba(170, 132, 64, 0.4);
+  color: var(--nv-ink-dim);
+  padding: 5px 14px;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  border-radius: 2px;
+  margin-top: 4px;
+}
+.nv-goal-defer:hover {
+  color: var(--nv-brass);
+  border-color: var(--nv-brass);
+}
+
 /* Dashboard seasonal skill panel — historical per-season summary. */
 .nv-seasonal-panel {
   display: flex;
@@ -1236,9 +1802,117 @@ html, body {
 }
 .nv-hivemind-card-header {
   display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.nv-hivemind-card-sigil {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.nv-hivemind-card-pop {
+  margin-left: auto;
+  font-family: var(--nv-font-mono);
+  font-size: 10.5px;
+  color: var(--nv-ink-dim);
+}
+.nv-hivemind-card-arch {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 11px;
+  color: var(--nv-ink-soft);
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+.nv-hivemind-adaptline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0 2px;
+}
+.nv-hivemind-adapt {
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 20px;
+  font-weight: 500;
+}
+.nv-hivemind-adapt.up    { color: #9bc27a; }
+.nv-hivemind-adapt.flat  { color: var(--nv-ink-dim); }
+.nv-hivemind-adapt.down  { color: #d96a6a; }
+.nv-hivemind-adapt-sub {
+  font-family: var(--nv-font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--nv-ink-dim);
+  text-transform: uppercase;
+}
+.nv-hivemind-skill-secondary {
+  font-family: var(--nv-font-body);
+  font-size: 12px;
+  color: var(--nv-ink-soft);
+}
+
+/* Behaviour bars — v2 thought card layer showing what an agent is
+ * actually doing recently. Drift between similarly-trained agents is
+ * the readable signal under stress. */
+.nv-brain-behaviour {
+  margin: 10px 0;
+  padding: 8px 10px;
+  background: rgba(170, 132, 64, 0.04);
+  border: 1px solid rgba(170, 132, 64, 0.15);
+  border-radius: 2px;
+}
+.nv-brain-behaviour-header {
+  display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 6px;
+  font-family: var(--nv-font-display);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--nv-brass-bright);
+  margin-bottom: 4px;
+}
+.nv-brain-behaviour-meta {
+  font-family: var(--nv-font-mono);
+  font-size: 9.5px;
+  color: var(--nv-ink-dim);
+  letter-spacing: 0.04em;
+  font-style: normal;
+}
+.nv-brain-behaviour-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nv-brain-behaviour-row {
+  display: grid;
+  grid-template-columns: 130px 1fr 36px;
+  align-items: center;
+  gap: 8px;
+}
+.nv-brain-behaviour-label {
+  font-family: var(--nv-font-body);
+  font-size: 10.5px;
+  color: var(--nv-ink-soft);
+}
+.nv-brain-behaviour-bar {
+  height: 6px;
+  background: rgba(170, 132, 64, 0.10);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.nv-brain-behaviour-fill {
+  height: 100%;
+  background: var(--nv-brass);
+  transition: width 200ms ease;
+}
+.nv-brain-behaviour-pct {
+  font-family: var(--nv-font-mono);
+  font-size: 10px;
+  color: var(--nv-ink-dim);
+  text-align: right;
 }
 .nv-hivemind-card-name {
   font-family: var(--nv-font-display);
@@ -1731,8 +2405,35 @@ html, body {
   color: var(--nv-brass);
   font-size: 9px;
 }
+.nv-scenario-watch {
+  font-family: var(--nv-font-body);
+  font-size: 11.5px;
+  color: var(--nv-ink-soft);
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: rgba(170, 132, 64, 0.06);
+  border-left: 2px solid rgba(170, 132, 64, 0.4);
+  border-radius: 2px;
+  line-height: 1.5;
+}
+.nv-scenario-watch-label {
+  font-family: var(--nv-font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: var(--nv-brass);
+  text-transform: uppercase;
+  margin-right: 6px;
+}
+.nv-scenario-watch-text {
+  font-style: italic;
+}
+.nv-scenario-btn-row {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
 .nv-scenario-btn {
-  align-self: flex-end;
   background: transparent;
   border: 1px solid var(--nv-brass);
   color: var(--nv-brass-bright);
@@ -1747,6 +2448,14 @@ html, body {
 }
 .nv-scenario-btn:hover {
   background: var(--nv-brass);
+  color: #0a0d17;
+}
+.nv-scenario-btn-skip {
+  border-color: rgba(170, 132, 64, 0.45);
+  color: var(--nv-ink-soft);
+}
+.nv-scenario-btn-skip:hover {
+  background: rgba(170, 132, 64, 0.55);
   color: #0a0d17;
 }
 

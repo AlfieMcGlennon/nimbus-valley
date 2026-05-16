@@ -74,6 +74,20 @@ export interface WeatherProvider {
   }[];
 
   /**
+   * Rework v1 — regime shifts that fired in the most recent step. Providers
+   * without scheduled shifts return an empty array. Engine emits
+   * `regime_shift` events from this.
+   */
+  drainRegimeShiftTransitions?(): readonly {
+    atTick: number;
+    label: string;
+    description: string;
+    tempBiasC?: number;
+    precipScale?: number;
+    windAddMs?: number;
+  }[];
+
+  /**
    * Discrete moving features (storms, fronts, heatwaves, drought domes, fog,
    * cold pools, etc) that perturb the per-tile fields. Providers without a
    * spatial-feature layer (e.g. a future ERA5 provider that reads gridded

@@ -210,6 +210,17 @@ export interface BrainInterface {
   /** Update internal state given (reward, next observation) — RL hook. */
   learn(reward: number, next: Observation): void;
 
+  /**
+   * Rework v2 — engine calls this when an EXTERNAL action (typically the
+   * mentor's during apprenticeship) was taken instead of this brain's own
+   * `decideAction`. Brains that can learn off-policy from someone else's
+   * choices implement it: PPO does behaviour cloning, Q-learning records
+   * the action so `learn()` updates Q(s,a) for the right pair. Brains that
+   * don't need it (rule-based, NN supervised forecaster, evolutionary)
+   * leave the default no-op.
+   */
+  recordExternalAction?(action: Action, observation: Observation): void;
+
   /** Snapshot for the inspector UI. */
   getInspectionData(): BrainInspectionData;
 

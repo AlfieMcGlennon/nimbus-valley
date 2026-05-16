@@ -8,12 +8,21 @@
 import {
   DEFAULT_GAME_CONFIG,
   WORLD_SIZE_PRESETS,
+  PERTURBATION_PROFILE_IDS,
+  PERTURBATION_PROFILE_META,
+  buildPerturbationProfile,
   type BrainType,
   type GameConfig,
+  type PerturbationProfileId,
   type SettlementConfig,
   type WorldSizePreset,
 } from '@/config';
 import type { Season } from '@/simulation';
+import {
+  ARCHITECTURE_IDS,
+  architecturePalette,
+  architectureSigilSVG,
+} from '@/data';
 
 import { ensureStyles } from './styles';
 import {
@@ -35,6 +44,16 @@ interface StartOptions {
 export interface StartResult {
   config: GameConfig;
   brainMix: Partial<Record<BrainType, number>>;
+  /**
+   * Optional scenario id when the run was launched via the Scenarios tab.
+   * Drives the on-screen "what to watch for" banner and the end-of-run
+   * summary's narrative template. Undefined for Quick Play / Lab / Custom.
+   */
+  scenarioId?: string;
+  /** Total in-game years for the scenario — used by Skip-to-end + summary. */
+  totalYears?: number;
+  /** When true, the session fast-forwards to the end and opens the summary. */
+  skipToEnd?: boolean;
 }
 
 export type StartScreenResultCallback = (result: StartResult) => void;
@@ -68,153 +87,177 @@ interface ScenarioPreset {
   description: string;
   /** Two or three short bullets describing what makes the scenario distinct. */
   highlights: readonly string[];
+  /** One-line "what to watch for" — descriptive, not prescriptive. */
+  whatToWatchFor: string;
+  /** Total in-game years the scenario runs for (warmup + stress). */
+  totalYears: number;
   build(): StartResult;
 }
 
-const SCENARIOS: ScenarioPreset[] = [
+// Standard five-village setup used by every v2 scenario. One village per
+// architecture, placed in a ring around the map centre. Population 12 per
+// village (60 total) keeps the engine responsive while giving each
+// architecture enough samples for survival differences to read clearly.
+const FIVE_VILLAGE_LAYOUT: { id: string; brain: BrainType; x: number; y: number }[] = [
+  { id: 'v-rule', brain: 'rule_based',   x: 0.25, y: 0.30 },
+  { id: 'v-q',    brain: 'q_learning',   x: 0.75, y: 0.30 },
+  { id: 'v-nn',   brain: 'neural_net',   x: 0.25, y: 0.70 },
+  { id: 'v-ppo',  brain: 'ppo',          x: 0.75, y: 0.70 },
+  { id: 'v-evo',  brain: 'evolutionary', x: 0.50, y: 0.50 },
+];
+const POP_PER_VILLAGE = 12;
+
+/**
+ * Build the standard v2 config for a scenario: 5-village layout, mentor
+ * warmup, respawn on so evolutionary keeps headcount, perturbation profile
+ * baked in, forecast market enabled.
+ */
+function buildV2ScenarioConfig(
+  profileId: import('@/config').PerturbationProfileId,
+  seed: number,
+): { config: GameConfig; brainMix: Partial<Record<BrainType, number>> } {
+  const settlements: SettlementConfig[] = FIVE_VILLAGE_LAYOUT.map((slot) => ({
+    id: slot.id,
+    name: `${slot.brain}-village`,
+    location: { x: slot.x, y: slot.y },
+    populationSize: POP_PER_VILLAGE,
+    brainMix: { [slot.brain]: POP_PER_VILLAGE },
+  }));
+  const ticksPerYear =
+    DEFAULT_GAME_CONFIG.time.ticksPerDay * DEFAULT_GAME_CONFIG.time.daysPerSeason * 4;
+  // Perturbations kick in after a 2-year warmup so the brains have time to
+  // develop something to be perturbed.
+  const profile = buildPerturbationProfile(profileId, ticksPerYear * 2, ticksPerYear);
+  const config: GameConfig = {
+    ...DEFAULT_GAME_CONFIG,
+    world: { ...WORLD_SIZE_PRESETS.medium, seed },
+    population: {
+      ...DEFAULT_GAME_CONFIG.population,
+      startingPopulation: POP_PER_VILLAGE * FIVE_VILLAGE_LAYOUT.length,
+      respawn: {
+        enabled: true,
+        delayTicks: 60,
+        requiresFood: 0,
+        maxPerCommunity: POP_PER_VILLAGE,
+      },
+    },
+    brains: {
+      ...DEFAULT_GAME_CONFIG.brains,
+      training: { warmupDays: 60 },
+      inheritance: 'full',
+    },
+    weather: {
+      ...DEFAULT_GAME_CONFIG.weather,
+      enableExtremeEvents: true,
+      extremeEventRateScale: profile.extremeEventRateScale ?? 1,
+      regimeShifts: profile.regimeShifts,
+    },
+    competition: {
+      forecastMarket: { enabled: true, k: 100 },
+    },
+    settlements,
+  };
+  const brainMix: Partial<Record<BrainType, number>> = {};
+  for (const slot of FIVE_VILLAGE_LAYOUT) {
+    brainMix[slot.brain] = POP_PER_VILLAGE;
+  }
+  return { config, brainMix };
+}
+
+// Five v2 scenarios — each runs the same 5-village setup (one per
+// architecture) under a different perturbation profile. They mirror the
+// research-site essay's four-ways-to-break-a-system structure, plus the
+// calm baseline as the control. The scenarios ARE the front door — Lab
+// tab is the power-user entry, but the average viewer should land here.
+export const SCENARIOS: ScenarioPreset[] = [
   {
-    id: 'twin-villages',
-    name: 'Twin Villages',
+    id: 'calm_baseline',
+    name: 'Calm Baseline',
     description:
-      'Two settlements on opposite ridges of the valley share a sky but research independently. Will their tech trees converge?',
+      'No shifts, no surprises. Five architectures, one steady sky. The control run — when nothing changes, what do they look like?',
     highlights: [
-      'Two communities, identical starting conditions',
-      'Independent research paths and instruments',
-      'Side-by-side comparison via Hive Mind view',
+      'No regime shifts, baseline extreme rate',
+      'Five villages, one per architecture',
+      'The "no story without change" case',
     ],
+    whatToWatchFor: 'Notice how indistinguishable they all are. This is what convergence looks like.',
+    totalYears: 5,
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
-      const settlements: SettlementConfig[] = [
-        { id: 'c-north', name: 'Northlea',  location: { x: 0.3, y: 0.3 }, populationSize: 8, brainMix: { rule_based: 8 } },
-        { id: 'c-south', name: 'Southfold', location: { x: 0.7, y: 0.7 }, populationSize: 8, brainMix: { rule_based: 8 } },
-      ];
-      const config: GameConfig = {
-        ...DEFAULT_GAME_CONFIG,
-        world: { ...WORLD_SIZE_PRESETS.medium, seed },
-        settlements,
-        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 16 },
-      };
-      return { config, brainMix: { rule_based: 16 } };
+      return buildV2ScenarioConfig('calm_baseline', seed);
     },
   },
   {
-    id: 'brain-battle',
-    name: 'Brain Battle',
+    id: 'single_sharp',
+    name: 'Single Sharp Shock',
     description:
-      'Four villages, four brain types — Q-learning, PPO, neural net, evolutionary. Whose learners discover the weather first?',
+      'After two years of calm, a sudden cold bias — −5°C overnight. One event. How does each architecture re-learn?',
     highlights: [
-      'Four communities, one brain type each',
-      '32 villagers across the largest map',
-      'Live skill-over-time analytics',
+      'Step-change −5°C at year 3',
+      'Tests acute response and recovery speed',
+      'No additional extremes',
     ],
+    whatToWatchFor: 'Watch which village adapts the fastest after the shock. The rule-based village will likely not adapt at all.',
+    totalYears: 5,
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
-      const settlements: SettlementConfig[] = [
-        { id: 'c-ne', name: 'Northtower (Q)',  location: { x: 0.25, y: 0.25 }, populationSize: 8, brainMix: { q_learning: 8 } },
-        { id: 'c-nw', name: 'Westbank (PPO)',  location: { x: 0.75, y: 0.25 }, populationSize: 8, brainMix: { ppo: 8 } },
-        { id: 'c-se', name: 'Eastfield (NN)',  location: { x: 0.25, y: 0.75 }, populationSize: 8, brainMix: { neural_net: 8 } },
-        { id: 'c-sw', name: 'Southwood (Evo)', location: { x: 0.75, y: 0.75 }, populationSize: 8, brainMix: { evolutionary: 8 } },
-      ];
-      const config: GameConfig = {
-        ...DEFAULT_GAME_CONFIG,
-        world: { ...WORLD_SIZE_PRESETS.large, seed },
-        settlements,
-        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 32 },
-      };
-      return { config, brainMix: { q_learning: 8, ppo: 8, neural_net: 8, evolutionary: 8 } };
+      return buildV2ScenarioConfig('single_sharp', seed);
     },
   },
   {
-    id: 'harsh-winter',
-    name: 'Harsh Winter',
+    id: 'chained_triple',
+    name: 'Chained Triple',
     description:
-      'A small village begins in winter on a frozen valley. Every choice matters; every storm bites harder.',
+      'Cold bias → drought → storm-surge, back to back, before any single adjustment fully settles. Compound stress.',
     highlights: [
-      'Begins mid-winter on a small frozen map',
-      'Extended 45-day seasons stretch the cold',
-      'Extreme-event rate dialled up 40%',
+      'Three shifts in 2.5 years (years 2.5 / 3.5 / 4.5)',
+      'Tests whether architectures recover BETWEEN hits',
+      'The compound-risk preview',
     ],
+    whatToWatchFor: 'Watch how each village layers its adjustments. Some stack adaptations; some forget the previous shift.',
+    totalYears: 5,
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
-      const config: GameConfig = {
-        ...DEFAULT_GAME_CONFIG,
-        world: { ...WORLD_SIZE_PRESETS.small, seed },
-        population: { ...DEFAULT_GAME_CONFIG.population, startingPopulation: 8 },
-        seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 3 },
-        time: { ...DEFAULT_GAME_CONFIG.time, daysPerSeason: 45 },
-        weather: { ...DEFAULT_GAME_CONFIG.weather, extremeEventRateScale: 1.4 },
-      };
-      return { config, brainMix: { rule_based: 8 } };
+      return buildV2ScenarioConfig('chained_triple', seed);
     },
   },
   {
-    id: 'long-game',
-    name: 'The Long Game',
+    id: 'slow_drift',
+    name: 'Slow Drift',
     description:
-      'Generations rise and fall. Lessons of the dead pass to the living. The village outlasts any one mind.',
+      'A gradual −8°C cooling unfolds over three years. No sharp event — only the climatology baseline moves.',
     highlights: [
-      'Generational respawn enabled — births replace deaths',
-      'Knowledge inheritance: brains clone from the best ancestor',
-      'A mixed-brain village built to run for decades',
+      '−8°C ramped over years 2-5',
+      'Tests whether architectures notice gradual change',
+      'Where fixed seasonal priors actively get WRONGER',
     ],
+    whatToWatchFor: 'Watch the rule-based village. Its fixed seasonal prior is now wrong, and it cannot update.',
+    totalYears: 5,
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
-      const config: GameConfig = {
-        ...DEFAULT_GAME_CONFIG,
-        world: { ...WORLD_SIZE_PRESETS.medium, seed },
-        population: {
-          ...DEFAULT_GAME_CONFIG.population,
-          startingPopulation: 12,
-          respawn: {
-            enabled: true,
-            delayTicks: 240,
-            requiresFood: 4,
-            maxPerCommunity: 16,
-          },
-        },
-        brains: {
-          ...DEFAULT_GAME_CONFIG.brains,
-          defaultBrainType: 'rule_based',
-          inheritance: 'full',
-        },
-      };
-      return {
-        config,
-        brainMix: { rule_based: 6, q_learning: 3, evolutionary: 3 },
-      };
+      return buildV2ScenarioConfig('slow_drift', seed);
     },
   },
   {
-    id: 'data-desert',
-    name: 'Data Desert',
+    id: 'storm_cascade',
+    name: 'Storm Cascade',
     description:
-      'A small village in a sparse climate. Few extremes, slow research, and a long road to the first instrument.',
+      'Heavier winds, doubled extreme rate, sustained. Compound tail risk — multiple extremes per season.',
     highlights: [
-      'Tiny population — research progresses slowly',
-      'Half the usual extreme-event rate',
-      'Forecasting must lean on observation, not data',
+      'Wind base lifted +4 m/s after year 2',
+      'Extreme-event rate doubled',
+      'Tests survival under sustained heavy stress',
     ],
+    whatToWatchFor: 'Watch the survival bars. Under this much weather, the divergence is not in forecast skill but in who is still alive.',
+    totalYears: 5,
     build() {
       const seed = Math.floor(Math.random() * 0x7fff_ffff);
-      const config: GameConfig = {
-        ...DEFAULT_GAME_CONFIG,
-        world: { ...WORLD_SIZE_PRESETS.medium, seed },
-        population: {
-          ...DEFAULT_GAME_CONFIG.population,
-          startingPopulation: 6,
-        },
-        weather: {
-          ...DEFAULT_GAME_CONFIG.weather,
-          extremeEventRateScale: 0.5,
-        },
-        seasons: { ...DEFAULT_GAME_CONFIG.seasons, startSeasonIndex: 0 },
-      };
-      return { config, brainMix: { rule_based: 6 } };
+      return buildV2ScenarioConfig('storm_cascade', seed);
     },
   },
 ];
 
-type Mode = 'quick' | 'scenarios' | 'custom';
+type Mode = 'quick' | 'scenarios' | 'custom' | 'lab';
 
 export function mountStartScreen(
   root: HTMLElement,
@@ -386,6 +429,7 @@ export function mountStartScreen(
     body.innerHTML = '';
     if (m === 'quick') body.appendChild(renderQuick(onStart));
     else if (m === 'scenarios') body.appendChild(renderScenarios(onStart));
+    else if (m === 'lab') body.appendChild(renderLab(onStart));
     else body.appendChild(renderCustom(onStart, options, (s) => {
       // Manual season pick pauses the auto-pan and warps the camera to
       // that season's slot centre so the user's preview matches.
@@ -404,11 +448,17 @@ export function mountStartScreen(
   };
   window.addEventListener('resize', onResize);
 
-  for (const m of ['quick', 'scenarios', 'custom'] as const) {
+  // Scenarios is the front door — set as default below. Lab + Custom are
+  // power-user entries; we keep them but they sit to the right.
+  for (const m of ['scenarios', 'quick', 'lab', 'custom'] as const) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.dataset['mode'] = m;
-    tab.textContent = m === 'quick' ? 'Quick Play' : m === 'scenarios' ? 'Scenarios' : 'Custom';
+    tab.textContent =
+      m === 'quick' ? 'Quick Play'
+      : m === 'scenarios' ? 'Scenarios'
+      : m === 'lab' ? 'Advanced'
+      : 'Custom';
     tab.addEventListener('click', () => setMode(m));
     tabsEl.appendChild(tab);
   }
@@ -417,7 +467,8 @@ export function mountStartScreen(
   drawGround();
   drawCloudLayer();
   rafId = window.requestAnimationFrame(tick);
-  setMode('quick');
+  // Scenarios is now the default landing — it's the v2 front door.
+  setMode('scenarios');
 
   root.appendChild(bgRoot);
   root.appendChild(scrim);
@@ -509,15 +560,295 @@ function renderScenarios(onStart: StartScreenResultCallback): HTMLElement {
       }
       card.appendChild(highlights);
     }
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = 'Begin';
-    btn.className = 'nv-scenario-btn';
-    btn.addEventListener('click', () => onStart(s.build()));
-    card.appendChild(btn);
+    // What-to-watch-for line — descriptive, not prescriptive. Sits between
+    // the highlights and the launch buttons.
+    if (s.whatToWatchFor) {
+      const watch = document.createElement('div');
+      watch.className = 'nv-scenario-watch';
+      const lbl = document.createElement('span');
+      lbl.className = 'nv-scenario-watch-label';
+      lbl.textContent = 'Watch:';
+      const txt = document.createElement('span');
+      txt.className = 'nv-scenario-watch-text';
+      txt.textContent = s.whatToWatchFor;
+      watch.appendChild(lbl);
+      watch.appendChild(txt);
+      card.appendChild(watch);
+    }
+    // Two launch options: Play (live, watch unfold) + Skip to end
+    // (fast-forward to summary). Skip-to-end signals via a query-param the
+    // session reads to auto-fast-forward and show the summary overlay.
+    const btnRow = document.createElement('div');
+    btnRow.className = 'nv-scenario-btn-row';
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.textContent = 'Play';
+    playBtn.className = 'nv-scenario-btn';
+    playBtn.addEventListener('click', () => onStart({ ...s.build(), scenarioId: s.id, totalYears: s.totalYears }));
+    const skipBtn = document.createElement('button');
+    skipBtn.type = 'button';
+    skipBtn.textContent = 'Skip to end';
+    skipBtn.className = 'nv-scenario-btn nv-scenario-btn-skip';
+    skipBtn.title = 'Fast-forward to the end of the run and see the summary.';
+    skipBtn.addEventListener('click', () =>
+      onStart({ ...s.build(), scenarioId: s.id, totalYears: s.totalYears, skipToEnd: true }),
+    );
+    btnRow.appendChild(playBtn);
+    btnRow.appendChild(skipBtn);
+    card.appendChild(btnRow);
     el.appendChild(card);
   }
   return el;
+}
+
+// ---------------------------------------------------------------------
+// Lab — v2 experimental configurator.
+//
+// Pretrain → stress is the v2 framing. The viewer picks: which architectures
+// to spawn (one village each), population per village, and a perturbation
+// profile. The configurator builds a multi-settlement config with the
+// chosen profile's regimeShifts. Mentor-driven pretraining + forecast
+// market are on by default — they're the load-bearing v2 mechanics.
+// ---------------------------------------------------------------------
+
+function renderLab(onStart: StartScreenResultCallback): HTMLElement {
+  const root = document.createElement('div');
+  root.className = 'nv-lab';
+
+  // Lab state — bag of pickers the viewer drives.
+  const enabled = new Set<BrainType>(['rule_based', 'q_learning', 'neural_net', 'ppo', 'evolutionary']);
+  let popPerVillage = 12;
+  let profileId: PerturbationProfileId = 'chained_triple';
+  let worldPreset: WorldSizePreset = 'medium';
+  let seed = Math.floor(Math.random() * 0x7fff_ffff);
+
+  // Intro
+  const intro = document.createElement('div');
+  intro.className = 'nv-lab-intro';
+  intro.innerHTML =
+    '<div class="nv-lab-eyebrow">Experimental lab</div>' +
+    '<div class="nv-lab-lede">Pick which architectures to spawn, which stress to apply, and watch how each one breaks.</div>';
+  root.appendChild(intro);
+
+  // ── Architecture selector ──────────────────────────────────────────
+  const archSection = document.createElement('section');
+  archSection.className = 'nv-lab-section';
+  const archHeader = document.createElement('h3');
+  archHeader.className = 'nv-lab-section-header';
+  archHeader.textContent = '1. Architectures';
+  archSection.appendChild(archHeader);
+  const archSub = document.createElement('p');
+  archSub.className = 'nv-lab-section-sub';
+  archSub.textContent = 'Each enabled architecture spawns its own village.';
+  archSection.appendChild(archSub);
+  const archGrid = document.createElement('div');
+  archGrid.className = 'nv-lab-arch-grid';
+  for (const id of ARCHITECTURE_IDS) {
+    const palette = architecturePalette(id);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'nv-lab-arch-card';
+    card.style.borderLeft = `3px solid ${palette.accent}`;
+    card.dataset['arch'] = id;
+    card.dataset['enabled'] = 'true';
+    card.style.background = palette.tintBg;
+    card.innerHTML =
+      `<span class="nv-lab-arch-sigil">${architectureSigilSVG(id, 28)}</span>` +
+      `<span class="nv-lab-arch-text">` +
+        `<span class="nv-lab-arch-name">${palette.shortName}</span>` +
+        `<span class="nv-lab-arch-tag">${palette.tagline}</span>` +
+      `</span>`;
+    card.addEventListener('click', () => {
+      if (enabled.has(id)) enabled.delete(id);
+      else enabled.add(id);
+      card.dataset['enabled'] = enabled.has(id) ? 'true' : 'false';
+    });
+    archGrid.appendChild(card);
+  }
+  archSection.appendChild(archGrid);
+  root.appendChild(archSection);
+
+  // ── Population slider ──────────────────────────────────────────────
+  const popSection = document.createElement('section');
+  popSection.className = 'nv-lab-section';
+  const popHeader = document.createElement('h3');
+  popHeader.className = 'nv-lab-section-header';
+  popHeader.textContent = '2. Population';
+  popSection.appendChild(popHeader);
+  const popRow = document.createElement('div');
+  popRow.className = 'nv-lab-pop-row';
+  const popLabel = document.createElement('span');
+  popLabel.className = 'nv-lab-pop-label';
+  const updatePopLabel = (): void => {
+    popLabel.textContent = `${popPerVillage} per village`;
+  };
+  updatePopLabel();
+  const popInput = document.createElement('input');
+  popInput.type = 'range';
+  popInput.min = '4';
+  popInput.max = '24';
+  popInput.step = '2';
+  popInput.value = String(popPerVillage);
+  popInput.className = 'nv-lab-pop-slider';
+  popInput.addEventListener('input', () => {
+    popPerVillage = parseInt(popInput.value, 10);
+    updatePopLabel();
+  });
+  popRow.appendChild(popInput);
+  popRow.appendChild(popLabel);
+  popSection.appendChild(popRow);
+  root.appendChild(popSection);
+
+  // ── Perturbation profile selector ─────────────────────────────────
+  const profileSection = document.createElement('section');
+  profileSection.className = 'nv-lab-section';
+  const profileHeader = document.createElement('h3');
+  profileHeader.className = 'nv-lab-section-header';
+  profileHeader.textContent = '3. Stress profile';
+  profileSection.appendChild(profileHeader);
+  const profileSub = document.createElement('p');
+  profileSub.className = 'nv-lab-section-sub';
+  profileSub.textContent = 'Each profile stresses the village along a different axis.';
+  profileSection.appendChild(profileSub);
+  const profileGrid = document.createElement('div');
+  profileGrid.className = 'nv-lab-profile-grid';
+  for (const id of PERTURBATION_PROFILE_IDS) {
+    const meta = PERTURBATION_PROFILE_META[id];
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'nv-lab-profile-card';
+    card.dataset['profile'] = id;
+    if (id === profileId) card.classList.add('active');
+    const intensityDots = '●'.repeat(meta.intensity) + '○'.repeat(5 - meta.intensity);
+    card.innerHTML =
+      `<div class="nv-lab-profile-head">` +
+        `<span class="nv-lab-profile-name">${meta.name}</span>` +
+        `<span class="nv-lab-profile-intensity" title="Intensity ${meta.intensity}/5">${intensityDots}</span>` +
+      `</div>` +
+      `<div class="nv-lab-profile-blurb">${meta.blurb}</div>` +
+      `<ul class="nv-lab-profile-highlights">${meta.highlights.map((h) => `<li>${h}</li>`).join('')}</ul>`;
+    card.addEventListener('click', () => {
+      profileId = id;
+      for (const ch of Array.from(profileGrid.children)) {
+        ch.classList.toggle('active', (ch as HTMLElement).dataset['profile'] === id);
+      }
+    });
+    profileGrid.appendChild(card);
+  }
+  profileSection.appendChild(profileGrid);
+  root.appendChild(profileSection);
+
+  // ── Run button ─────────────────────────────────────────────────────
+  const runRow = document.createElement('div');
+  runRow.className = 'nv-lab-run-row';
+
+  const seedNote = document.createElement('span');
+  seedNote.className = 'nv-lab-seed-note';
+  const updateSeedNote = (): void => {
+    seedNote.textContent = `seed ${seed}`;
+  };
+  updateSeedNote();
+  const reseedBtn = document.createElement('button');
+  reseedBtn.type = 'button';
+  reseedBtn.className = 'nv-lab-reseed-btn';
+  reseedBtn.textContent = '↻ new seed';
+  reseedBtn.addEventListener('click', () => {
+    seed = Math.floor(Math.random() * 0x7fff_ffff);
+    updateSeedNote();
+  });
+  runRow.appendChild(seedNote);
+  runRow.appendChild(reseedBtn);
+
+  const runBtn = document.createElement('button');
+  runBtn.type = 'button';
+  runBtn.className = 'nv-lab-run-btn';
+  runBtn.textContent = 'Run experiment';
+  runBtn.addEventListener('click', () => {
+    if (enabled.size === 0) {
+      alert('Enable at least one architecture before running.');
+      return;
+    }
+    const settlements: SettlementConfig[] = [];
+    const archList = ARCHITECTURE_IDS.filter((a) => enabled.has(a));
+    // Lay villages out around the map centre.
+    const ringRadius = 0.30;
+    archList.forEach((id, i) => {
+      const angle = (i / archList.length) * Math.PI * 2;
+      const x = 0.5 + Math.cos(angle) * ringRadius;
+      const y = 0.5 + Math.sin(angle) * ringRadius;
+      settlements.push({
+        id,
+        name: architecturePalette(id).shortName,
+        location: { x, y },
+        populationSize: popPerVillage,
+        brainMix: { [id]: popPerVillage },
+      });
+    });
+
+    const size = WORLD_SIZE_PRESETS[worldPreset];
+    const ticksPerYear =
+      DEFAULT_GAME_CONFIG.time.ticksPerDay * DEFAULT_GAME_CONFIG.time.daysPerSeason * 4;
+    const profileResult = buildPerturbationProfile(profileId, ticksPerYear, ticksPerYear);
+
+    const config: GameConfig = {
+      ...DEFAULT_GAME_CONFIG,
+      world: { width: size.width, height: size.height, seed },
+      population: {
+        ...DEFAULT_GAME_CONFIG.population,
+        startingPopulation: popPerVillage * archList.length,
+        respawn: {
+          enabled: true,
+          delayTicks: 60,
+          requiresFood: 0,
+          maxPerCommunity: popPerVillage,
+        },
+      },
+      brains: {
+        ...DEFAULT_GAME_CONFIG.brains,
+        training: { warmupDays: 60 },
+        inheritance: 'full',
+      },
+      weather: {
+        ...DEFAULT_GAME_CONFIG.weather,
+        enableExtremeEvents: true,
+        extremeEventRateScale: profileResult.extremeEventRateScale ?? 1,
+        regimeShifts: profileResult.regimeShifts,
+      },
+      competition: {
+        forecastMarket: { enabled: true, k: 100 },
+      },
+      settlements,
+    };
+    // Aggregate brainMix is the total across all settlements.
+    const brainMix: Partial<Record<BrainType, number>> = {};
+    for (const arch of archList) brainMix[arch] = popPerVillage;
+    onStart({ config, brainMix });
+  });
+  runRow.appendChild(runBtn);
+  root.appendChild(runRow);
+
+  // World preset selector — tucked under the run row, less prominent.
+  const worldRow = document.createElement('div');
+  worldRow.className = 'nv-lab-world-row';
+  worldRow.innerHTML = `<span class="nv-lab-world-label">Map size:</span>`;
+  for (const preset of ['small', 'medium', 'large'] as const) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'nv-lab-world-btn';
+    if (preset === worldPreset) btn.classList.add('active');
+    btn.textContent = preset[0]!.toUpperCase() + preset.slice(1);
+    btn.dataset['preset'] = preset;
+    btn.addEventListener('click', () => {
+      worldPreset = preset;
+      for (const ch of Array.from(worldRow.querySelectorAll('button'))) {
+        ch.classList.toggle('active', (ch as HTMLButtonElement).dataset['preset'] === preset);
+      }
+    });
+    worldRow.appendChild(btn);
+  }
+  root.appendChild(worldRow);
+
+  return root;
 }
 
 // ---------------------------------------------------------------------

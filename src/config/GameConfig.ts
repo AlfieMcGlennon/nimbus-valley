@@ -93,6 +93,46 @@ export interface WeatherConfig {
   extremeEventRateScale: number;
   /** Optional location label, used by ERA5 mode (v2C). Ignored in procedural. */
   locationLabel?: string;
+  /**
+   * Rework v1 — scheduled regime shifts. The climate's underlying parameters
+   * step-change at the listed ticks. Used to test how architectures adapt to
+   * unseen conditions. Empty / undefined = no shifts (stationary climate).
+   */
+  regimeShifts?: readonly RegimeShift[];
+}
+
+/**
+ * Rework v1 — a single climate regime shift. At `atTick`, the listed
+ * overrides are *added* to (tempBiasC, windAddMs) or *multiplied* with
+ * (precipScale) the running climate parameters. Multiple shifts stack
+ * cumulatively. Once applied, a shift is "permanent" for the rest of the
+ * run — the philosophy is that climates don't unshift.
+ *
+ * Rework v2 — when `rampOverTicks` is set, the parameter changes linearly
+ * interpolate from 0 to their target over `rampOverTicks` ticks instead of
+ * step-changing at `atTick`. This enables the "slow forcing" perturbation
+ * profile (gradual climate drift) alongside step-change shocks.
+ */
+export interface RegimeShift {
+  /** Tick at which the shift fires (or starts ramping). */
+  atTick: number;
+  /** Short label for chronicle + UI ("cold-bias", "storm-surge"). */
+  label: string;
+  /** Free-form description for the chronicle line. */
+  description: string;
+  /** Added to the mean temperature target (°C). Negative cools. */
+  tempBiasC?: number;
+  /** Multiplier on precipitation rain-drive. <1 dries, >1 wets. */
+  precipScale?: number;
+  /** Added to base wind speed (m/s). */
+  windAddMs?: number;
+  /**
+   * When set, the bias values are reached gradually over this many ticks
+   * starting at `atTick`. Step-change when undefined or 0. Useful for
+   * testing "slow drift" stress (gradual climate change) vs the default
+   * "single shock" framing.
+   */
+  rampOverTicks?: number;
 }
 
 /** RESERVED — Phase 1B will fill this in with archetype assignments and counts. */
@@ -185,11 +225,34 @@ export interface BrainTrainingConfig {
    * tick 0 (useful for tests that isolate raw brain behaviour).
    */
   warmupDays?: number;
+  /**
+   * Rework v2 — when true, the mentor supervises every learning brain for
+   * the ENTIRE run (no warmup end, no taper). Used by the training harness
+   * to keep agents alive while their brains learn from observations. Game
+   * runs leave this false / undefined.
+   */
+  indefiniteMentor?: boolean;
 }
 
 /** RESERVED — Phase 1D controls research direction. */
 export interface ResearchConfig {
   mode: ResearchMode;
+}
+
+/**
+ * Rework v1 — inter-village competition mechanics. The forecast market is
+ * the adversarial pressure that breaks convergence: each season's payouts
+ * are zero-sum across villages based on Brier skill. Disabled by default
+ * so tests and the original single-village mode keep their behaviour.
+ */
+export interface CompetitionConfig {
+  forecastMarket?: {
+    enabled: boolean;
+    /** Multiplier on (skill - mean_skill) per village when computing food payouts. */
+    k?: number;
+    /** Minimum samples an agent must have produced to count. */
+    minSamplesPerAgent?: number;
+  };
 }
 
 export interface PlayerConfig {
@@ -213,6 +276,8 @@ export interface GameConfig {
   population: PopulationConfig;
   brains: BrainAssignmentConfig;
   research: ResearchConfig;
+  /** Rework v1 — optional inter-village competition mechanics. */
+  competition?: CompetitionConfig;
   player: PlayerConfig;
   render: RenderConfig;
   /** Optional multi-settlement layout. If omitted, a single community spawns. */

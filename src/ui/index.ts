@@ -23,3 +23,4 @@ export * from './TechCelebration';
 export * from './AnalyticsPanel';
 export * from './ResearchPanel';
 export * from './RolesPanel';
+export * from './ScenarioSummary';

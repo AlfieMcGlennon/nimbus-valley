@@ -4,7 +4,30 @@
 
 ---
 
-## Current State: Phase 1D complete — tech tree, multi-settlement, victory; pixel/feel pass on top
+## Current State: Rework R1–R3 complete; user testing pending
+
+R1: reward-layer divergence through callings, player-choice tech tree, calling-specific sprite accessories. R2: scenarios curated to three (Stable Vale / Storm Coast / Twin Petri), each forcing a different kind of divergence. R3a: sandbox dashboard stripped to four essentials with a Researcher-view toggle hiding eight power-user panels. R3b: top-level tab nav makes the standalone `research-site/index.html` artefact the default landing; the sandbox tab lazy-boots the live simulation. Both toggle states persist in localStorage.
+
+**Entry-point structure (R3b):**
+
+```
+index.html
+├── #app-shell                    flex column, position: absolute inset 0
+│   ├── .nv-app-tabs              top, z-index 1600
+│   │   ├── nv-app-tab "Research note 01"  ── default
+│   │   └── nv-app-tab "Sandbox"
+│   └── .nv-app-tabbody           flex: 1
+│       ├── #research-pane        iframe → ./research-site/index.html
+│       └── #sandbox-pane
+│           └── #sandbox-root     ← mountStartScreen / startSession target
+└── #grain-layer                  z-index 2000
+```
+
+`main.ts.mountAppTabs()` wires the tab bar and lazy-boots `showStart()` the first time the sandbox tab is activated. `ensureSandboxRoot()` replaces the earlier `ensureAppShell()` so the sandbox mounts into its pane rather than the whole shell.
+
+## Earlier state: Phase 1D complete — tech tree, multi-settlement, victory; pixel/feel pass on top
+
+## Earlier state: Phase 1D complete — tech tree, multi-settlement, victory; pixel/feel pass on top
 
 Phase 1D (tagged `v0.1-phase1d`) landed per-community `TechTree` with six linear tiers, a research action + research building, dynamic `Observation` widening keyed off `unlockedTiers`, a Tier-4 shared-observation pool in `Observation.extensions`, multi-settlement support via `config.settlements`, a `HiveMindView` dashboard section, and a victory condition (all communities at Tier 6 + mean Brier ≤ 0.1). The `game_over` discriminated union now carries `extinction | player_ended | victory`.
 

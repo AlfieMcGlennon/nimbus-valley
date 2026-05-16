@@ -19,6 +19,7 @@ import {
   type TechNode,
 } from '@/simulation';
 
+import { buildGoalPicker } from './GoalPicker';
 import { ensureStyles } from './styles';
 import { instrumentSprite } from '@/scenes/pixelArt';
 
@@ -66,7 +67,7 @@ export function mountTechCelebration(
   let resumeSpeed = engine.getSpeed();
   let activeCleanup: (() => void) | null = null;
 
-  const open = (node: TechNode): void => {
+  const open = (node: TechNode, communityId?: string): void => {
     const meta = NODE_META[node];
     if (!meta) return;
     // Pause the engine until the player dismisses.
@@ -77,6 +78,8 @@ export function mountTechCelebration(
     }
     // Replace any in-flight overlay before opening a new one.
     if (activeCleanup) activeCleanup();
+    const community = communityId ? engine.communities.get(communityId) : undefined;
+    const playerMode = config.research?.mode === 'player';
 
     const scrim = document.createElement('div');
     scrim.className = 'nv-tech-celebration-scrim';
@@ -156,12 +159,6 @@ export function mountTechCelebration(
       panel.appendChild(details);
     }
 
-    const resume = document.createElement('button');
-    resume.className = 'nv-tech-celebration-resume';
-    resume.type = 'button';
-    resume.textContent = 'Resume the Valley';
-    panel.appendChild(resume);
-
     const cleanup = (): void => {
       scrim.remove();
       if (pauseLatched) {
@@ -172,6 +169,26 @@ export function mountTechCelebration(
       if (activeCleanup === cleanup) activeCleanup = null;
     };
     activeCleanup = cleanup;
+
+    // In player-choice mode, embed the goal picker so the player chooses
+    // what to pursue next BEFORE the engine resumes. The picker calls
+    // cleanup() once a choice is made.
+    if (playerMode && community) {
+      const picker = buildGoalPicker(community, {
+        title: 'What shall the village pursue next?',
+        subtitle: 'Pick a focus — RP banks here until you decide.',
+        hideDefer: false,
+        onPick: () => cleanup(),
+        onDefer: () => cleanup(),
+      });
+      panel.appendChild(picker);
+    }
+
+    const resume = document.createElement('button');
+    resume.className = 'nv-tech-celebration-resume';
+    resume.type = 'button';
+    resume.textContent = playerMode ? 'Close (decide later)' : 'Resume the Valley';
+    panel.appendChild(resume);
     resume.addEventListener('click', cleanup);
     const keyHandler = (e: KeyboardEvent): void => {
       if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') {
@@ -183,7 +200,7 @@ export function mountTechCelebration(
   };
 
   const unsub = engine.events.on('tech_unlocked', (ev) => {
-    if (ev.node) open(ev.node as TechNode);
+    if (ev.node) open(ev.node as TechNode, ev.communityId);
   });
 
   return () => {

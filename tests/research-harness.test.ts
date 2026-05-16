@@ -16,10 +16,10 @@ import { resolve } from 'node:path';
 import {
   DEFAULT_GAME_CONFIG,
   WORLD_SIZE_PRESETS,
+  type BrainType,
   type GameConfig,
 } from '@/config';
 import { SimulationEngine, type Season, type TechNode } from '@/simulation';
-import type { BrainType } from '@/brains';
 
 const shouldRun = process.env.RESEARCH_HARNESS === '1';
 const maybeDescribe = shouldRun ? describe : describe.skip;
@@ -98,7 +98,6 @@ function runOne(brain: BrainType, tierSetup: { tier: number; nodes: TechNode[] }
   // represents that season's skill, not a running mean over the whole run.
   // We achieve this by tracking baseline values per season-end and reporting
   // the delta.
-  let seasonStart = 0;
   let currentSeasonIndex = 0;
 
   for (let year = 0; year < YEARS_PER_RUN; year++) {
@@ -144,7 +143,6 @@ function runOne(brain: BrainType, tierSetup: { tier: number; nodes: TechNode[] }
       }
 
       currentSeasonIndex += 1;
-      seasonStart = engine.tick;
     }
   }
 

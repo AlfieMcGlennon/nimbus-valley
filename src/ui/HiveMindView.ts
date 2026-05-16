@@ -16,17 +16,44 @@
 // from Village B at day 80 when the second one unlocked the barometer".
 
 import type { Community, SimulationEngine } from '@/simulation';
+import {
+  architecturePalette,
+  architectureSigilSVG,
+  ARCHITECTURE_PALETTE,
+} from '@/data';
+import type { BrainType } from '@/config';
 
 import { ensureStyles } from './styles';
 
 const SPARK_LENGTH = 30; // ~30 in-game days of history per community
-const BRAIN_COLOURS: Record<string, string> = {
-  rule_based:   '#c2c2c2',
-  q_learning:   '#7aa6c2',
-  neural_net:   '#c2a06a',
-  evolutionary: '#9bc27a',
-  ppo:          '#c27a9b',
-};
+
+/**
+ * Look up a brain type's primary colour from the shared palette. Defaults to
+ * a neutral grey when the brain type isn't in the canonical set.
+ */
+function brainColour(type: string): string {
+  return (ARCHITECTURE_PALETTE as Record<string, { primary: string } | undefined>)[type]?.primary
+    ?? '#8a8a8a';
+}
+
+/**
+ * Pick the architecture identity for a community by examining its agents'
+ * brain types. Returns the dominant (most-common) brain type — for the
+ * v2 framing where each village is one architecture, this is unambiguous.
+ */
+function dominantBrainType(c: Community): BrainType | null {
+  const counts = new Map<BrainType, number>();
+  for (const a of c.allAgents()) {
+    const t = a.brain.type;
+    counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  let best: BrainType | null = null;
+  let bestN = 0;
+  for (const [t, n] of counts) {
+    if (n > bestN) { best = t; bestN = n; }
+  }
+  return best;
+}
 
 export function mountHiveMindView(host: HTMLElement, engine: SimulationEngine): () => void {
   ensureStyles();
@@ -116,9 +143,25 @@ function buildCommunityCard(
   const card = document.createElement('div');
   card.className = 'nv-hivemind-card';
 
-  // Header row: village name + population
+  // v2 — tint the card by the dominant architecture's palette so villages
+  // are visually distinct at a glance, matching the Civ-VI radar / Northgard
+  // colour-identity pattern.
+  const dom = dominantBrainType(c);
+  if (dom) {
+    const palette = architecturePalette(dom);
+    card.style.borderLeft = `3px solid ${palette.accent}`;
+    card.style.background = palette.tintBg;
+  }
+
+  // Header row: sigil + village name + architecture name + population
   const header = document.createElement('div');
   header.className = 'nv-hivemind-card-header';
+  if (dom) {
+    const sigil = document.createElement('span');
+    sigil.className = 'nv-hivemind-card-sigil';
+    sigil.innerHTML = architectureSigilSVG(dom, 22);
+    header.appendChild(sigil);
+  }
   const name = document.createElement('span');
   name.className = 'nv-hivemind-card-name';
   name.textContent = c.name;
@@ -128,6 +171,15 @@ function buildCommunityCard(
   header.appendChild(name);
   header.appendChild(pop);
   card.appendChild(header);
+
+  // Architecture subtitle (e.g. "Rule-based — A fixed seasonal prior...")
+  if (dom) {
+    const palette = architecturePalette(dom);
+    const subtitle = document.createElement('div');
+    subtitle.className = 'nv-hivemind-card-arch';
+    subtitle.textContent = `${palette.shortName} — ${palette.tagline}`;
+    card.appendChild(subtitle);
+  }
 
   // Tier progress
   const tierLine = document.createElement('div');
@@ -145,7 +197,9 @@ function buildCommunityCard(
   tierLine.appendChild(tierBar);
   card.appendChild(tierLine);
 
-  // Skill headline + sparkline
+  // Adaptation Δ headline — change in skill over the last 30 days of
+  // history. This is the v2 framing: "how fast are they changing" matters
+  // more than "where are they". Skill is shown as a smaller secondary metric.
   const living = c.livingAgents();
   let compSum = 0;
   let n = 0;
@@ -157,10 +211,26 @@ function buildCommunityCard(
     }
   }
   const skill = n > 0 ? compSum / n : 0;
+  const earliest = history.length > 0 ? history[0]! : skill;
+  const latest = history.length > 0 ? history[history.length - 1]! : skill;
+  const delta = latest - earliest;
+  const adaptClass =
+    delta > 0.005 ? 'nv-hivemind-adapt up'
+    : delta < -0.005 ? 'nv-hivemind-adapt down'
+    : 'nv-hivemind-adapt flat';
+
+  const adaptLine = document.createElement('div');
+  adaptLine.className = 'nv-hivemind-adaptline';
+  const sign = delta >= 0 ? '+' : '';
+  adaptLine.innerHTML =
+    `<span class="${adaptClass}">${sign}${(delta * 100).toFixed(1)}%</span>` +
+    `<span class="nv-hivemind-adapt-sub">adaptation Δ over last ${history.length || 0} days</span>`;
+  card.appendChild(adaptLine);
+
   const skillLine = document.createElement('div');
   skillLine.className = 'nv-hivemind-skill';
   skillLine.innerHTML =
-    `<span class="nv-hivemind-skill-headline">Skill ${Math.round(skill * 100)}%</span>` +
+    `<span class="nv-hivemind-skill-secondary">Current skill ${Math.round(skill * 100)}%</span>` +
     (n > 0 ? `<span class="nv-hivemind-skill-sub">${n} predictors</span>` : '');
   card.appendChild(skillLine);
 
@@ -174,7 +244,7 @@ function buildCommunityCard(
     for (const a of living) {
       const dot = document.createElement('span');
       dot.className = 'nv-hivemind-brain-dot';
-      dot.style.background = BRAIN_COLOURS[a.brain.type] ?? '#888';
+      dot.style.background = brainColour(a.brain.type);
       dot.title = a.brain.type;
       brainRow.appendChild(dot);
     }

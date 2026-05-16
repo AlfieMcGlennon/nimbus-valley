@@ -10,16 +10,19 @@ import {
 } from '@/simulation';
 
 describe('TechTree branching (sweep3/4)', () => {
-  it('starts at innate with thermometer as the first goal', () => {
+  it('starts at innate with no goal until the player picks one', () => {
     const log = new ResearchLog('c1');
     expect(log.unlocked.has('innate')).toBe(true);
-    expect(log.currentGoal).toBe('thermometer');
+    expect(log.currentGoal).toBe(null);
     expect(log.currentTier).toBe(0);
+    // thermometer is the only T1 choice — picking it is the canonical first move.
+    expect(log.availableChoices()).toEqual(['thermometer']);
   });
 
   it('after thermometer, both precipwind and barometer become available choices', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c1');
+    log.setGoal('thermometer');
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     expect(log.unlocked.has('thermometer')).toBe(true);
     const choices = log.availableChoices();
@@ -29,6 +32,7 @@ describe('TechTree branching (sweep3/4)', () => {
   it('station requires both precipwind and barometer', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c1');
+    log.setGoal('thermometer');
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     // With only precipwind, station should not be available.
     log.setGoal('precipwind');
@@ -44,6 +48,7 @@ describe('TechTree branching (sweep3/4)', () => {
   it('communication requires both station and pattern_analysis', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c1');
+    log.setGoal('thermometer');
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     log.setGoal('precipwind'); log.contribute(NODE_COST_TICKS.precipwind, bus, 0);
     log.setGoal('barometer');  log.contribute(NODE_COST_TICKS.barometer, bus, 0);
@@ -58,6 +63,7 @@ describe('TechTree branching (sweep3/4)', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c1');
     // Drive everything along the linear endgame path.
+    log.setGoal('thermometer');
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     log.setGoal('precipwind'); log.contribute(NODE_COST_TICKS.precipwind, bus, 0);
     log.setGoal('barometer');  log.contribute(NODE_COST_TICKS.barometer, bus, 0);
@@ -80,6 +86,7 @@ describe('TechTree branching (sweep3/4)', () => {
     const fired = vi.fn();
     bus.on('tech_unlocked', fired);
     const log = new ResearchLog('c1');
+    log.setGoal('thermometer');
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     expect(fired).toHaveBeenCalled();
     expect(fired.mock.calls[0]![0].node).toBe('thermometer');
@@ -96,6 +103,7 @@ describe('TechTree branching (sweep3/4)', () => {
   it('unlockedTiersFor is non-contiguous when only one branch is researched', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c1');
+    log.setGoal('thermometer');
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     log.setGoal('barometer');
     log.contribute(NODE_COST_TICKS.barometer, bus, 0);
@@ -109,6 +117,7 @@ describe('TechTree branching (sweep3/4)', () => {
   it('snapshot round-trips unlocked set + current goal + progress', () => {
     const bus = new EventBus();
     const log = new ResearchLog('c1');
+    log.setGoal('thermometer');
     log.contribute(NODE_COST_TICKS.thermometer, bus, 0);
     log.setGoal('barometer');
     log.contribute(100, bus, 10);

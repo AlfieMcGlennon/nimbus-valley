@@ -16,8 +16,10 @@ import {
   mountChronicleToast,
   mountDashboard,
   mountGameOverOverlay,
+  mountHiveMindView,
   mountHud,
   mountRosterSidebar,
+  mountScenarioSummary,
   mountShell,
   mountStartScreen,
   mountTechCelebration,
@@ -25,12 +27,34 @@ import {
   mountWeatherEffects,
   type StartResult,
 } from '@/ui';
+import { SCENARIOS } from '@/ui/StartScreen';
 
 let teardownCurrentSession: (() => void) | null = null;
 
-function ensureAppShell(): HTMLElement {
-  const root = document.getElementById('app-shell');
-  if (!root) throw new Error('missing #app-shell');
+// R3b — Twin-track app shell. The default landing is the research-site
+// artefact (loaded via iframe from ./research-site/index.html). The sandbox
+// tab hosts the live simulation. State persists in localStorage so the
+// player's last-used tab is the one that opens on reload.
+type AppTab = 'research' | 'sandbox';
+const TAB_STORAGE_KEY = 'nv-app-tab';
+
+function readTabState(): AppTab {
+  try {
+    const v = localStorage.getItem(TAB_STORAGE_KEY);
+    return v === 'sandbox' ? 'sandbox' : 'research';
+  } catch {
+    return 'research';
+  }
+}
+function writeTabState(t: AppTab): void {
+  try { localStorage.setItem(TAB_STORAGE_KEY, t); } catch { /* ignore */ }
+}
+
+let appTabState: { switchTo: (t: AppTab) => void } | null = null;
+
+function ensureSandboxRoot(): HTMLElement {
+  const root = document.getElementById('sandbox-root');
+  if (!root) throw new Error('missing #sandbox-root');
   while (root.firstChild) root.removeChild(root.firstChild);
   return root;
 }
@@ -40,7 +64,9 @@ function showStart(
 ): void {
   teardownCurrentSession?.();
   teardownCurrentSession = null;
-  const root = ensureAppShell();
+  // Make sure we're on the sandbox tab when showing the start screen.
+  appTabState?.switchTo('sandbox');
+  const root = ensureSandboxRoot();
   mountStartScreen(
     root,
     (result) => startSession(result),
@@ -55,7 +81,8 @@ function showStart(
 
 function startSession(result: StartResult): void {
   teardownCurrentSession?.();
-  const root = ensureAppShell();
+  appTabState?.switchTo('sandbox');
+  const root = ensureSandboxRoot();
 
   // Build the shell first — the game-root div lives inside it.
   const shell = mountShell(root, {
@@ -64,11 +91,18 @@ function startSession(result: StartResult): void {
   });
 
   // Attach the brain mix into the config so the engine spawns accordingly.
+  // Real game runs default to player-choice research mode — the player picks
+  // each unlock. Tests and headless runs use the autonomous default from
+  // GameConfig directly.
   const config: GameConfig = {
     ...result.config,
     brains: {
       ...result.config.brains,
       ...(result.brainMix ? { mix: result.brainMix } : {}),
+    },
+    research: {
+      ...result.config.research,
+      mode: result.config.research?.mode === 'autonomous' ? 'player' : result.config.research.mode,
     },
   };
 
@@ -116,6 +150,11 @@ function startSession(result: StartResult): void {
     }),
   );
   cleanups.push(attachChronicleDetectors(chronicle, engine));
+  // v2 — village comparison strip is the headline view, mounted permanently
+  // above the map. HiveMindView previously lived in the dashboard rail; it
+  // now sits in shell.villageStrip so the cross-village divergence is in
+  // primary view at all times.
+  cleanups.push(mountHiveMindView(shell.villageStrip, engine));
   cleanups.push(mountDashboard(shell.dashboard, engine, selection, chronicle));
   cleanups.push(mountWeatherEffects(shell.mapHost, engine));
   cleanups.push(mountChronicleToast(shell.mapHost, chronicle));
@@ -180,6 +219,101 @@ function startSession(result: StartResult): void {
     }),
   );
 
+  // ── Scenario hooks: baseline snapshot + skip-to-end + auto-summary ────
+  // Capture per-village baseline skill at end of year 2 (right before the
+  // perturbation profile fires). This is the reference point for the
+  // adaptation-Δ shown in the summary overlay.
+  if (result.scenarioId && result.totalYears) {
+    const baselineSkills = new Map<string, number>();
+    const ticksPerYear =
+      config.time.ticksPerDay * config.time.daysPerSeason * 4;
+    const baselineTick = 2 * ticksPerYear;
+    const totalTicks = result.totalYears * ticksPerYear;
+    const scenario = SCENARIOS.find((s) => s.id === result.scenarioId);
+    const scenarioName = scenario?.name ?? result.scenarioId;
+
+    const captureBaseline = (): void => {
+      if (baselineSkills.size > 0) return;
+      for (const c of engine.communities.values()) {
+        let sum = 0;
+        let n = 0;
+        for (const a of c.livingAgents()) {
+          const s = engine.predictions.agentSkill(a.id);
+          if (s.samples > 0) { sum += s.composite; n++; }
+        }
+        baselineSkills.set(c.id, n > 0 ? sum / n : 0);
+      }
+    };
+
+    let summaryOpened = false;
+    const openSummary = (): void => {
+      if (summaryOpened) return;
+      summaryOpened = true;
+      if (baselineSkills.size === 0) captureBaseline();
+      cleanups.push(
+        mountScenarioSummary(document.body, engine, {
+          scenarioId: result.scenarioId!,
+          scenarioName,
+          totalYears: result.totalYears!,
+          onRunAgain: () => {
+            const nextConfig: GameConfig = {
+              ...result.config,
+              world: { ...result.config.world, seed: Math.floor(Math.random() * 0x7fff_ffff) },
+            };
+            startSession({ ...result, config: nextConfig });
+          },
+          onChangeScenario: () => showStart(),
+        }, baselineSkills),
+      );
+    };
+
+    // Subscribe once for both the baseline snapshot and the auto-summary at end.
+    const tickUnsub = engine.events.on('tick', () => {
+      if (engine.tick >= baselineTick && baselineSkills.size === 0) {
+        captureBaseline();
+      }
+      if (engine.tick >= totalTicks && !summaryOpened) {
+        engine.setSpeed('paused');
+        openSummary();
+      }
+    });
+    cleanups.push(() => tickUnsub());
+
+    // Skip-to-end: fast-forward immediately. We pause the renderer, run
+    // engine.stepTicks in chunks so the page stays responsive, and open
+    // the summary when we reach the totalTicks mark.
+    if (result.skipToEnd) {
+      engine.setSpeed('paused');
+      const ffScrim = document.createElement('div');
+      ffScrim.className = 'nv-ff-scrim';
+      ffScrim.innerHTML =
+        '<div class="nv-ff-title">Fast-forwarding the run…</div>' +
+        '<div class="nv-ff-progress" id="nv-ff-progress">0%</div>';
+      document.body.appendChild(ffScrim);
+      const progressEl = ffScrim.querySelector('#nv-ff-progress') as HTMLElement | null;
+      const chunkTicks = ticksPerYear; // step one game-year at a time
+      const stepChunk = (): void => {
+        if (engine.tick >= totalTicks) {
+          ffScrim.remove();
+          openSummary();
+          return;
+        }
+        const remaining = Math.min(chunkTicks, totalTicks - engine.tick);
+        engine.stepTicks(remaining);
+        if (engine.tick >= baselineTick && baselineSkills.size === 0) {
+          captureBaseline();
+        }
+        if (progressEl) {
+          const pct = Math.min(100, Math.round((engine.tick / totalTicks) * 100));
+          progressEl.textContent = `${pct}%`;
+        }
+        // Yield to the event loop so the progress text repaints.
+        setTimeout(stepChunk, 0);
+      };
+      setTimeout(stepChunk, 50);
+    }
+  }
+
   // Debug handle on globalThis.
   (globalThis as unknown as {
     nv: {
@@ -200,5 +334,82 @@ function startSession(result: StartResult): void {
   };
 }
 
-// Boot.
-showStart();
+// Boot — install the tab shell first, then the default tab lands.
+mountAppTabs();
+
+function mountAppTabs(): void {
+  const shellRoot = document.getElementById('app-shell');
+  if (!shellRoot) throw new Error('missing #app-shell');
+  while (shellRoot.firstChild) shellRoot.removeChild(shellRoot.firstChild);
+
+  // ── Tab bar ──────────────────────────────────────────────────────────
+  const tabBar = document.createElement('div');
+  tabBar.className = 'nv-app-tabs';
+
+  const researchTab = document.createElement('button');
+  researchTab.type = 'button';
+  researchTab.className = 'nv-app-tab';
+  researchTab.innerHTML = '<span class="nv-app-tab-eyebrow">Research note 01</span><span class="nv-app-tab-name">Five architectures, one signal</span>';
+  tabBar.appendChild(researchTab);
+
+  const sandboxTab = document.createElement('button');
+  sandboxTab.type = 'button';
+  sandboxTab.className = 'nv-app-tab';
+  sandboxTab.innerHTML = '<span class="nv-app-tab-eyebrow">Sandbox</span><span class="nv-app-tab-name">Run the valley yourself</span>';
+  tabBar.appendChild(sandboxTab);
+
+  shellRoot.appendChild(tabBar);
+
+  // ── Tab content panes ────────────────────────────────────────────────
+  const tabContent = document.createElement('div');
+  tabContent.className = 'nv-app-tabbody';
+  shellRoot.appendChild(tabContent);
+
+  const researchPane = document.createElement('div');
+  researchPane.className = 'nv-app-pane';
+  researchPane.id = 'research-pane';
+  const iframe = document.createElement('iframe');
+  iframe.src = './research-site/index.html';
+  iframe.title = 'Nimbus Valley — research note';
+  iframe.className = 'nv-app-iframe';
+  researchPane.appendChild(iframe);
+  tabContent.appendChild(researchPane);
+
+  const sandboxPane = document.createElement('div');
+  sandboxPane.className = 'nv-app-pane';
+  sandboxPane.id = 'sandbox-pane';
+  const sandboxRoot = document.createElement('div');
+  sandboxRoot.id = 'sandbox-root';
+  sandboxPane.appendChild(sandboxRoot);
+  tabContent.appendChild(sandboxPane);
+
+  // ── Tab switching ────────────────────────────────────────────────────
+  let current: AppTab = readTabState();
+  let sandboxBooted = false;
+
+  const switchTo = (to: AppTab): void => {
+    current = to;
+    writeTabState(to);
+    if (to === 'research') {
+      researchPane.classList.add('active');
+      sandboxPane.classList.remove('active');
+      researchTab.setAttribute('data-active', 'true');
+      sandboxTab.setAttribute('data-active', 'false');
+    } else {
+      researchPane.classList.remove('active');
+      sandboxPane.classList.add('active');
+      researchTab.setAttribute('data-active', 'false');
+      sandboxTab.setAttribute('data-active', 'true');
+      if (!sandboxBooted) {
+        sandboxBooted = true;
+        showStart();
+      }
+    }
+  };
+  appTabState = { switchTo };
+
+  researchTab.addEventListener('click', () => switchTo('research'));
+  sandboxTab.addEventListener('click', () => switchTo('sandbox'));
+
+  switchTo(current);
+}

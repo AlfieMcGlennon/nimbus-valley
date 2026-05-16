@@ -180,6 +180,29 @@ export interface ProceduralWeatherInit {
   extremeEventRateScale: number;
   /** How many ticks make up a game day. Needed to convert day-scale streaks. */
   ticksPerDay: number;
+  /** Rework v1 — optional scheduled regime shifts. Cumulative + permanent. */
+  regimeShifts?: readonly RegimeShiftSpec[];
+}
+
+/**
+ * Rework v1 — climate regime shift specification. Provider-local mirror of
+ * the GameConfig `RegimeShift` (kept here so the provider stays decoupled
+ * from `@/config`). Engine constructs from config and passes through.
+ */
+export interface RegimeShiftSpec {
+  atTick: number;
+  label: string;
+  description: string;
+  tempBiasC?: number;
+  precipScale?: number;
+  windAddMs?: number;
+  /**
+   * Rework v2 — when > 0, additive biases (tempBiasC, windAddMs) ramp
+   * linearly from 0 to their target over this many ticks starting at
+   * `atTick`. Multiplicative bias (precipScale) applies at ramp completion.
+   * Undefined or 0 = step-change at `atTick` (original behaviour).
+   */
+  rampOverTicks?: number;
 }
 
 export class ProceduralWeatherProvider implements WeatherProvider {
@@ -209,6 +232,19 @@ export class ProceduralWeatherProvider implements WeatherProvider {
     intensity: number;
   }[] = [];
 
+  /**
+   * Rework v1 — scheduled regime shifts. The provider tracks which indices
+   * have fired and accumulates per-shift biases into the running totals.
+   */
+  private readonly regimeShifts: readonly RegimeShiftSpec[];
+  private appliedShiftIndices: Set<number> = new Set();
+  /** Rework v2 — for ramping shifts, the fraction of the ramp already applied. */
+  private rampedFraction: Map<number, number> = new Map();
+  private regimeTempBiasC = 0;
+  private regimePrecipScale = 1;
+  private regimeWindAddMs = 0;
+  private pendingRegimeShifts: RegimeShiftSpec[] = [];
+
   private currentTick = 0;
   private currentSeason: Season = 'spring';
   protected currentYearFraction = 0;
@@ -229,6 +265,7 @@ export class ProceduralWeatherProvider implements WeatherProvider {
     this.height = init.height;
     this.ticksPerDay = Math.max(1, init.ticksPerDay);
     this.extremeEventRateScale = Math.max(0, init.extremeEventRateScale);
+    this.regimeShifts = init.regimeShifts ?? [];
 
     const rngSeed = combineSeeds(init.seed, WEATHER_SEED_SALT);
     this.rng = mulberry32(rngSeed);
@@ -272,6 +309,45 @@ export class ProceduralWeatherProvider implements WeatherProvider {
     this.currentSeason = season;
     this.currentYearFraction = yearFraction;
     this.pendingTransitions = [];
+    this.pendingRegimeShifts = [];
+
+    // Apply any regime shifts whose schedule has come up. Cumulative — each
+    // shift's biases stack onto the running totals; once applied, never undone.
+    // Step-change shifts apply once at atTick. Ramped shifts apply additive
+    // biases (tempBiasC, windAddMs) in equal slices each tick over the ramp;
+    // multiplicative precipScale applies once at ramp completion.
+    for (let i = 0; i < this.regimeShifts.length; i++) {
+      if (this.appliedShiftIndices.has(i)) continue;
+      const shift = this.regimeShifts[i]!;
+      if (tick < shift.atTick) continue;
+
+      const ramp = shift.rampOverTicks ?? 0;
+      if (ramp <= 0) {
+        if (shift.tempBiasC !== undefined) this.regimeTempBiasC += shift.tempBiasC;
+        if (shift.precipScale !== undefined) this.regimePrecipScale *= shift.precipScale;
+        if (shift.windAddMs !== undefined) this.regimeWindAddMs += shift.windAddMs;
+        this.appliedShiftIndices.add(i);
+        this.pendingRegimeShifts.push(shift);
+      } else {
+        const elapsed = tick - shift.atTick;
+        const targetFraction = Math.min(1, elapsed / ramp);
+        const appliedFraction = this.rampedFraction.get(i) ?? 0;
+        if (appliedFraction === 0) {
+          // First tick the ramp is touching — surface it for chronicle.
+          this.pendingRegimeShifts.push(shift);
+        }
+        const deltaFraction = targetFraction - appliedFraction;
+        if (deltaFraction > 0) {
+          if (shift.tempBiasC !== undefined) this.regimeTempBiasC += shift.tempBiasC * deltaFraction;
+          if (shift.windAddMs !== undefined) this.regimeWindAddMs += shift.windAddMs * deltaFraction;
+          this.rampedFraction.set(i, targetFraction);
+        }
+        if (targetFraction >= 1) {
+          if (shift.precipScale !== undefined) this.regimePrecipScale *= shift.precipScale;
+          this.appliedShiftIndices.add(i);
+        }
+      }
+    }
 
     this.advanceRegionalState(season, yearFraction);
     this.populatePerTileFields();
@@ -372,6 +448,17 @@ export class ProceduralWeatherProvider implements WeatherProvider {
   }[] {
     const drained = this.pendingTransitions;
     this.pendingTransitions = [];
+    return drained;
+  }
+
+  /**
+   * Rework v1 — regime shifts that fired in the most recent step. The engine
+   * drains and emits `regime_shift` events. Cleared on read like the extreme
+   * transitions above. Returns the shift specs verbatim.
+   */
+  drainRegimeShiftTransitions(): readonly RegimeShiftSpec[] {
+    const drained = this.pendingRegimeShifts;
+    this.pendingRegimeShifts = [];
     return drained;
   }
 
@@ -484,9 +571,13 @@ export class ProceduralWeatherProvider implements WeatherProvider {
 
   private populatePerTileFields(): void {
     const climate = SEASON_CLIMATE[this.currentSeason];
+    // Regime shifts apply additive temperature bias on top of the seasonal
+    // climate baseline — a step-change in the mean. The AR(1) anomaly tracks
+    // to this new baseline naturally over a few ticks.
     const regionalTemp = climate.meanTempC +
       seasonalTempCurve(this.currentSeason) +
-      this.regionalState.tempAnomalyC;
+      this.regionalState.tempAnomalyC +
+      this.regimeTempBiasC;
     const regionalPressure = this.regionalState.pressureAnomalyHpa;
     const regionalHumidity = this.regionalState.humidity;
 
@@ -501,8 +592,11 @@ export class ProceduralWeatherProvider implements WeatherProvider {
     // pressure days clamp to 0 — this is the "dry regime" filter after
     // playtest feedback asked for real dry spells.
     const DRY_BIAS = 0.32;
+    // Regime shifts apply a multiplier on the rain drive — values < 1 push
+    // the system toward a drier regime; > 1 toward wetter.
     const regionalRainDrive = clamp01(
-      regionalHumidity * 0.8 - regionalPressure / 28 + z500RainBoost - DRY_BIAS,
+      (regionalHumidity * 0.8 - regionalPressure / 28 + z500RainBoost - DRY_BIAS) *
+        this.regimePrecipScale,
     );
     // Linear ramp-in so the transition from "no rain" to "rain possible"
     // isn't a sharp cliff.
@@ -514,8 +608,10 @@ export class ProceduralWeatherProvider implements WeatherProvider {
         ? regionalRainDrive / DRY_REGIME_CEIL
         : 1;
 
-    const windU = Math.cos(this.regionalState.windDirectionRad) * this.regionalState.windBaseMs;
-    const windV = Math.sin(this.regionalState.windDirectionRad) * this.regionalState.windBaseMs;
+    // Wind base = AR(1) baseline + regime shift addition (e.g. "storm-surge").
+    const effectiveWindBase = Math.max(0, this.regionalState.windBaseMs + this.regimeWindAddMs);
+    const windU = Math.cos(this.regionalState.windDirectionRad) * effectiveWindBase;
+    const windV = Math.sin(this.regionalState.windDirectionRad) * effectiveWindBase;
 
     // Sample local noise per tile with the accumulated advection offset so
     // features drift with the wind rather than teleporting each tick.

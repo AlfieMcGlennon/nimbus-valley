@@ -185,6 +185,59 @@ export class PPOBrain implements BrainInterface {
     }
   }
 
+  /**
+   * Rework v2 — behaviour cloning from a mentor action. PPO's on-policy
+   * rollouts won't fill during apprenticeship (decideAction isn't called),
+   * so without this hook the actor network would never train. We run a
+   * single supervised step on the actor: cross-entropy loss against the
+   * mentor's one-hot action. Gradient on logits = softmax(logits) − one_hot.
+   * The critic gets no signal here — that's fine, it picks up rewards
+   * during off-mentor play later. Also stash the action in our own state
+   * so any subsequent rollout/inspector reads see the action taken.
+   */
+  recordExternalAction(action: Action, observation: Observation): void {
+    const enc = Float32Array.from(encodeObservation(observation));
+    const actionIdx = (() => {
+      // Match Action to canonical index; -1 if not canonical (non-canonical
+      // actions like research/read_instrument don't have a logit slot).
+      for (let i = 0; i < CANONICAL_ACTIONS.length; i++) {
+        const c = CANONICAL_ACTIONS[i]!;
+        if (c.kind !== action.kind) continue;
+        if (c.kind === 'move' && action.kind === 'move') {
+          if (c.dx === action.dx && c.dy === action.dy) return i;
+        } else if (c.kind === 'gather' && action.kind === 'gather') {
+          if (c.resource === action.resource) return i;
+        } else if (c.kind === 'build' && action.kind === 'build') {
+          if (c.building === action.building) return i;
+        } else {
+          return i;
+        }
+      }
+      return -1;
+    })();
+    if (actionIdx < 0) {
+      // Non-canonical mentor action (e.g. research). Skip the BC step but
+      // still mark the action so inspection reads it.
+      this.lastAction = action;
+      return;
+    }
+    // Forward → softmax → cross-entropy gradient → backward.
+    const logits = this.actor.forward(enc);
+    const probs = softmax(Float32Array.from(logits));
+    const dLogits = new Float32Array(ACTION_DIM);
+    for (let i = 0; i < ACTION_DIM; i++) {
+      dLogits[i] = probs[i]! - (i === actionIdx ? 1 : 0);
+    }
+    this.actor.backwardFromOutputGrad(enc, dLogits, this.actorLr);
+    // Update our own state so the inspector + subsequent learn() see this.
+    this.lastEncoded = enc;
+    this.lastObs = observation;
+    this.lastPolicy = probs;
+    this.lastAction = action;
+    this.lastActionIdx = actionIdx;
+    this.lastLogprob = Math.log(Math.max(1e-9, probs[actionIdx]!));
+  }
+
   getInspectionData(): BrainInspectionData {
     const data: BrainInspectionData = { brainType: this.type };
     data.lastAction = this.lastAction;

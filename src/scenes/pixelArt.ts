@@ -712,7 +712,64 @@ export function villagerSprite(
     ctx.fillRect(3, 15, 3, 1);
     ctx.fillRect(7, 15, 2, 1);
   }
+
+  // Calling accessory — small object held to the right of the body so the
+  // archetype's calling reads at a glance: wood bundle for Survivor, walking
+  // stick for Pioneer, horn for Communicator, book for Scholar, thermometer
+  // for Forecaster.
+  drawCallingAccessory(ctx, archetype, bob);
+
   return canvas;
+}
+
+function drawCallingAccessory(
+  ctx: CanvasRenderingContext2D,
+  archetype: ArchetypeKey,
+  bob: number,
+): void {
+  switch (archetype) {
+    case 'cautious': {
+      // Wood bundle (Survivor) — small brown block with a darker strap.
+      ctx.fillStyle = '#7a4a22';
+      ctx.fillRect(10, 9 + bob, 2, 2);
+      ctx.fillStyle = '#3a2010';
+      ctx.fillRect(10, 10 + bob, 2, 1);
+      return;
+    }
+    case 'explorer': {
+      // Walking stick (Pioneer) — tall thin pole.
+      ctx.fillStyle = '#5a3a18';
+      ctx.fillRect(10, 8 + bob, 1, 6);
+      ctx.fillStyle = '#cf9952';
+      ctx.fillRect(10, 8 + bob, 1, 1);
+      return;
+    }
+    case 'social': {
+      // Horn (Communicator) — brass cone flaring outward.
+      ctx.fillStyle = '#d4a256';
+      ctx.fillRect(10, 9 + bob, 1, 1);
+      ctx.fillRect(10, 10 + bob, 2, 1);
+      ctx.fillStyle = '#f0c878';
+      ctx.fillRect(11, 10 + bob, 1, 1);
+      return;
+    }
+    case 'industrious': {
+      // Book (Scholar) — small rectangle with a coloured spine.
+      ctx.fillStyle = '#3a2818';
+      ctx.fillRect(10, 9 + bob, 2, 2);
+      ctx.fillStyle = '#b53a3a';
+      ctx.fillRect(10, 9 + bob, 1, 2);
+      return;
+    }
+    case 'analytical': {
+      // Thermometer (Forecaster) — silver tube with a red bulb at the tip.
+      ctx.fillStyle = '#c5c8d0';
+      ctx.fillRect(10, 9 + bob, 1, 4);
+      ctx.fillStyle = '#d04040';
+      ctx.fillRect(10, 12 + bob, 1, 1);
+      return;
+    }
+  }
 }
 
 const ARCHETYPE_BODY: Record<ArchetypeKey, string> = {

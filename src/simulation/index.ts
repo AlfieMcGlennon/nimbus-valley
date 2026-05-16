@@ -22,4 +22,5 @@ export * from './Reward';
 export * from './TechTree';
 export * from './Visibility';
 export * from './Instruments';
+export * from './ForecastMarket';
 export * from './SimulationEngine';

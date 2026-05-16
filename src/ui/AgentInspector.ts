@@ -10,7 +10,7 @@
 
 import type { SimulationEngine, Agent, MemoryEntry } from '@/simulation';
 import { ROLE_COLOURS, ROLE_DESCRIPTIONS, ROLE_GLYPHS, ROLE_LABELS } from '@/simulation';
-import { ARCHETYPES, type ArchetypeId, TRAIT_NAMES } from '@/data';
+import { ARCHETYPES, type ArchetypeId, TRAIT_NAMES, callingDef } from '@/data';
 
 import { ensureStyles } from './styles';
 import type { SelectionStore } from './selection';
@@ -93,6 +93,7 @@ export function mountAgentInspector(
     container.style.display = 'block';
 
     const archetype = ARCHETYPES[agent.archetype as ArchetypeId];
+    const calling = callingDef(agent.archetype);
     const winters = agent.wintersSurvived;
     const winterNote = winters > 0
       ? ` · ${winters} winter${winters === 1 ? '' : 's'} behind them`
@@ -102,8 +103,9 @@ export function mountAgentInspector(
       ? ` · Gen ${agent.generation}${agent.inheritedFrom ? ` (after ${agent.inheritedFrom})` : ''}`
       : '';
     heading.textContent = `${agent.name}`;
+    const callingLabel = `${calling.glyph} ${calling.displayName}`;
     subtitle.textContent = archetype
-      ? `${archetype.displayName}${winterNote}${generationNote}${activity}${agent.alive ? '' : ` — dead (${agent.deathCause})`}`
+      ? `${callingLabel}${winterNote}${generationNote}${activity}${agent.alive ? '' : ` — dead (${agent.deathCause})`}`
       : agent.alive
         ? `alive${winterNote}${generationNote}${activity}`
         : `dead (${agent.deathCause})`;
@@ -314,6 +316,13 @@ function renderBrain(root: HTMLElement, agent: Agent, currentTick: number): void
   const detail = inspect.detail;
   if (!detail) return;
 
+  // ---- Behaviour layer ----
+  // Rolling 200-tick action share — what is this agent ACTUALLY doing
+  // recently? This is the v2 behavioural-drift surface: under stress, an
+  // adapter's bars look different from a non-adapter's. The viewer sees
+  // the divergence as a shape, not a number.
+  renderBehaviour(root, agent);
+
   // ---- Internals layer ----
   // Q-tables, MLP outputs, policy probabilities, fitness — the raw view.
   // Closed by default; opening this is an opt-in for ML-curious players.
@@ -404,6 +413,60 @@ function renderBrain(root: HTMLElement, agent: Agent, currentTick: number): void
     renderScoredList(root, 'Linear scores', d.topScores.map((a) => ({ label: a.action, value: a.score })));
     return;
   }
+}
+
+/**
+ * Render the agent's rolling action share as horizontal bars per role
+ * category. Pulls directly from the RoleTracker's 200-tick window. The
+ * v2 framing: behavioural drift is the show. The bars are the show.
+ */
+function renderBehaviour(root: HTMLElement, agent: Agent): void {
+  const shares = agent.roles.shares();
+  const sampleCount = agent.roles.sampleCount;
+  const wrapper = document.createElement('div');
+  wrapper.className = 'nv-brain-behaviour';
+  const header = document.createElement('div');
+  header.className = 'nv-brain-behaviour-header';
+  header.innerHTML =
+    `<span>Recent actions</span>` +
+    `<span class="nv-brain-behaviour-meta">${sampleCount} tick${sampleCount === 1 ? '' : 's'} of history</span>`;
+  wrapper.appendChild(header);
+
+  const ROLE_LABEL_BARS: { role: keyof typeof shares; label: string }[] = [
+    { role: 'farmer',          label: 'Tending fields' },
+    { role: 'builder',         label: 'Building / wood' },
+    { role: 'explorer',        label: 'Moving / exploring' },
+    { role: 'scholar',         label: 'Researching' },
+    { role: 'weather_watcher', label: 'Reading instruments' },
+    { role: 'communicator',    label: 'Sharing observations' },
+    { role: 'generalist',      label: 'Other / idle' },
+  ];
+  const list = document.createElement('div');
+  list.className = 'nv-brain-behaviour-bars';
+  for (const row of ROLE_LABEL_BARS) {
+    const share = shares[row.role] ?? 0;
+    if (share <= 0 && row.role !== 'generalist') continue; // skip zero rows except idle
+    const lineEl = document.createElement('div');
+    lineEl.className = 'nv-brain-behaviour-row';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'nv-brain-behaviour-label';
+    labelEl.textContent = row.label;
+    const barEl = document.createElement('div');
+    barEl.className = 'nv-brain-behaviour-bar';
+    const fillEl = document.createElement('div');
+    fillEl.className = 'nv-brain-behaviour-fill';
+    fillEl.style.width = `${Math.round(share * 100)}%`;
+    barEl.appendChild(fillEl);
+    const pctEl = document.createElement('span');
+    pctEl.className = 'nv-brain-behaviour-pct';
+    pctEl.textContent = `${Math.round(share * 100)}%`;
+    lineEl.appendChild(labelEl);
+    lineEl.appendChild(barEl);
+    lineEl.appendChild(pctEl);
+    list.appendChild(lineEl);
+  }
+  wrapper.appendChild(list);
+  root.appendChild(wrapper);
 }
 
 function renderScoredList(

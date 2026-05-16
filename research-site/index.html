@@ -3,179 +3,336 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Five learning architectures, one weather signal · Nimbus Valley</title>
+  <title>Five ways to read a changing world · Nimbus Valley</title>
+  <meta name="description" content="A small simulation of five learning architectures handling the same uncertain climate — and what it suggests about how decision-makers metabolise imperfect forecasts.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css">
-  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6"></script>
 </head>
 <body>
   <article class="research">
 
+    <!-- Header -->
     <header class="page-header">
       <div class="meta-strip">
-        <span class="left">NIMBUS VALLEY — RESEARCH NOTE 01</span>
-        <span><span class="real-badge">live data</span></span>
+        <span class="left">NIMBUS VALLEY — RESEARCH NOTE</span>
+        <span class="right">2026 · Alfie</span>
       </div>
-      <h1>Five learning architectures.<br><em>One weather signal.</em></h1>
+      <h1>Five ways to read<br><em>a changing world.</em></h1>
       <p class="lede">
-        I built a small testbed to ask whether different learning algorithms
-        develop measurably different forecasting strategies on the same procedural
-        weather signal. The answer was sharper than I expected: <em>most of them
-        die before they learn anything</em>.
+        Global climate finance is split <strong>96% mitigation, 3.5% adaptation</strong><sup><a href="#fn-cpi">3</a></sup>.
+        Mitigation is a collective lever no single actor pulls alone.
+        The 3.5% — adaptation — is the only half an individual decision-maker
+        actually controls. So what does that half look like when five
+        different learning architectures try to handle the same uncertain
+        climate? I built a small simulation to see.
       </p>
-      <p class="byline">Alfie · MSc · May 2026</p>
+      <p class="byline">A scrollable essay · the live sandbox is one tab over.</p>
     </header>
 
-    <!-- Section 1 — Setup -->
-
+    <!-- Section 2 — What I built -->
     <section class="figure" id="setup">
-      <p class="label">Fig. 00 / Setup</p>
-      <h2>Same world, five readers.</h2>
+      <p class="label">§1 / What I built</p>
+      <h2>Five architectures, one signal.</h2>
       <p class="prose">
-        One procedural weather generator drives the entire run. Every tick, every
-        agent receives the same observation, produces a prediction for the next
-        tick's weather, and that prediction is scored against ground truth via
-        composite Brier skill across temperature, precipitation, wind, pressure,
-        and humidity. The agents share an interface; only the brain behind it
-        changes.
+        A small agent-based weather sandbox. Five villages share a single
+        procedural climate. Each village runs one of five learning
+        architectures: a hand-written rule-based heuristic, tabular
+        Q-learning, a supervised neural-net forecaster, an actor-critic PPO,
+        and a linear-policy evolutionary search.
       </p>
-      <div class="diagram" id="methodology-diagram"></div>
+      <p class="prose">
+        Every architecture produces a weather forecast each tick, scored
+        against ground truth via composite Brier skill across temperature,
+        precipitation, wind, pressure, and humidity. Each architecture also
+        takes survival actions (eat, drink, shelter, gather, communicate)
+        based on its observation and its forecast. A
+        <strong>forecast market</strong> at each season boundary redistributes
+        food across villages based on whose forecast was most accurate —
+        zero-sum, adversarial.
+      </p>
+      <p class="prose">
+        The engine architecture borrows from Ross Turner's open-source
+        Mountaincore<sup><a href="#fn-mountaincore">5</a></sup> colony sim;
+        the agent memory and reflection cycle is inspired by Stanford's
+        Generative Agents<sup><a href="#fn-park">6</a></sup>; the multi-agent
+        framing is in conversation with OpenAI's hide-and-seek
+        autocurricula work<sup><a href="#fn-baker">7</a></sup>, though this
+        sandbox is much smaller and the brains are not adversarial to each
+        other (they are independent learners observing a shared world).
+      </p>
       <p class="figcap">
-        Five architectures behind one BrainInterface. Heuristic (rule-based),
-        tabular RL (Q-learning), supervised forecasting (MLP), on-policy RL (PPO),
-        and evolutionary linear-policy search. Shared observation vector, shared
-        reward, shared Brier scoring.
+        Methodology: 5 villages × 12 agents each = 60 villagers total. A
+        rule-based mentor supervises learning brains for the first 60 days
+        so they don't all die before they learn anything. Stress profiles
+        kick in at year 2. Runs continue for 5 in-game years.
       </p>
     </section>
 
-    <!-- Section 2 — The finding nobody wants -->
-
-    <section class="figure" id="survival">
-      <p class="label">Fig. 01 / Survival</p>
-      <h2>The first thing you learn is that most agents die.</h2>
+    <!-- Section 3 — Calm baseline -->
+    <section class="figure" id="baseline">
+      <p class="label">§2 / Calm baseline</p>
+      <h2>When nothing changes, they look identical.</h2>
       <p class="prose">
-        Before forecasting skill, agents have to survive. Each cell below shows
-        how many of the six villagers remained alive after two in-game years for
-        a given <strong>(architecture × tier)</strong> condition. <strong>Rule-based and
-        the supervised neural-net forecaster survive every condition.</strong>
-        Tabular Q-learning, PPO, and evolutionary search collapse at most
-        instrumentation levels &mdash; the population dies before any policy
-        meaningfully emerges.
+        Under a stationary climate the five architectures converge on
+        similar forecast skill (0.78–0.86 composite, range less than ten
+        percentage points). Survival is uniformly high across all five.
+        There is no story here. The interesting thing about this run is
+        that <em>it is meant to be boring</em>. It establishes the baseline
+        from which the perturbed runs diverge.
       </p>
-      <div class="chart" id="survival-chart"></div>
-      <p class="figcap">
-        Fraction of starting population alive after two in-game years. Five
-        architectures, five tier checkpoints (innate → all instruments).
-      </p>
-      <p class="footer-meta" id="survival-meta">seed=1000 · 2 yr sim · pop=6 · loading run data…</p>
     </section>
 
-    <!-- Section 3 — Hero with interactive -->
-
-    <section class="figure" id="skill">
-      <p class="label">Fig. 02 / Forecast skill (interactive)</p>
-      <h2>Where they survived, they didn't learn much.</h2>
+    <!-- Section 4 — Headline -->
+    <section class="figure" id="headline">
+      <p class="label">§3 / The headline observation</p>
+      <h2>Forecasts cluster. Outcomes diverge.</h2>
       <p class="prose">
-        Composite forecast skill against observation richness. Vertical dashed
-        guides mark the tier at which each major instrument unlocks. Filter by
-        season to see whether each architecture's read changes across the year
-        &mdash; some brains hold up well in summer and fall apart in winter, others
-        are flat across the calendar.
+        I ran the same five villages under four kinds of climate stress —
+        a sudden cold shock, three back-to-back shocks, a gradual warming
+        drift, and a heavy storm cascade. The forecast-skill cells stayed
+        tight (0.78 to 0.89 across every architecture × profile cell).
+        The survival cells did not.
       </p>
-
-      <div class="controls">
-        <span class="control-label">Season</span>
-        <button class="pill active" data-season="all">All seasons</button>
-        <button class="pill" data-season="spring">Spring</button>
-        <button class="pill" data-season="summer">Summer</button>
-        <button class="pill" data-season="autumn">Autumn</button>
-        <button class="pill" data-season="winter">Winter</button>
+      <div class="chart" id="headline-chart">
+        <!-- Rendered by charts.js — two heatmaps side-by-side. -->
       </div>
-
-      <div class="chart" id="skill-chart"></div>
       <p class="figcap">
-        Composite skill = 1 − mean Brier across (temperature, precipitation,
-        wind, pressure, humidity). Lines drop to zero when the population in
-        that condition died before producing predictions. Dot size = number of
-        predicting agents at the sample point.
+        Left: composite forecast skill at end of each run.
+        Right: villager survival rate at end of each run.
+        Same five architectures, same scoring, same world. The
+        <em>information</em> each village builds is roughly comparable.
+        The <em>outcomes</em> they live with are not.
       </p>
-      <p class="footer-meta" id="skill-meta">seed=1000 · 2 yr sim · pop=6 · loading run data…</p>
-    </section>
-
-    <!-- Section 4 — Per-variable -->
-
-    <section class="figure" id="variables">
-      <p class="label">Fig. 03 / Per-variable error</p>
-      <h2>The surviving architectures specialise differently.</h2>
       <p class="prose">
-        Aggregate skill hides the per-variable picture. Below, only the two
-        architectures that survived every condition &mdash; rule-based and the
-        neural net &mdash; broken out by variable. Lower is better; bars are
-        mean absolute error against ground truth, averaged across the run.
+        This is the procedural-rhetoric move the sandbox makes. Allan
+        Murphy<sup><a href="#fn-murphy">1</a></sup> separated forecast
+        <em>skill</em> from forecast <em>value</em> three decades ago — two
+        ensembles with identical skill can deliver completely different
+        economic value depending on the user's decision structure. The five
+        villages here are five user decision structures, and they
+        demonstrate that distinction empirically.
       </p>
-      <div class="chart" id="variables-chart"></div>
-      <p class="figcap">
-        Mean absolute error per forecast variable (temperature in °C, precipitation
-        in [0,1]). Rule-based holds its own on temperature thanks to the seasonal
-        prior baked into its heuristic; the neural net pulls ahead on precipitation
-        once the rain gauge unlocks at Tier 2.
-      </p>
-      <p class="footer-meta" id="variables-meta">seed=1000 · 2 yr sim · loading run data…</p>
     </section>
 
-    <!-- Section 5 — Findings -->
+    <!-- Section 5 — Four ways to break -->
+    <section class="figure" id="profiles">
+      <p class="label">§4 / Four ways to break a system</p>
+      <h2>Each kind of stress reveals a different fragility.</h2>
 
-    <section class="figure" id="findings">
-      <p class="label">Fig. 04 / What surprised me</p>
-      <h2>Three takeaways.</h2>
-      <ol class="findings">
-        <li>
-          <strong>Survival is the gate, not skill.</strong> Three of the five
-          architectures could not stay alive long enough to learn. RL methods
-          (Q-learning, PPO) and evolutionary search all collapsed at most tiers
-          because the reward signal arrives sparsely and the population is small.
-          Forecasting was a tier 2 question; tier 1 was just &ldquo;don't die.&rdquo;
+      <h3 class="prof-h">Single sharp shock</h3>
+      <p class="prose">
+        After two calm years, a sudden −5°C bias hits the climate. Every
+        architecture is equally surprised in the moment. The rule-based
+        village's seasonal prior is now wrong and stays wrong — it gains
+        only +0.3% skill over the next three years. The learning brains
+        gain 4–8% by re-fitting against the new climatology. The shock is
+        survivable for all five; the question is how quickly each one
+        re-learns. Q-learning recovers fastest in this profile (best Δ
+        +4.2%).
+      </p>
+
+      <h3 class="prof-h">Chained triple</h3>
+      <p class="prose">
+        Three shifts in 2.5 years — cold bias, then drought, then
+        storm-surge — each one firing before the previous adjustment fully
+        settles. This is the compound-stress case. The architectures that
+        layer adjustments cleanly (NN, PPO, evolutionary) gain 7–8% skill.
+        Rule-based gains 1.1%. This profile is the closest analogue in the
+        sandbox to what compound-event scholars like
+        Zscheischler<sup><a href="#fn-zscheischler">8</a></sup> are
+        worried about: not individual hazards but interactions.
+      </p>
+
+      <h3 class="prof-h">Slow drift</h3>
+      <p class="prose">
+        A gradual −8°C cooling unfolds over three years — no sharp event,
+        only the climatology baseline drifting. The rule-based village's
+        forecast skill <em>moves backwards</em> (Δ −1.3%), the only profile
+        where any architecture goes negative. Its fixed seasonal prior
+        becomes structurally wrong as the new normal arrives, and it cannot
+        update. Every learning architecture gains 4–5% by tracking the
+        drift. This is the profile that makes the "different epistemologies
+        produce different fragilities" point most cleanly.
+      </p>
+
+      <h3 class="prof-h">Storm cascade</h3>
+      <p class="prose">
+        Heavier wind base, doubled extreme-event rate, sustained for three
+        years. The only profile where survival meaningfully diverges:
+        rule-based loses 9 of its 20 villagers, evolutionary loses 7. PPO
+        keeps 19, neural net keeps all 20. Skill stays in the cluster
+        (0.80–0.89); the divergence is on who is still alive. Under
+        sustained heavy stress, accuracy is not enough — what matters is
+        whether the architecture's response stays adaptive.
+      </p>
+    </section>
+
+    <!-- Section 6 — Bridge -->
+    <section class="figure" id="thinking">
+      <p class="label">§5 / What this made me think about</p>
+      <h2>The half we can actually choose.</h2>
+      <p class="prose">
+        The numbers at the top are not mine. UNEP's 2025 Adaptation Gap
+        Report<sup><a href="#fn-unep">4</a></sup> notes that international
+        public adaptation finance to developing countries
+        <em>fell</em> from $28bn in 2022 to $26bn in 2023, against an
+        estimated need of $310–365bn per year by 2035. Less than 2% of
+        adaptation finance is private capital. Corporate transition plans
+        still skew mitigation. The 96:3.5 split is a description of where
+        attention and money actually go, not an argument I'm making.
+      </p>
+      <p class="prose">
+        What the sandbox got me thinking about is the structure of the
+        decision an individual actor — a household, a firm, a small
+        community — is left with once mitigation is recognised as a
+        collective lever they don't control alone. Adaptation is the
+        chooseable half. And within that half, <em>how</em> a decision-maker
+        metabolises uncertainty turns out to matter as much as the
+        underlying forecast skill. Different stress patterns reward
+        different cognitive postures: a static heuristic is robust to
+        single events and brittle to drift; a continuously-updating gradient
+        method is the inverse. Gerd Gigerenzer's ecological rationality
+        programme<sup><a href="#fn-gigerenzer">2</a></sup> argues this is a
+        general feature of decision-making under genuine uncertainty — no
+        single architecture is universally best, the right one depends on
+        the structure of the environment.
+      </p>
+      <p class="prose">
+        Closer to home, InvestESG<sup><a href="#fn-investesg">9</a></sup>
+        (NeurIPS 2024) models exactly this dynamic for corporate climate
+        strategy — companies allocating across mitigation, greenwashing,
+        and resilience under shared climate risk, trained with MARL. Their
+        setup is more rigorous than this one. What this sandbox adds is the
+        side-by-side: five architectures under the same stress, the same
+        scoring, with the divergence as the show.
+      </p>
+    </section>
+
+    <!-- Section 7 — Limits -->
+    <section class="figure" id="limits">
+      <p class="label">§6 / Limits and what I'd want to test next</p>
+      <h2>What this is not.</h2>
+      <p class="prose">
+        This is a small sandbox with five villages and twelve agents each.
+        The climate is procedural and one-dimensional; there is no real
+        ERA5 data, no spatial circulation, no actual emissions accounting.
+        The forecast market is a stylised single-shot redistribution. The
+        learning brains have ~5 in-game years to converge — far less than
+        a typical RL benchmark would allow. I am cautious about reading
+        any of the above as a result rather than an observation. It is an
+        interactive demonstration of a 30-year-old distinction (Murphy's
+        skill ≠ value) extended to architectural pluralism under
+        compound stress.
+      </p>
+      <p class="prose">
+        The natural extension — and the direction I'd want my dissertation
+        work to take — is compound-risk modelling proper:
+        AghaKouchak<sup><a href="#fn-aghakouchak">10</a></sup> and
+        Zscheischler<sup><a href="#fn-zscheischler">8</a></sup> document
+        60%/year growth in compound-event research since 2012. The
+        chained-triple profile here is a one-step toward that frame;
+        replacing the stylised market with a real adaptation-finance
+        constraint, and the procedural climate with an ERA5-shaped signal,
+        would push it further.
+      </p>
+    </section>
+
+    <!-- Sandbox CTA -->
+    <section class="figure cta">
+      <p class="label">Try it</p>
+      <h2>The live sandbox.</h2>
+      <p class="prose">
+        Open the Sandbox tab in this app. Pick a scenario. Click Play to
+        watch a run unfold or Skip to end to see the summary directly. The
+        Advanced tab lets you configure your own combination of
+        architectures and stress profile.
+      </p>
+    </section>
+
+    <!-- Footer / refs -->
+    <footer class="page-footer">
+      <h3 class="refs-header">References</h3>
+      <ol class="refs">
+        <li id="fn-murphy">
+          A. H. Murphy, "What Is a Good Forecast? An Essay on the Nature
+          of Goodness in Weather Forecasting," <em>Weather and
+          Forecasting</em>, 1993.
+          <a href="http://pierrepinson.com/31761/Literature/murphy1993.pdf"
+             target="_blank" rel="noopener">PDF</a>.
         </li>
-        <li>
-          <strong>Rule-based is annoyingly competitive.</strong> A hand-written
-          priority list with a seasonal temperature prior beats every learner at
-          tier 0 and matches the neural net through tier 4. The lesson I'd take
-          into a real climate-data role: write the baseline first and make the
-          model prove it has something to add.
+        <li id="fn-gigerenzer">
+          D. Goldstein &amp; G. Gigerenzer, "Fast and frugal forecasting,"
+          <em>International Journal of Forecasting</em>, 2009.
+          <a href="https://www.dangoldstein.com/papers/GoldsteinGigerenzer_FastFrugalForecasting_IJF09.proof.pdf"
+             target="_blank" rel="noopener">PDF</a>.
         </li>
-        <li>
-          <strong>Instruments matter more than architecture.</strong> The single
-          largest jump in skill across the grid happens when the village unlocks
-          the barometer, not when the architecture changes. Observability is
-          load-bearing in a way that's easy to forget when you're optimising the
-          model.
+        <li id="fn-cpi">
+          Climate Policy Initiative, "Global Landscape of Climate
+          Finance 2025."
+          <a href="https://www.climatepolicyinitiative.org/publication/global-landscape-of-climate-finance-2025/"
+             target="_blank" rel="noopener">climatepolicyinitiative.org</a>.
+        </li>
+        <li id="fn-unep">
+          UNEP, "Adaptation Gap Report 2025 — Running on Empty," Oct 2025.
+          <a href="https://www.unep.org/resources/adaptation-gap-report-2025"
+             target="_blank" rel="noopener">unep.org</a>.
+        </li>
+        <li id="fn-mountaincore">
+          R. Turner, <em>Mountaincore</em> (open-source colony simulation
+          engine, MIT).
+          <a href="https://github.com/rossturner/mountaincore"
+             target="_blank" rel="noopener">github.com/rossturner/mountaincore</a>.
+        </li>
+        <li id="fn-park">
+          J. S. Park, J. C. O'Brien, C. J. Cai, M. R. Morris, P. Liang
+          &amp; M. S. Bernstein, "Generative Agents: Interactive Simulacra
+          of Human Behavior," UIST 2023.
+          <a href="https://dl.acm.org/doi/10.1145/3586183.3606763"
+             target="_blank" rel="noopener">ACM DL</a>.
+        </li>
+        <li id="fn-baker">
+          B. Baker, I. Kanitscheider, T. Markov, Y. Wu, G. Powell,
+          B. McGrew &amp; I. Mordatch, "Emergent Tool Use From Multi-Agent
+          Autocurricula," 2019.
+          <a href="https://arxiv.org/abs/1909.07528"
+             target="_blank" rel="noopener">arXiv:1909.07528</a>.
+        </li>
+        <li id="fn-zscheischler">
+          J. Zscheischler et al., "Future climate risk from compound
+          events," <em>Nature Climate Change</em>, 2018.
+          <a href="https://www.nature.com/articles/s41558-018-0156-3"
+             target="_blank" rel="noopener">nature.com</a>.
+        </li>
+        <li id="fn-investesg">
+          Sun et al., "InvestESG: A multi-agent reinforcement learning
+          benchmark for studying climate investment as a social dilemma,"
+          NeurIPS 2024.
+          <a href="https://arxiv.org/abs/2411.09856"
+             target="_blank" rel="noopener">arXiv:2411.09856</a>.
+        </li>
+        <li id="fn-aghakouchak">
+          A. AghaKouchak et al., "Climate Extremes and Compound Hazards in
+          a Warming World," <em>Annual Review of Earth and Planetary
+          Sciences</em>, 2020.
+          <a href="https://www.annualreviews.org/doi/10.1146/annurev-earth-071719-055228"
+             target="_blank" rel="noopener">annualreviews.org</a>.
         </li>
       </ol>
-    </section>
-
-    <!-- Footer -->
-
-    <footer class="page-footer">
-      <p>
-        Code, methodology, and the <code>tests/research-harness.test.ts</code>
-        that produced this artefact:
-        <a href="https://github.com/your-handle/nimbus-valley">github.com/your-handle/nimbus-valley</a>.
-      </p>
       <p class="footnote">
-        All figures above were generated by running the simulation engine
-        programmatically (no synthetic data &mdash; the harness is gated behind an
-        env-var and writes <code>research-site/data.json</code> on demand). The
-        survival and skill numbers reflect real outcomes of 2 in-game years per
-        condition × 5 architectures × 5 tier checkpoints. Page typography is
-        Newsreader + JetBrains Mono. Plots rendered with
-        <a href="https://observablehq.com/plot/">Observable Plot</a>.
+        All charts above are generated from the sandbox's own headless
+        harness (<code>v2-profile-sweep.json</code>): five architectures,
+        five perturbation profiles, 60 villagers, 3 in-game years per
+        profile after a 2-year warmup. Code at
+        <a href="https://github.com/your-handle/nimbus-valley"
+           target="_blank" rel="noopener">github.com/your-handle/nimbus-valley</a>.
+        Page typography: Newsreader + JetBrains Mono.
       </p>
     </footer>
 
   </article>
+
   <script src="./charts.js" type="module"></script>
 </body>
 </html>

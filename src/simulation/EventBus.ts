@@ -247,6 +247,41 @@ export interface ExtremeWeatherWarnedEvent extends BaseEvent {
 }
 
 /**
+ * Rework v1 — forecast market payout at a season boundary. Each village's
+ * recent forecast skill is compared; payouts in food are zero-sum across
+ * villages (positive = received, negative = surrendered). Fires once per
+ * (season-change × community) when market is enabled. Drives divergence
+ * by rewarding villages whose strategies beat their neighbours'.
+ */
+export interface MarketPayoutEvent extends BaseEvent {
+  type: 'market_payout';
+  communityId: string;
+  /** This village's mean composite skill in the season just past, [0,1]. */
+  meanSkill: number;
+  /** Food gained (>0) or lost (<0). Sums to ~0 across communities each round. */
+  payoutFood: number;
+  /** Rank within this market round, 1 = best. */
+  rank: number;
+  /** Number of villages competing this round (informative). */
+  participants: number;
+}
+
+/**
+ * Rework v1 — a climate regime shift has fired. The weather provider's
+ * underlying parameters (mean temperature offset, precip multiplier, etc.)
+ * just step-changed. Fired once per shift; Chronicle surfaces it as a
+ * narrative beat. Drives divergence by exposing each architecture's
+ * adaptation speed to unseen conditions.
+ */
+export interface RegimeShiftEvent extends BaseEvent {
+  type: 'regime_shift';
+  /** Human-readable label for the shift (e.g. "cold-bias", "storm-surge"). */
+  label: string;
+  /** Free-form description for chronicle, kept short. */
+  description: string;
+}
+
+/**
  * A physical instrument was placed in the world — usually as a visible
  * consequence of a tech-tree unlock. The Valley Chronicle detector and the
  * renderer both listen for this event. Kinds map to pixel-art sprites.
@@ -298,7 +333,9 @@ export type SimEvent =
   | InstrumentPlacedEvent
   | AgentReflectedEvent
   | AgentRoleAssignedEvent
-  | ExtremeWeatherWarnedEvent;
+  | ExtremeWeatherWarnedEvent
+  | MarketPayoutEvent
+  | RegimeShiftEvent;
 
 export type SimEventType = SimEvent['type'];
 

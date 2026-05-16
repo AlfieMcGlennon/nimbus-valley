@@ -11,6 +11,7 @@ import {
   type TechNode,
 } from '@/simulation';
 
+import { buildGoalPicker } from './GoalPicker';
 import { ensureStyles } from './styles';
 
 export function mountResearchPanel(
@@ -54,7 +55,10 @@ export function mountResearchPanel(
       head.appendChild(total);
       block.appendChild(head);
 
-      // Goal line + progress bar
+      // Goal line + progress bar — or a goal-picker when the player hasn't
+      // committed yet. In player-choice mode the picker is the village's
+      // primary verb; in autonomous mode currentGoal is always set so this
+      // branch never renders.
       if (goal && meta) {
         const goalLine = document.createElement('div');
         goalLine.className = 'nv-research-goal';
@@ -73,6 +77,22 @@ export function mountResearchPanel(
         num.className = 'nv-research-num';
         num.textContent = `${Math.floor(progress).toLocaleString()} / ${cost.toLocaleString()} RP`;
         block.appendChild(num);
+      } else if (log.availableChoices().length > 0) {
+        // No goal selected and choices exist — the player hasn't picked yet
+        // (game start) or just dismissed the celebration without choosing.
+        // The picker calls setGoal() on click and we re-render via the
+        // event subscription below.
+        const banked = Math.floor(progress);
+        const subtitle = banked > 0
+          ? `${banked.toLocaleString()} RP banked — waiting on your decision.`
+          : 'Pick the village’s focus to begin accruing research points.';
+        const picker = buildGoalPicker(c, {
+          title: 'Pick the village’s focus',
+          subtitle,
+          hideDefer: true,
+          onPick: () => render(),
+        });
+        block.appendChild(picker);
       } else {
         const done = document.createElement('div');
         done.className = 'nv-research-goal';

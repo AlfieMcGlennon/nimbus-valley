@@ -54,6 +54,7 @@ import {
   INSTRUMENTS_BY_NODE,
   type InstrumentsSnapshot,
 } from './Instruments';
+import { runForecastMarketRound } from './ForecastMarket';
 import type { InstrumentKind } from './EventBus';
 import { NODE_TO_TIER, type TechNode } from './TechTree';
 import { blobVisibilityRadius, pickThreateningSighting, sightingPhrase } from './Visibility';
@@ -76,6 +77,8 @@ import { combineSeeds, mulberry32, type Rng } from '@/utils';
 import {
   ARCHETYPES,
   ARCHETYPE_IDS,
+  callingActionBonus,
+  callingDef,
   neutralTraits,
   pickName,
   rollTraits,
@@ -240,6 +243,7 @@ export class SimulationEngine {
       seed: config.world.seed,
       extremeEventRateScale: config.weather.extremeEventRateScale,
       ticksPerDay: config.time.ticksPerDay,
+      ...(config.weather.regimeShifts ? { regimeShifts: config.weather.regimeShifts } : {}),
     });
 
     this.buildings = new BuildingLayer(
@@ -309,7 +313,8 @@ export class SimulationEngine {
       const accurateTemp = ev.temperatureError < RP_TEMP_ACCURATE_THRESHOLD;
       const accuratePrecip = ev.precipitationError < RP_PRECIP_ACCURATE_THRESHOLD;
       if (accurateTemp || accuratePrecip) {
-        community.research.contribute(RP_ACCURATE_PREDICTION, this.events, ev.tick);
+        const mult = callingDef(agent.archetype).predictionRpMultiplier;
+        community.research.contribute(RP_ACCURATE_PREDICTION * mult, this.events, ev.tick);
         return;
       }
       // Painful failure: forecast was poor AND the agent's needs dropped.
@@ -491,6 +496,19 @@ export class SimulationEngine {
       if (prevSeason === 'winter' && season === 'spring') {
         for (const agent of this.livingAgents()) agent.wintersSurvived += 1;
       }
+      // Rework v1 — forecast market round. Each village's mean prediction
+      // skill is settled against the rest; payouts in food are zero-sum.
+      // Opt-in so existing tests + single-village runs don't see transfers.
+      const marketCfg = this.config.competition?.forecastMarket;
+      if (marketCfg?.enabled && this.communities.size >= 2) {
+        runForecastMarketRound(
+          this.communities,
+          this.predictions,
+          t,
+          this.events,
+          marketCfg,
+        );
+      }
     }
 
     const regional = this.weather.regional();
@@ -506,6 +524,20 @@ export class SimulationEngine {
       z500Anomaly: regional.z500Anomaly,
     };
     this.events.emit(weatherEvent);
+
+    // Rework v1 — drain regime-shift transitions and emit `regime_shift`
+    // events for the chronicle / UI. Each shift fires exactly once.
+    const drainShifts = this.weather.drainRegimeShiftTransitions;
+    if (drainShifts) {
+      for (const shift of drainShifts.call(this.weather)) {
+        this.events.emit({
+          type: 'regime_shift',
+          tick: t,
+          label: shift.label,
+          description: shift.description,
+        });
+      }
+    }
 
     for (const transition of this.weather.drainExtremeEventTransitions()) {
       const ev: ExtremeWeatherEvent = {
@@ -657,6 +689,11 @@ export class SimulationEngine {
       if (agent.isApprentice(t) && agent.mentor) {
         agent.mentor.observe(obs);
         action = agent.mentor.decideAction(available);
+        // Rework v2 — let off-policy learners (Q-learning, PPO) train from
+        // the mentor's choice. Behaviour cloning for PPO, off-policy Q for
+        // Q-learning. Brains that don't need it (NN, evo, rule-based) leave
+        // the optional method undefined and this is a no-op.
+        agent.brain.recordExternalAction?.(action, obs);
       } else {
         action = agent.brain.decideAction(available);
       }
@@ -690,7 +727,8 @@ export class SimulationEngine {
       if (overrideTag) {
         // keep as-is
       } else if (inShelter && community && community.research.currentTier < 6) {
-        const indoorRate = season === 'winter' ? RP_INDOOR_THINKING_WINTER : RP_INDOOR_THINKING;
+        const baseRate = season === 'winter' ? RP_INDOOR_THINKING_WINTER : RP_INDOOR_THINKING;
+        const indoorRate = baseRate * callingDef(agent.archetype).indoorResearchMultiplier;
         community.research.contribute(indoorRate, this.events, t);
         if (this.buildings.byKind('research').length > 0) {
           agent.activityNote = season === 'winter'
@@ -709,7 +747,8 @@ export class SimulationEngine {
         const tileKey = `${agent.x},${agent.y}`;
         if (!community.firstVisitedTiles.has(tileKey)) {
           community.firstVisitedTiles.add(tileKey);
-          community.research.contribute(RP_EXPLORATION, this.events, t);
+          const mult = callingDef(agent.archetype).tileFirstRpMultiplier;
+          community.research.contribute(RP_EXPLORATION * mult, this.events, t);
         }
       }
       // Learning hook — no-op for RuleBasedBrain, real work in 1C.
@@ -926,7 +965,8 @@ export class SimulationEngine {
     // instrumented community sees a few tiles out; a network / satellite
     // tier community sees the whole map. This is the perceptual half of
     // the spatial gameplay — the comms tier is what lets them *share* it.
-    const visibility = blobVisibilityRadius(unlockedNodes);
+    const visibility =
+      blobVisibilityRadius(unlockedNodes) + callingDef(agent.archetype).visibilityBonus;
     const nearbyBlobs = this.computeNearbyBlobs(agent.x, agent.y, visibility);
     if (nearbyBlobs.length > 0) {
       (obs as { nearbyBlobs?: readonly NearbyBlob[] }).nearbyBlobs = nearbyBlobs;
@@ -1275,8 +1315,9 @@ export class SimulationEngine {
         // A share that carries a real spatial sighting earns double — the
         // village just got actionable forecast information, not a tile
         // reading they could have collected themselves.
+        const shareMult = callingDef(agent.archetype).shareRpMultiplier;
         community.research.contribute(
-          sighting ? RP_OBSERVATION_SHARE * 2 : RP_OBSERVATION_SHARE,
+          (sighting ? RP_OBSERVATION_SHARE * 2 : RP_OBSERVATION_SHARE) * shareMult,
           this.events,
           t,
         );
@@ -1297,6 +1338,28 @@ export class SimulationEngine {
     }
   }
 
+  /**
+   * Wire a community's `ResearchLog` to the current research mode. In
+   * player-choice mode (`config.research.mode === 'player'`) the log keeps
+   * `autoPickOnUnlock=false` so each unlock halts at a UI prompt. In every
+   * other mode (autonomous / vote / hybrid — defaults that pre-date the
+   * player-choice rework) we restore the old "next goal picks itself"
+   * behaviour and seed an initial goal if none is set, so existing tests
+   * and headless runs continue to progress unattended.
+   */
+  private applyResearchModeDefaults(community: Community): void {
+    const mode = this.config.research?.mode ?? 'autonomous';
+    const log = community.research;
+    if (mode === 'player') {
+      log.autoPickOnUnlock = false;
+      return;
+    }
+    log.autoPickOnUnlock = true;
+    if (log.currentGoal === null) {
+      log.setGoal(log.autoPickGoal());
+    }
+  }
+
   private computeReward(agent: Agent, prev: Observation): number {
     // Survival-focused outcome reward (spec 2.2). Positive for rising needs,
     // strong negative for death. Used by learning brains in 1C; RuleBased
@@ -1310,6 +1373,9 @@ export class SimulationEngine {
     delta += (nowNeeds.warmth - prevNeeds.warmth) * 0.5;
     delta += (nowNeeds.energy - prevNeeds.energy) * 0.2;
     delta += (nowNeeds.health - prevNeeds.health) * 0.8;
+    // Calling-specific action bonus — incentivises calling-aligned behaviour
+    // for learning brains without touching the base survival reward.
+    delta += callingActionBonus(agent.archetype, agent.lastAction.kind);
     return delta;
   }
 
@@ -1577,6 +1643,7 @@ export class SimulationEngine {
       centre,
     });
     this.communities.set(community.id, community);
+    this.applyResearchModeDefaults(community);
 
     this.placeStarterBuildings(centre, community.id);
 
@@ -1673,6 +1740,7 @@ export class SimulationEngine {
     const name = spec.name ?? `Settlement ${index + 1}`;
     const community = new Community({ id, name, centre });
     this.communities.set(id, community);
+    this.applyResearchModeDefaults(community);
     this.placeStarterBuildings(centre, id);
 
     if (this.config.brains.defaultBrainType === 'evolutionary') {
@@ -1860,12 +1928,23 @@ export class SimulationEngine {
   /** Attach a rule-based mentor to a learning agent and set its warmup window. */
   private setupApprenticeship(agent: Agent, kind: import('@/config').BrainType): void {
     if (kind === 'rule_based') return;
-    const warmupDays = this.config.brains.training?.warmupDays ?? 60;
+    const trainingCfg = this.config.brains.training;
+    // Rework v2 — training harness flag: mentor supervises indefinitely so
+    // the learner has zero risk of dying during the training run.
+    const indefinite = trainingCfg?.indefiniteMentor === true;
+    const warmupDays = trainingCfg?.warmupDays ?? 60;
     let until: number;
     if (kind === 'evolutionary') {
-      // Evolutionary warmup runs for two full generations so the first
-      // generation's fitness has something to select against.
+      // Evolutionary needs DEATHS to drive selection — indefinite mentoring
+      // would defeat the architecture. Always use the short evolutionary
+      // warmup so generations turn over. Training-mode runs pair this with
+      // population.respawn enabled to maintain headcount.
       until = EVOLUTIONARY_WARMUP_TICKS;
+    } else if (indefinite) {
+      // Other learners get a permanent mentor so they never die during the
+      // training run. They still observe / predict / learn every tick — the
+      // mentor just picks the action so survival is guaranteed.
+      until = Number.MAX_SAFE_INTEGER;
     } else {
       if (warmupDays <= 0) return;
       until = warmupDays * this.config.time.ticksPerDay;
@@ -1963,6 +2042,7 @@ export class SimulationEngine {
       }
       if (c.research) community.research.restoreFromSnapshot(c.research);
       this.communities.set(community.id, community);
+      this.applyResearchModeDefaults(community);
     }
     for (const snap of snapshot.agents) {
       const rng = mulberry32(combineSeeds(this.world.seed, AGENT_BRAIN_SEED_SALT, snap.id));
